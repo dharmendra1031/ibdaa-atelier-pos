@@ -70,7 +70,10 @@ for file in \
     database/033_pos_order_discount.sql \
     database/035_numeric_invoice_number.sql \
     database/040_invoice_print_mode.sql \
-    database/041_print_agent_queue.sql; do
+    database/041_print_agent_queue.sql \
+    database/043_product_options.sql \
+    database/045_size_guide_and_category_identity.sql \
+    database/047_strict_product_identity.sql; do
     run_script "$file"
 done
 
@@ -92,7 +95,10 @@ for file in \
     database/032_verify_invoice_receipt_footer.sql \
     database/034_verify_pos_order_discount.sql \
     database/036_verify_numeric_invoice_number.sql \
-    database/042_verify_print_agent_queue.sql; do
+    database/042_verify_print_agent_queue.sql \
+    database/044_verify_product_options.sql \
+    database/046_verify_size_guide_and_category_identity.sql \
+    database/048_verify_strict_product_identity.sql; do
     run_script "$file"
 done
 

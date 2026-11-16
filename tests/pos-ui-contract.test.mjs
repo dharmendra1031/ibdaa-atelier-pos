@@ -25,7 +25,7 @@ test("cart lines are editable and edit preserves relevant size and measurements"
     assert.match(js, /current\?\.measurements\?\.find/);
     assert.match(js, /items\[editingIndex\] = nextItem/);
     assert.match(js, /items\[editingIndex\] = \{/);
-    assert.match(js, /input\.value = String\(previous\.value\)/);
+    assert.match(js, /input\.value = String\(previous\.textValue \?\? previous\.value \?\? ""\)/);
 });
 
 test("customer label is restored after refresh without early use of text helper", () => {

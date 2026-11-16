@@ -69,19 +69,10 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             return View("Editor", form);
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
-        var duplicate = await db.Products.FromSqlInterpolated(
-            $"SELECT * FROM dbo.Products WITH (UPDLOCK, HOLDLOCK) WHERE CategoryId = {form.CategoryId} AND Name = {form.Name} AND ProductType = {form.ProductType}")
-            .AsNoTracking().AnyAsync(ct);
-        if (duplicate)
-        {
-            ModelState.AddModelError(nameof(form.Name), "A product with this name and type already exists in this category.");
-            await LoadCategoriesAsync(ct);
-            return View("Editor", form);
-        }
-
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var product = new Product();
         CopyValues(form, product);
+        product.IsActive = false;
         db.Products.Add(product);
         try
         {
@@ -97,8 +88,8 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             return View("Editor", form);
         }
 
-        TempData["Message"] = "Product created.";
-        return RedirectToAction(nameof(Index));
+        TempData["Message"] = "Product saved as inactive. Add sizes and measurements, then activate it.";
+        return RedirectToAction("Index", "ProductSetup", new { productId = product.ProductId });
     }
 
     [HttpGet]
@@ -151,14 +142,6 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
                 ModelState.AddModelError(nameof(form.CategoryId),
                     "This product has size-chart values from its current category. Remove or migrate those values before changing category.");
 
-            var overlappingFields = await db.MeasurementDefinitions.AnyAsync(measurement =>
-                measurement.CategoryId == form.CategoryId && measurement.IsActive &&
-                db.MeasurementDefinitions.Any(productMeasurement =>
-                    productMeasurement.ProductId == product.ProductId &&
-                    productMeasurement.IsActive && productMeasurement.Name == measurement.Name), ct);
-            if (overlappingFields)
-                ModelState.AddModelError(nameof(form.CategoryId),
-                    "The new category contains measurement names already defined on this product.");
         }
 
         if (!ModelState.IsValid)
@@ -197,6 +180,11 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             TempData["Error"] = "Activate the product category first.";
             return RedirectToAction(nameof(Index));
         }
+        if (!product.IsActive && !await db.ProductSizes.AnyAsync(s => s.ProductId == id && s.IsActive, ct))
+        {
+            TempData["Error"] = "Add at least one active size before activating this product.";
+            return RedirectToAction(nameof(Index));
+        }
 
         product.IsActive = !product.IsActive;
         AddAudit(product.IsActive ? "Product.Activate" : "Product.Deactivate", product.ProductId);
@@ -219,6 +207,10 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             ModelState.AddModelError(nameof(form.NameAr), "Arabic name is required.");
         if (form.ProductType.Length == 0)
             ModelState.AddModelError(nameof(form.ProductType), "Product type is required.");
+        if ((form.Name.Length > 0 || form.NameAr.Length > 0) &&
+            await ProductIdentityExistsAsync(form, ct))
+            ModelState.AddModelError(nameof(form.Name),
+                "A product with this English or Arabic name already exists in this category.");
 
         var validCategory = await db.ProductCategories.AsNoTracking()
             .AnyAsync(c => c.CategoryId == form.CategoryId && c.IsActive &&
@@ -234,6 +226,11 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             (discount < 0 || discount > form.RegularPrice || discount != decimal.Round(discount, 3)))
             ModelState.AddModelError(nameof(form.DiscountPrice), "Discount price must be within the regular price and have up to three decimals.");
     }
+
+    private Task<bool> ProductIdentityExistsAsync(ProductForm form, CancellationToken ct) =>
+        db.Products.AsNoTracking().AnyAsync(p => p.ProductId != form.ProductId &&
+            p.CategoryId == form.CategoryId &&
+            (p.Name == form.Name || p.NameAr == form.NameAr), ct);
 
     private async Task LoadCategoriesAsync(CancellationToken ct)
     {

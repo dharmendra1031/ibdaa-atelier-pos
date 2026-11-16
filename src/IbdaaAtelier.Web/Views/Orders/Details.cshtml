@@ -50,7 +50,7 @@
                         <div class="d-flex justify-content-between gap-3">
                             <div>
                                 <strong>@(ar ? item.NameAr : item.Name)</strong>
-                                <small class="d-block text-secondary">@(item.ItemType == "Product" ? item.ProductCode : "Service") · @(item.SizeName ?? "—") · ×@item.Quantity</small>
+                                <small class="d-block text-secondary">@(item.ItemType == "Product" ? item.ProductCode : "Service") · @(item.SizeName ?? "—") @(item.ColorName is null ? "" : "· " + item.ColorName) · ×@item.Quantity</small>
                             </div>
                             <span class="text-nowrap fw-bold">@item.LineTotal.ToString("0.000", CultureInfo.InvariantCulture) KWD</span>
                         </div>
@@ -61,7 +61,7 @@
                         @foreach (var measure in Model.Measurements.Where(m => m.OrderItemId == item.OrderItemId))
                         {
                             <small class="d-block text-secondary">
-                                @(ar ? measure.NameAr : measure.Name): @measure.Value.ToString("0.##", CultureInfo.InvariantCulture) @measure.Unit
+                                @(ar ? measure.NameAr : measure.Name): @(measure.TextValue ?? measure.Value?.ToString("0.##", CultureInfo.InvariantCulture)) @(measure.TextValue is null ? measure.Unit : "")
                             </small>
                         }
                     </div>

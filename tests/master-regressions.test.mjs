@@ -16,15 +16,14 @@ test("product category changes cannot orphan size chart definitions", () => {
     const controller = read("src/IbdaaAtelier.Web/Controllers/ProductsController.cs");
     assert.match(controller, /form\.CategoryId != product\.CategoryId/);
     assert.match(controller, /oldCategoryValues/);
-    assert.match(controller, /overlappingFields/);
+    assert.doesNotMatch(controller, /overlappingFields/);
     assert.match(controller, /ModelState\.AddModelError\(nameof\(form\.CategoryId\)/);
 });
 
-test("duplicate product and category measurements cannot silently collide", () => {
+test("same-scope measurement duplicates are blocked while product overrides are allowed", () => {
     const controller = read("src/IbdaaAtelier.Web/Controllers/ProductSetupController.cs");
-    assert.match(controller, /productCategoryId/);
-    assert.match(controller, /x\.ProductId\.HasValue/);
-    assert.match(controller, /x\.IsActive/);
+    assert.match(controller, /x\.ProductId == productId && x\.CategoryId == categoryId/);
+    assert.doesNotMatch(controller, /productCategoryId/);
 });
 
 test("category cannot be disabled while active products remain", () => {

@@ -231,7 +231,8 @@
             const row = element("div", "pos-cart-item");
             const name = element("div", "pos-cart-item-name");
             name.append(element("strong", "", arabic ? line.nameAr || line.name : line.name));
-            if (line.sizeName) name.append(element("small", "d-block text-secondary", line.sizeName));
+            if (line.sizeName || line.colorName)
+                name.append(element("small", "d-block text-secondary", [line.sizeName, line.colorName].filter(Boolean).join(" · ")));
             row.append(name);
             row.append(element("span", "pos-cart-quantity", String(line.quantity)));
             row.append(element("span", "pos-cart-unit-price", money(line.unitPrice)));
@@ -396,7 +397,7 @@
             const row = element("div", "pos-cart-item");
             const item = element("div", "pos-cart-item-name");
             item.append(element("strong", "", arabic ? line.nameAr || line.name : line.name));
-            const details = [line.sizeName, ...line.measurementLabels].filter(Boolean).join(" · ");
+            const details = [line.sizeName, line.colorName, ...line.measurementLabels].filter(Boolean).join(" · ");
             if (details) item.append(element("small", "d-block text-secondary", details));
             row.append(item);
 
@@ -617,6 +618,12 @@
                 current ? text("Update item", "تحديث العنصر") : text("Add to order", "إضافة للطلب");
             document.getElementById("dialogTitle").textContent = arabic ? product.nameAr || product.name : product.name;
             dialogFields.replaceChildren();
+            const description = arabic ? product.descriptionAr || product.description : product.description || product.descriptionAr;
+            if (description) dialogFields.append(element("p", "text-secondary", description));
+            const price = element("p", "fw-semibold", Number(product.price).toFixed(3) + " KWD");
+            if (Number(product.regularPrice) > Number(product.price))
+                price.append(" · ", element("s", "text-secondary", Number(product.regularPrice).toFixed(3) + " KWD"));
+            dialogFields.append(price);
 
             if (Array.isArray(product.images) && product.images.length) {
                 const gallery = element("div", "pos-dialog-gallery mb-3");
@@ -674,23 +681,76 @@
                 formGrid.append(sizeField);
             }
 
+            if (product.colors.length) {
+                const colorField = element("div", "pos-dialog-field");
+                const label = element("label", "form-label", text("Color", "اللون"));
+                label.htmlFor = "posColor";
+                const select = element("select", "form-select");
+                select.id = "posColor"; select.required = true;
+                select.append(new Option(text("Select a color", "اختر اللون"), ""));
+                product.colors.forEach(color => select.append(new Option(color.name, String(color.colorId))));
+                if (current?.colorId) select.value = String(current.colorId);
+                colorField.append(label, select);
+                formGrid.append(colorField);
+            }
+
+            const sizeGuide = element("p", "small text-secondary");
+            const updateSizeGuide = () => {
+                const selectedSizeId = Number(formGrid.querySelector("#posSize")?.value);
+                const values = product.chart.filter(value => value.sizeId === selectedSizeId)
+                    .map(value => {
+                        const definition = product.measurements.find(field => field.measurementId === value.measurementId);
+                        return definition ? definition.name + ": " + value.value + " " + definition.unit : "";
+                    }).filter(Boolean);
+                sizeGuide.textContent = values.length ? text("Size guide: ", "دليل المقاسات: ") + values.join(" · ") : "";
+            };
+            formGrid.querySelector("#posSize")?.addEventListener("change", updateSizeGuide);
+            if (product.sizeGuide?.columns?.length && product.sizeGuide?.rows?.length) {
+                const guide = element("details", "mb-2");
+                guide.append(element("summary", "fw-semibold", text("Size guide", "دليل المقاسات")));
+                const table = element("table", "table table-sm table-bordered mt-2");
+                const head = element("thead", "");
+                const heading = element("tr", "");
+                heading.append(element("th", "", text("Measurement", "القياس")));
+                product.sizeGuide.columns.forEach(name => heading.append(element("th", "", name)));
+                head.append(heading);
+                const body = element("tbody", "");
+                product.sizeGuide.rows.forEach(row => {
+                    const tr = element("tr", "");
+                    tr.append(element("th", "", arabic ? row.label_ar || row.label_en : row.label_en || row.label_ar));
+                    (row.values || []).forEach(value => tr.append(element("td", "", value)));
+                    body.append(tr);
+                });
+                table.append(head, body);
+                const wrapper = element("div", "table-responsive");
+                wrapper.append(table);
+                guide.append(wrapper);
+                dialogFields.append(guide);
+            }
+
             product.measurements.forEach(measurement => {
                 const field = element("div", "pos-dialog-field");
                 const label = element("label", "form-label",
-                    (arabic ? measurement.nameAr || measurement.name : measurement.name) + " (" + measurement.unit + ")");
+                    (arabic ? measurement.nameAr || measurement.name : measurement.name) +
+                    (measurement.inputType === "number" ? " (" + measurement.unit + ")" : ""));
                 const input = element("input", "form-control");
-                input.type = "number"; input.min = "0"; input.max = "9999999.99";
-                input.step = ".01"; input.required = measurement.isRequired;
+                input.type = measurement.inputType === "text" ? "text" : "number";
+                if (input.type === "number") { input.min = "0"; input.max = "9999999.99"; input.step = ".01"; }
+                else input.maxLength = 500;
+                input.required = measurement.isRequired;
                 input.dataset.measurementId = String(measurement.measurementId);
+                input.dataset.inputType = measurement.inputType;
                 input.dataset.label = measurement.name;
                 input.id = "measurement_" + measurement.measurementId;
                 const previous = current?.measurements?.find(value => value.measurementId === measurement.measurementId);
-                if (previous) input.value = String(previous.value);
+                if (previous) input.value = String(previous.textValue ?? previous.value ?? "");
                 label.htmlFor = input.id;
                 field.append(label, input);
                 formGrid.append(field);
             });
             dialogFields.append(formGrid);
+            dialogFields.append(sizeGuide);
+            updateSizeGuide();
 
             const notesLabel = element("label", "form-label mt-2", text("Instructions", "ملاحظات"));
             const notes = element("textarea", "form-control");
@@ -754,13 +814,18 @@
         if (!selectedProduct) return;
         const quantity = dialogFields.querySelector("#posQuantity");
         const size = dialogFields.querySelector("#posSize");
+        const color = dialogFields.querySelector("#posColor");
         const fields = [...dialogFields.querySelectorAll("[data-measurement-id]")];
-        if (![quantity, size, ...fields].filter(Boolean).every(field => field.checkValidity())) {
-            [quantity, size, ...fields].filter(Boolean).find(field => !field.checkValidity())?.reportValidity();
+        fields.filter(field => field.dataset.inputType === "text")
+            .forEach(field => { field.value = field.value.trim(); });
+        if (![quantity, size, color, ...fields].filter(Boolean).every(field => field.checkValidity())) {
+            [quantity, size, color, ...fields].filter(Boolean).find(field => !field.checkValidity())?.reportValidity();
             return;
         }
         const measurements = fields.filter(field => field.value !== "").map(field => ({
-            measurementId: Number(field.dataset.measurementId), value: Number(field.value)
+            measurementId: Number(field.dataset.measurementId),
+            value: field.dataset.inputType === "text" ? null : Number(field.value),
+            textValue: field.dataset.inputType === "text" ? field.value.trim() : null
         }));
         const nextItem = {
             itemType: "Product", itemId: selectedProduct.productId,
@@ -768,6 +833,8 @@
             price: Number(selectedProduct.price), quantity: Number(quantity.value),
             sizeId: size ? Number(size.value) : null,
             sizeName: size ? size.selectedOptions[0].textContent : "",
+            colorId: color ? Number(color.value) : null,
+            colorName: color ? color.selectedOptions[0].textContent : "",
             notes: dialogFields.querySelector("#posNotes").value,
             measurements,
             measurementLabels: fields.filter(field => field.value !== "").map(field =>
@@ -873,7 +940,7 @@
                     requestId: id, customerId, deliveryDate: date, discountAmount,
                     items: items.map(line => ({
                         itemType: line.itemType, itemId: line.itemId,
-                        sizeId: line.sizeId, quantity: line.quantity,
+                        sizeId: line.sizeId, colorId: line.colorId, quantity: line.quantity,
                         notes: line.notes, measurements: line.measurements
                     }))
                 })

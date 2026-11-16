@@ -15,7 +15,7 @@ This is a new application. The Mashgal Tailoring codebase is reference-only; no 
 
 ## Run locally
 
-The P0 scaffold targets **.NET 10 LTS**, EF Core SQL Server 10.0.14 and locally served Bootstrap 5.3.8. Install a .NET 10 SDK and SQL Server for development. GitHub Actions Release build has passed; production hosting compatibility, isolated SQL integration and authenticated browser tests remain unverified. No migration has been applied to a database by this work.
+The app targets **.NET 10 LTS**, EF Core SQL Server 10.0.14 and locally served Bootstrap 5.3.8. Guarded SQL scripts through `047_strict_product_identity.sql` have been applied to local `IBDAA_TEST`; production deployment remains separate. Local isolated SQL/EF integration and authenticated Admin/POS browser smoke checks have passed.
 
 ```powershell
 git switch development
@@ -32,7 +32,7 @@ dotnet user-secrets set "ConnectionStrings:AtelierDb" "Server=.;Database=IBDAA_T
 dotnet run
 ```
 
-No migration, catalogue import or external website sync runs on application startup.
+No migration, catalogue import or external website sync runs on application startup. `scripts/import_live_catalog.py` is a manual TEST-only sync for public sizes, colors, typed fields and size guides.
 
 ## Current scope
 

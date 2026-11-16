@@ -16,6 +16,7 @@ public sealed class MeasurementDefinition
     public string? NameAr { get; set; }
     [Required, MaxLength(20)]
     public string Unit { get; set; } = "cm";
+    [Required, MaxLength(10)] public string InputType { get; set; } = "number";
     public bool IsRequired { get; set; }
     public int DisplayOrder { get; set; }
     public bool IsActive { get; set; } = true;

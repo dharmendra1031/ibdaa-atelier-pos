@@ -11,11 +11,19 @@
         <h1 class="section-title mt-2">@(ar ? "المقاسات والقياسات" : "Sizes & measurements")</h1>
         <p class="text-secondary mb-0">@Model.Product.Name · @Model.Product.ProductCode</p>
     </div>
-    <a class="btn btn-outline-secondary" asp-controller="Products" asp-action="Edit" asp-route-id="@Model.Product.ProductId">@(ar ? "العودة للمنتج" : "Back to product")</a>
+    <div class="d-flex gap-2 align-items-center">
+        <span class="badge @(Model.Product.IsActive ? "text-bg-success" : "text-bg-secondary")">@(Model.Product.IsActive ? "Active in POS" : "Inactive in POS")</span>
+        <form asp-controller="Products" asp-action="Toggle" method="post" asp-antiforgery="true">
+            <input type="hidden" name="id" value="@Model.Product.ProductId" />
+            <button class="btn @(Model.Product.IsActive ? "btn-outline-secondary" : "btn-primary")" type="submit">@(Model.Product.IsActive ? "Deactivate" : "Activate after setup")</button>
+        </form>
+        <a class="btn btn-outline-secondary" asp-controller="Products" asp-action="Edit" asp-route-id="@Model.Product.ProductId">@(ar ? "العودة للمنتج" : "Back to product")</a>
+    </div>
 </section>
 <partial name="_ProductTabs" model="Model.Product.ProductId" />
 <nav aria-label="@(ar ? "أقسام المقاسات" : "Sizing sections")" class="d-flex gap-2 flex-wrap mb-3">
     <a class="btn btn-outline-secondary btn-sm" href="#productSizes">@(ar ? "المقاسات" : "Sizes")</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#productColors">Colors</a>
     <a class="btn btn-outline-secondary btn-sm" href="#productMeasurements">@(ar ? "القياسات" : "Measurements")</a>
     <a class="btn btn-outline-secondary btn-sm" href="#sizeChart">@(ar ? "جدول المقاسات" : "Size chart")</a>
 </nav>
@@ -33,37 +41,38 @@
         <div class="card filter-card mb-4">
             <div class="card-body p-4">
                 <h2 id="productSizes" class="h5">@(ar ? "مقاسات المنتج" : "Available sizes")</h2>
-                <form asp-action="AddSize" method="post" asp-antiforgery="true" class="row g-2 align-items-end mb-3">
+                <form asp-action="SaveSizes" method="post" asp-antiforgery="true" class="mb-3">
                     <input type="hidden" name="productId" value="@Model.Product.ProductId" />
-                    <div class="col-6">
-                        <label for="sizeName" class="form-label">@(ar ? "اسم المقاس" : "Size name")</label>
-                        <input id="sizeName" type="text" name="name" maxlength="30" class="form-control" placeholder="S, M, XL, Custom" required />
+                    <div class="d-flex flex-wrap gap-2 mb-3">
+                    @foreach (var name in new[] { "S", "M", "L", "XL", "XXL", "3XL", "Custom" }.Concat(Model.Sizes.Select(s => s.Name)).Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        var activeSize = Model.Sizes.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                        <label class="btn btn-outline-primary btn-sm"><input type="checkbox" name="names" value="@name" checked="@(activeSize?.IsActive == true)" /> @name</label>
+                    }
                     </div>
-                    <div class="col-3">
-                        <label for="sizeOrder" class="form-label">@(ar ? "الترتيب" : "Order")</label>
-                        <input id="sizeOrder" type="number" name="displayOrder" min="0" max="100000" value="0" class="form-control" />
-                    </div>
-                    <div class="col-3 d-grid">
-                        <button type="submit" class="btn btn-primary">@(ar ? "إضافة" : "Add")</button>
-                    </div>
+                    <label for="customSize" class="form-label">Other size (optional)</label>
+                    <input id="customSize" name="customName" maxlength="30" class="form-control mb-3" placeholder="e.g. 4XL" />
+                    <button type="submit" class="btn btn-primary">Save sizes</button>
                 </form>
-                <div class="list-group list-group-flush">
-                @foreach (var size in Model.Sizes)
+            </div>
+        </div>
+        <div class="card filter-card mb-4">
+            <div class="card-body p-4">
+                <h2 id="productColors" class="h5">Available colors</h2>
+                <form asp-action="AddColor" method="post" asp-antiforgery="true" class="row g-2 mb-3">
+                    <input type="hidden" name="productId" value="@Model.Product.ProductId" />
+                    <div class="col-6"><label for="colorName" class="form-label">Color name</label><input id="colorName" name="name" maxlength="100" required class="form-control" /></div>
+                    <div class="col-4"><label for="hexCode" class="form-label">Hex (optional)</label><input id="hexCode" name="hexCode" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#AABBCC" class="form-control" /></div>
+                    <input type="hidden" name="displayOrder" value="0" />
+                    <div class="col-2 d-grid align-items-end"><button class="btn btn-primary" type="submit">Add</button></div>
+                </form>
+                @foreach (var color in Model.Colors)
                 {
-                    <div class="list-group-item px-0 d-flex align-items-center justify-content-between gap-2">
-                        <span><strong>@size.Name</strong> <small class="text-secondary">@(size.IsActive ? "Active" : "Inactive")</small></span>
-                        <form asp-action="ToggleSize" method="post" asp-antiforgery="true">
-                            <input type="hidden" name="productId" value="@Model.Product.ProductId" />
-                            <input type="hidden" name="sizeId" value="@size.SizeId" />
-                            <button class="btn btn-sm btn-outline-secondary" type="submit">@(size.IsActive ? (ar ? "تعطيل" : "Deactivate") : (ar ? "تفعيل" : "Activate"))</button>
-                        </form>
+                    <div class="d-flex justify-content-between align-items-center border-top py-2">
+                        <span>@color.Name @if (color.HexCode is not null) { <span style="display:inline-block;width:1rem;height:1rem;background:@color.HexCode;border:1px solid #ccc"></span> } <small>@(color.IsActive ? "Active" : "Inactive")</small></span>
+                        <form asp-action="ToggleColor" method="post" asp-antiforgery="true"><input type="hidden" name="productId" value="@Model.Product.ProductId" /><input type="hidden" name="colorId" value="@color.ColorId" /><button class="btn btn-sm btn-outline-secondary" type="submit">@(color.IsActive ? "Deactivate" : "Activate")</button></form>
                     </div>
                 }
-                @if (Model.Sizes.Count == 0)
-                {
-                    <p class="text-secondary mb-0">@(ar ? "لم يتم إعداد مقاسات." : "No sizes configured.")</p>
-                }
-                </div>
             </div>
         </div>
         <div class="card filter-card">
@@ -84,6 +93,7 @@
                         <label for="measurementUnit" class="form-label">@(ar ? "الوحدة" : "Unit")</label>
                         <select id="measurementUnit" name="unit" class="form-select"><option value="cm">cm</option><option value="in">in</option></select>
                     </div>
+                    <div class="col-5"><label for="measurementType" class="form-label">Input type</label><select id="measurementType" name="inputType" class="form-select"><option value="number">Number</option><option value="text">Text</option></select></div>
                     <div class="col-4">
                         <label for="measurementOrder" class="form-label">@(ar ? "الترتيب" : "Order")</label>
                         <input id="measurementOrder" name="displayOrder" type="number" min="0" value="0" class="form-control" />
@@ -128,7 +138,7 @@
                     <div class="border-top pt-3 mt-3">
                         <h3 class="h6">@size.Name</h3>
                         <div class="row g-2">
-                        @foreach (var measurement in Model.Measurements.Where(m => m.IsActive))
+                        @foreach (var measurement in Model.EffectiveMeasurements.Where(m => m.InputType == "number"))
                         {
                             var existing = Model.ChartValues.FirstOrDefault(v => v.SizeId == size.SizeId && v.MeasurementId == measurement.MeasurementId);
                             <div class="col-sm-6">
@@ -147,7 +157,7 @@
                         </div>
                     </div>
                 }
-                @if (Model.Sizes.All(s => !s.IsActive) || Model.Measurements.All(m => !m.IsActive))
+                @if (Model.Sizes.All(s => !s.IsActive) || Model.EffectiveMeasurements.Count == 0)
                 {
                     <p class="text-secondary">@(ar ? "أضف مقاسات وقياسات فعالة أولاً." : "Create active sizes and measurement fields to edit the chart.")</p>
                 }

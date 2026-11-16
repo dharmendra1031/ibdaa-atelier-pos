@@ -38,10 +38,9 @@ test("product list is paged and inactive products remain for history", () => {
 });
 
 
-test("product create prevents repeated submissions and same-name same-type duplicates", () => {
-    assert.match(controller, /IsolationLevel\.Serializable/);
-    assert.match(controller, /WITH \(UPDLOCK, HOLDLOCK\)/);
-    assert.match(controller, /CategoryId = \{form.CategoryId\} AND Name = \{form.Name\} AND ProductType = \{form.ProductType\}/);
+test("product create prevents repeated submissions and shared create/edit duplicate rule", () => {
+    assert.match(controller, /ProductIdentityExistsAsync/);
+    assert.equal((controller.match(/await ValidateAsync\(form, ct\)/g) || []).length, 2);
     assert.match(view, /id="productEditorForm"/);
     assert.match(view, /productSave\.disabled = true/);
 });

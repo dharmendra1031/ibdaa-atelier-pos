@@ -1,6 +1,16 @@
 # IBDAA Atelier — official gents catalogue
 
-## Live test import — 14 November 2026
+## Current TEST sync — 16 November 2026
+
+The public API returned 37 active products. Local `IBDAA_TEST` now has 37 active
+products, 160 active product sizes, 30 active colors, 160 active product fields,
+and one default size guide. The guarded `043`, `045` and `047` schema migrations were
+applied before the manual TEST-only sync. Source UUID mappings keep reruns stable.
+Category size letters stored as centimetre measurements were deactivated while
+retaining their rows for history. One public image URL returned HTTP 400; its
+product has another usable image. This is test data, not production.
+
+## Historical import — 14 November 2026
 
 The earlier 16-product snapshot below is historical. The current public catalogue API
 returned 38 active products and 171 image references on 14 November 2026.

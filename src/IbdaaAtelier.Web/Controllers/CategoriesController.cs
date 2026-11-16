@@ -207,6 +207,12 @@ public sealed class CategoriesController(AtelierDbContext db) : Controller
                 item.ParentCategoryId == form.ParentCategoryId &&
                 item.Name == form.Name, ct))
             ModelState.AddModelError(nameof(form.Name), "A category with this name already exists at this level.");
+        if (form.NameAr.Length > 0 &&
+            await db.ProductCategories.AnyAsync(item =>
+                item.CategoryId != form.CategoryId &&
+                item.ParentCategoryId == form.ParentCategoryId &&
+                item.NameAr == form.NameAr, ct))
+            ModelState.AddModelError(nameof(form.NameAr), "A category with this Arabic name already exists at this level.");
     }
 
     private async Task LoadParentsAsync(int? excludeId, CancellationToken ct)

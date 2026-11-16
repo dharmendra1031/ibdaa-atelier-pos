@@ -8,6 +8,10 @@ using IbdaaAtelier.Web.Models.Registers;
 using IbdaaAtelier.Web.Models.Printing;
 using System.Security.Cryptography;
 using IbdaaAtelier.Web.Services;
+using IbdaaAtelier.Web.Controllers;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Identity;
+using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,7 +21,7 @@ if (string.IsNullOrWhiteSpace(connection))
 
 var settings = new SqlConnectionStringBuilder(connection);
 if (!string.Equals(settings.InitialCatalog, "IBDAA_CI", StringComparison.Ordinal) ||
-    !string.Equals(settings.DataSource, "127.0.0.1,14333", StringComparison.Ordinal))
+    !new[] { "127.0.0.1,14333", @"(localdb)\MSSQLLocalDB" }.Contains(settings.DataSource, StringComparer.OrdinalIgnoreCase))
     throw new InvalidOperationException("Integration tests are restricted to the local disposable IBDAA_CI database.");
 
 var options = new DbContextOptionsBuilder<AtelierDbContext>()
@@ -31,9 +35,11 @@ Check(!await db.Orders.AnyAsync(), "Expected a fresh isolated test database.");
 var user = new ShopUser
 {
     UserName = "ci_order_admin",
-    PasswordHash = "Test fixture only - not a usable login",
     Role = "Admin"
 };
+user.PasswordHash = new PasswordHasher<ShopUser>().HashPassword(user, "CiAdmin_Only_2026!");
+var cashier = new ShopUser { UserName = "ci_cashier", Role = "Cashier" };
+cashier.PasswordHash = new PasswordHasher<ShopUser>().HashPassword(cashier, "CiBrowser_Only_2026!");
 var customer = new Customer
 {
     Name = "Integration Customer",
@@ -44,6 +50,7 @@ var category = new ProductCategory { Name = "Integration Clothing", NameAr = "م
 var serviceCategory = new ServiceCategory { Name = "Integration Alterations", NameAr = "تعديلات اختبار" };
 
 db.Users.Add(user);
+db.Users.Add(cashier);
 db.Customers.Add(customer);
 db.ProductCategories.Add(category);
 db.ServiceCategories.Add(serviceCategory);
@@ -74,21 +81,41 @@ db.Products.Add(product);
 db.AlterationServices.Add(service);
 await db.SaveChangesAsync();
 
-await using (var productCheck = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable))
+Check(await db.Database.SqlQueryRaw<int>(
+    "SELECT COUNT(*) AS Value FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Products') AND name IN ('UX_Products_CategoryName','UX_Products_CategoryNameAr')").SingleAsync() == 2,
+    "Product bilingual identity uniqueness indexes are missing.");
+await using (var duplicateDb = new AtelierDbContext(options))
 {
-    var duplicate = await db.Products.FromSqlInterpolated(
-        $"SELECT * FROM dbo.Products WITH (UPDLOCK, HOLDLOCK) WHERE CategoryId = {category.CategoryId} AND Name = {product.Name} AND ProductType = {product.ProductType}")
-        .AsNoTracking().AnyAsync();
-    Check(duplicate, "Product duplicate guard did not detect an existing product.");
-
-    var distinct = await db.Products.FromSqlInterpolated(
-        $"SELECT * FROM dbo.Products WITH (UPDLOCK, HOLDLOCK) WHERE CategoryId = {category.CategoryId} AND Name = {"Another Garment"} AND ProductType = {product.ProductType}")
-        .AsNoTracking().AnyAsync();
-    Check(!distinct, "Product duplicate guard rejected a different product.");
-    await productCheck.CommitAsync();
+    duplicateDb.Products.Add(new Product
+    {
+        CategoryId = category.CategoryId, Name = product.Name, NameAr = "Other Arabic name",
+        ProductType = product.ProductType, RegularPrice = 10m
+    });
+    await ExpectFailureAsync<DbUpdateException>(() => duplicateDb.SaveChangesAsync(),
+        "Database accepted a duplicate product English name in its category.");
+}
+await using (var duplicateDb = new AtelierDbContext(options))
+{
+    duplicateDb.Products.Add(new Product
+    {
+        CategoryId = category.CategoryId, Name = "Different English name", NameAr = product.NameAr,
+        ProductType = "Different type", RegularPrice = 10m
+    });
+    await ExpectFailureAsync<DbUpdateException>(() => duplicateDb.SaveChangesAsync(),
+        "Database accepted a duplicate product Arabic name in its category.");
+}
+await using (var duplicateDb = new AtelierDbContext(options))
+{
+    duplicateDb.ProductCategories.Add(new ProductCategory
+    {
+        Name = "Different English name", NameAr = category.NameAr
+    });
+    await ExpectFailureAsync<DbUpdateException>(() => duplicateDb.SaveChangesAsync(),
+        "Database accepted a duplicate category Arabic name.");
 }
 
 var size = new ProductSize { ProductId = product.ProductId, Name = "M" };
+var color = new ProductColor { ProductId = product.ProductId, Name = "Blue", HexCode = "#0000FF" };
 var chest = new MeasurementDefinition
 {
     ProductId = product.ProductId,
@@ -98,6 +125,7 @@ var chest = new MeasurementDefinition
     IsRequired = true
 };
 db.ProductSizes.Add(size);
+db.ProductColors.Add(color);
 db.MeasurementDefinitions.Add(chest);
 var inheritedChest = new MeasurementDefinition
 {
@@ -108,6 +136,12 @@ var inheritedChest = new MeasurementDefinition
     IsRequired = true
 };
 db.MeasurementDefinitions.Add(inheritedChest);
+var fabric = new MeasurementDefinition
+{
+    ProductId = product.ProductId, Name = "Fabric note", NameAr = "Fabric note",
+    Unit = "-", InputType = "text", IsRequired = true
+};
+db.MeasurementDefinitions.Add(fabric);
 await db.SaveChangesAsync();
 
 var visibleFields = MeasurementFields.Resolve(
@@ -115,8 +149,28 @@ var visibleFields = MeasurementFields.Resolve(
 Check(visibleFields.Count == 1 && visibleFields[0].MeasurementId == chest.MeasurementId,
     "Product-specific measurement must override an identically named category field.");
 
+db.SizeGuides.Add(new SizeGuide
+{
+    SourceSlug = "integration-guide", ColumnsJson = "[\"M\"]",
+    RowsJson = "[{\"label_en\":\"Chest\",\"values\":[\"100-110 cm\"]}]",
+    IsDefault = true
+});
+await db.SaveChangesAsync();
+
 var orders = new PosOrderService(db, new OrderLineBuilder(db));
 var payments = new PaymentService(db);
+var productResponse = await new PosController(db, orders, payments)
+    .Product(product.ProductId, CancellationToken.None) as JsonResult;
+Check(productResponse is not null, "POS product endpoint did not return product detail.");
+using (var productJson = JsonDocument.Parse(JsonSerializer.Serialize(productResponse!.Value)))
+{
+    var detail = productJson.RootElement;
+    Check(detail.GetProperty("Sizes").GetArrayLength() == 1 &&
+        detail.GetProperty("Colors").GetArrayLength() == 1 &&
+        detail.GetProperty("Measurements").GetArrayLength() == 2 &&
+        detail.GetProperty("SizeGuide").GetProperty("Columns").GetArrayLength() == 1,
+        "POS detail did not expose separate size, color, measurement and guide data.");
+}
 var refunds = new RefundService(db);
 var statuses = new OrderStatusService(db);
 var orderRequestId = await orders.ReserveAsync(user.UserId, CancellationToken.None);
@@ -134,8 +188,12 @@ var orderForm = new OrderSaveForm
             ItemType = "Product",
             ItemId = product.ProductId,
             SizeId = size.SizeId,
+            ColorId = color.ColorId,
             Quantity = 1,
-            Measurements = [new OrderMeasurementInput { MeasurementId = chest.MeasurementId, Value = 102m }]
+            Measurements = [
+                new OrderMeasurementInput { MeasurementId = chest.MeasurementId, Value = 102m },
+                new OrderMeasurementInput { MeasurementId = fabric.MeasurementId, TextValue = "Soft cotton" }
+            ]
         },
         new OrderLineInput { ItemType = "Service", ItemId = service.ServiceId, Quantity = 1 }
     ]
@@ -196,7 +254,9 @@ var duplicateOrder = await orders.SaveAsync(orderForm, user.UserId, Cancellation
 Check(duplicateOrder.Replayed && duplicateOrder.OrderId == saved.OrderId, "Retry created a second order.");
 Check(await db.Orders.CountAsync() == 1 && await db.OrderItems.CountAsync() == 2,
     "Order retry changed persisted item count.");
-Check(await db.OrderItemMeasurements.CountAsync() == 1,
+Check(await db.OrderItemMeasurements.CountAsync() == 2 &&
+    await db.OrderItems.AnyAsync(i => i.ColorName == "Blue") &&
+    await db.OrderItemMeasurements.AnyAsync(m => m.TextValue == "Soft cotton"),
     "Item-specific measurement snapshot is missing.");
 Check(await db.OrderInvoiceSnapshots.AnyAsync(s =>
     s.OrderId == saved.OrderId && s.ReceiptFooter == "Thank you from TEST shop"),

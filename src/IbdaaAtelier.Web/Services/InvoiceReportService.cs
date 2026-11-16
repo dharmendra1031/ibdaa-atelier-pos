@@ -105,9 +105,13 @@ public sealed class InvoiceReportService(AtelierDbContext db, IWebHostEnvironmen
                 details.Add("SKU: " + item.ProductCode);
             if (!string.IsNullOrWhiteSpace(item.SizeName))
                 details.Add("Size / المقاس: " + item.SizeName);
+            if (!string.IsNullOrWhiteSpace(item.ColorName))
+                details.Add("Color / اللون: " + item.ColorName);
             details.AddRange(measurements
                 .Where(m => m.OrderItemId == item.OrderItemId)
-                .Select(m => $"{m.Name} / {m.NameAr}: {m.Value:0.##} {m.Unit}"));
+                .Select(m => m.TextValue is not null
+                    ? $"{m.Name} / {m.NameAr}: {m.TextValue}"
+                    : $"{m.Name} / {m.NameAr}: {m.Value:0.##} {m.Unit}"));
             if (!string.IsNullOrWhiteSpace(item.Notes))
                 details.Add(item.Notes);
 

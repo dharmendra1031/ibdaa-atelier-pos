@@ -12,10 +12,12 @@ public sealed class OrderItem
     public int? ProductId { get; set; }
     public int? ServiceId { get; set; }
     public int? SizeId { get; set; }
+    public int? ColorId { get; set; }
     [MaxLength(16)] public string ProductCode { get; set; } = "";
     [Required, MaxLength(150)] public string Name { get; set; } = "";
     [MaxLength(150)] public string NameAr { get; set; } = "";
     [MaxLength(30)] public string? SizeName { get; set; }
+    [MaxLength(100)] public string? ColorName { get; set; }
     [MaxLength(1000)] public string? Notes { get; set; }
     public int Quantity { get; set; }
     [Column(TypeName = "decimal(18,3)")] public decimal UnitPrice { get; set; }
@@ -31,5 +33,6 @@ public sealed class OrderItemMeasurement
     [Required, MaxLength(100)] public string Name { get; set; } = "";
     [MaxLength(100)] public string NameAr { get; set; } = "";
     [Required, MaxLength(20)] public string Unit { get; set; } = "cm";
-    [Column(TypeName = "decimal(9,2)")] public decimal Value { get; set; }
+    [Column(TypeName = "decimal(9,2)")] public decimal? Value { get; set; }
+    [MaxLength(500)] public string? TextValue { get; set; }
 }

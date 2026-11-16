@@ -15,8 +15,10 @@ public sealed class AtelierDbContext(DbContextOptions<AtelierDbContext> options)
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductImage> ProductImages => Set<ProductImage>();
     public DbSet<ProductSize> ProductSizes => Set<ProductSize>();
+    public DbSet<ProductColor> ProductColors => Set<ProductColor>();
     public DbSet<MeasurementDefinition> MeasurementDefinitions => Set<MeasurementDefinition>();
     public DbSet<SizeChartValue> SizeChartValues => Set<SizeChartValue>();
+    public DbSet<SizeGuide> SizeGuides => Set<SizeGuide>();
 
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<ShopSettings> ShopSettings => Set<ShopSettings>();

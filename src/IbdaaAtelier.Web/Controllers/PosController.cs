@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Security.Claims;
 using IbdaaAtelier.Web.Data;
 using IbdaaAtelier.Web.Models.Catalog;
@@ -26,6 +27,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
         if (serviceSearch.Length > 100) serviceSearch = serviceSearch[..100];
 
         var query = db.Products.AsNoTracking().Where(p => p.IsActive &&
+            db.ProductSizes.Any(s => s.ProductId == p.ProductId && s.IsActive) &&
             db.ProductCategories.Any(c => c.CategoryId == p.CategoryId && c.IsActive &&
                 (c.ParentCategoryId == null || db.ProductCategories.Any(parent =>
                     parent.CategoryId == c.ParentCategoryId && parent.IsActive))));
@@ -93,7 +95,8 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
     public async Task<IActionResult> Product(int id, CancellationToken ct)
     {
         var product = await db.Products.AsNoTracking()
-            .SingleOrDefaultAsync(p => p.ProductId == id && p.IsActive, ct);
+            .SingleOrDefaultAsync(p => p.ProductId == id && p.IsActive &&
+                db.ProductSizes.Any(s => s.ProductId == p.ProductId && s.IsActive), ct);
         if (product is null || !await db.ProductCategories.AnyAsync(c =>
             c.CategoryId == product.CategoryId && c.IsActive &&
             (c.ParentCategoryId == null || db.ProductCategories.Any(parent =>
@@ -103,12 +106,25 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
         var sizes = await db.ProductSizes.AsNoTracking()
             .Where(s => s.ProductId == id && s.IsActive)
             .OrderBy(s => s.DisplayOrder).Select(s => new { s.SizeId, s.Name }).ToListAsync(ct);
+        var colors = await db.ProductColors.AsNoTracking()
+            .Where(c => c.ProductId == id && c.IsActive)
+            .OrderBy(c => c.DisplayOrder).Select(c => new { c.ColorId, c.Name, c.HexCode }).ToListAsync(ct);
         var definitions = await db.MeasurementDefinitions.AsNoTracking()
             .Where(m => m.IsActive && (m.ProductId == id || m.CategoryId == product.CategoryId))
             .ToListAsync(ct);
         var measurements = MeasurementFields.Resolve(definitions, id, product.CategoryId)
-            .Select(m => new { m.MeasurementId, m.Name, m.NameAr, m.Unit, m.IsRequired })
+            .Select(m => new { m.MeasurementId, m.Name, m.NameAr, m.Unit, m.IsRequired, m.InputType })
             .ToList();
+        var sizeIds = sizes.Select(s => s.SizeId).ToArray();
+        var measurementIds = measurements.Where(m => m.InputType == "number")
+            .Select(m => m.MeasurementId).ToArray();
+        var chart = await db.SizeChartValues.AsNoTracking()
+            .Where(v => sizeIds.Contains(v.SizeId) && measurementIds.Contains(v.MeasurementId))
+            .Select(v => new { v.SizeId, v.MeasurementId, v.Value }).ToListAsync(ct);
+        var sizeGuide = await db.SizeGuides.AsNoTracking()
+            .Where(g => g.IsDefault)
+            .Select(g => new { g.ColumnsJson, g.RowsJson })
+            .SingleOrDefaultAsync(ct);
 
         var images = await db.ProductImages.AsNoTracking()
             .Where(image => image.ProductId == id)
@@ -117,9 +133,15 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
 
         return Json(new
         {
-            product.ProductId, product.Name, product.NameAr,
+            product.ProductId, product.Name, product.NameAr, product.Description, product.DescriptionAr,
             Price = product.DiscountPrice ?? product.RegularPrice,
-            Images = images, Sizes = sizes, Measurements = measurements
+            product.RegularPrice,
+            Images = images, Sizes = sizes, Colors = colors, Measurements = measurements, Chart = chart,
+            SizeGuide = sizeGuide is null ? null : new
+            {
+                Columns = JsonSerializer.Deserialize<string[]>(sizeGuide.ColumnsJson),
+                Rows = JsonSerializer.Deserialize<JsonElement[]>(sizeGuide.RowsJson)
+            }
         });
     }
 
@@ -163,7 +185,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
         var items = await db.OrderItems.AsNoTracking()
             .Where(i => i.OrderId == order.OrderId)
             .OrderBy(i => i.OrderItemId)
-            .Select(i => new { i.Name, i.NameAr, i.SizeName, i.Quantity, i.UnitPrice, i.LineTotal })
+            .Select(i => new { i.Name, i.NameAr, i.SizeName, i.ColorName, i.Quantity, i.UnitPrice, i.LineTotal })
             .ToListAsync(ct);
         var paid = await payments.GetPaidAsync(order.OrderId, ct);
         var previousPayments = await db.OrderPayments.AsNoTracking()

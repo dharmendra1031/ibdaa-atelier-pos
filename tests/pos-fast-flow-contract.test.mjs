@@ -36,7 +36,7 @@ test("category selection is one click and keeps delivery date on reload", () => 
 
 test("product modal shows gallery but keeps order-item measurements separate", () => {
     assert.match(controller, /var images = await db.ProductImages.AsNoTracking\(\)/);
-    assert.match(controller, /Images = images, Sizes = sizes, Measurements = measurements/);
+    assert.match(controller, /Images = images, Sizes = sizes, Colors = colors, Measurements = measurements/);
     assert.match(pos, /product.images.forEach/);
     assert.match(pos, /product.measurements.forEach/);
     assert.match(pos, /measurementId: Number\(field.dataset.measurementId\)/);

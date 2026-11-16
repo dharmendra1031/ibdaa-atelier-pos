@@ -27,7 +27,8 @@ test("product and service lines keep separate FKs and original details", () => {
     assert.match(builder, /product\.DiscountPrice \?\? product\.RegularPrice/);
     assert.match(builder, /Name = definition\.Name/);
     assert.match(builder, /IsRequired && !submitted\.Any/);
-    assert.match(builder, /decimal\.Round\(measure\.Value, 2\)/);
+    assert.match(builder, /decimal\.Round\(value, 2\)/);
+    assert.match(builder, /TextValue = numeric \? null : textValue/);
 });
 
 test("server uses database row locking, request fingerprint and an atomic order save", () => {

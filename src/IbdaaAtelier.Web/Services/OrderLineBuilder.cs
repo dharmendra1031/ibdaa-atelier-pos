@@ -39,6 +39,8 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
             .Select(c => c.ServiceCategoryId).ToListAsync(ct);
         var sizes = await db.ProductSizes.AsNoTracking()
             .Where(s => productIds.Contains(s.ProductId) && s.IsActive).ToListAsync(ct);
+        var colors = await db.ProductColors.AsNoTracking()
+            .Where(c => productIds.Contains(c.ProductId) && c.IsActive).ToListAsync(ct);
         var definitions = await db.MeasurementDefinitions.AsNoTracking()
             .Where(m => m.IsActive && (productIds.Contains(m.ProductId ?? 0) ||
                 categoryIds.Contains(m.CategoryId ?? 0))).ToListAsync(ct);
@@ -56,7 +58,7 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
             {
                 if (!services.TryGetValue(input.ItemId, out var service) || !service.IsActive ||
                     !activeServiceCategories.Contains(service.ServiceCategoryId) ||
-                    input.SizeId.HasValue || input.Measurements.Count > 0)
+                    input.SizeId.HasValue || input.ColorId.HasValue || input.Measurements.Count > 0)
                     throw new ArgumentException("Invalid or inactive alteration service.");
 
                 prepared.Add(new PreparedLine(new OrderItem
@@ -80,10 +82,17 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
                 throw new ArgumentException("Invalid or inactive product.");
 
             var validSizes = sizes.Where(s => s.ProductId == product.ProductId).ToList();
+            if (validSizes.Count == 0)
+                throw new ArgumentException("This product has no active sizes configured.");
             var chosenSize = validSizes.SingleOrDefault(s => s.SizeId == input.SizeId);
             if ((validSizes.Count > 0 && chosenSize is null) ||
                 (input.SizeId.HasValue && chosenSize is null))
                 throw new ArgumentException("Select a size belonging to this product.");
+            var validColors = colors.Where(c => c.ProductId == product.ProductId).ToList();
+            var chosenColor = validColors.SingleOrDefault(c => c.ColorId == input.ColorId);
+            if ((validColors.Count > 0 && chosenColor is null) ||
+                (input.ColorId.HasValue && chosenColor is null))
+                throw new ArgumentException("Select a color belonging to this product.");
 
             var applicable = MeasurementFields.Resolve(definitions,
                 product.ProductId, product.CategoryId).ToDictionary(m => m.MeasurementId);
@@ -95,10 +104,16 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
             var snapshots = new List<OrderItemMeasurement>(submitted.Count);
             foreach (var measure in submitted)
             {
-                if (!applicable.TryGetValue(measure.MeasurementId, out var definition) ||
-                    measure.Value < 0 || measure.Value > 9999999.99m ||
-                    decimal.Round(measure.Value, 2) != measure.Value)
+                if (!applicable.TryGetValue(measure.MeasurementId, out var definition))
                     throw new ArgumentException("Measurement is not applicable or exceeds its permitted precision.");
+                var numeric = definition.InputType == "number";
+                var textValue = measure.TextValue?.Trim();
+                if (numeric && (measure.Value is not decimal value || textValue is not null ||
+                    value < 0 || value > 9999999.99m || decimal.Round(value, 2) != value))
+                    throw new ArgumentException("Enter a valid numeric measurement.");
+                if (!numeric && (measure.Value is not null || string.IsNullOrWhiteSpace(textValue) ||
+                    textValue.Length > 500))
+                    throw new ArgumentException("Enter a valid text measurement.");
 
                 snapshots.Add(new OrderItemMeasurement
                 {
@@ -106,7 +121,8 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
                     Name = definition.Name,
                     NameAr = definition.NameAr ?? "",
                     Unit = definition.Unit,
-                    Value = measure.Value
+                    Value = numeric ? measure.Value : null,
+                    TextValue = numeric ? null : textValue
                 });
             }
 
@@ -116,10 +132,12 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
                 ItemType = "Product",
                 ProductId = product.ProductId,
                 SizeId = chosenSize?.SizeId,
+                ColorId = chosenColor?.ColorId,
                 ProductCode = product.ProductCode,
                 Name = product.Name,
                 NameAr = product.NameAr ?? "",
                 SizeName = chosenSize?.Name,
+                ColorName = chosenColor?.Name,
                 Notes = input.Notes?.Trim(),
                 Quantity = input.Quantity,
                 UnitPrice = unitPrice,

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using IbdaaAtelier.Web.Data;
 using IbdaaAtelier.Web.Models.Catalog;
 using IbdaaAtelier.Web.Models.Security;
+using IbdaaAtelier.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +22,9 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
         var sizes = await db.ProductSizes.AsNoTracking()
             .Where(x => x.ProductId == productId)
             .OrderBy(x => x.DisplayOrder).ThenBy(x => x.SizeId).ToListAsync(ct);
+        var colors = await db.ProductColors.AsNoTracking()
+            .Where(x => x.ProductId == productId)
+            .OrderBy(x => x.DisplayOrder).ThenBy(x => x.ColorId).ToListAsync(ct);
         var measurements = await db.MeasurementDefinitions.AsNoTracking()
             .Where(x => x.ProductId == productId || x.CategoryId == product.CategoryId)
             .OrderBy(x => x.DisplayOrder).ThenBy(x => x.MeasurementId).ToListAsync(ct);
@@ -34,9 +38,44 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
         {
             Product = product,
             Sizes = sizes,
+            Colors = colors,
             Measurements = measurements,
+            EffectiveMeasurements = MeasurementFields.Resolve(measurements, productId, product.CategoryId),
             ChartValues = chart
         });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddColor(int productId, string? name, string? hexCode,
+        int displayOrder, CancellationToken ct)
+    {
+        if (!await db.Products.AnyAsync(p => p.ProductId == productId, ct)) return NotFound();
+        name = name?.Trim();
+        hexCode = string.IsNullOrWhiteSpace(hexCode) ? null : hexCode.Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || displayOrder < 0 ||
+            (hexCode is not null && !System.Text.RegularExpressions.Regex.IsMatch(hexCode, "^#[0-9A-F]{6}$")) ||
+            await db.ProductColors.AnyAsync(c => c.ProductId == productId && c.Name == name, ct))
+        {
+            TempData["Error"] = "Enter a unique color name and optional #RRGGBB code.";
+            return RedirectToAction(nameof(Index), new { productId });
+        }
+        db.ProductColors.Add(new ProductColor { ProductId = productId, Name = name,
+            HexCode = hexCode, DisplayOrder = displayOrder });
+        AddAudit("ProductColor.Create", "Product", productId);
+        try { await db.SaveChangesAsync(ct); TempData["Message"] = "Color added."; }
+        catch (DbUpdateException) { TempData["Error"] = "Color could not be saved. Check duplicates."; }
+        return RedirectToAction(nameof(Index), new { productId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> ToggleColor(int productId, int colorId, CancellationToken ct)
+    {
+        var color = await db.ProductColors.SingleOrDefaultAsync(c => c.ProductId == productId && c.ColorId == colorId, ct);
+        if (color is null) return NotFound();
+        color.IsActive = !color.IsActive;
+        AddAudit(color.IsActive ? "ProductColor.Activate" : "ProductColor.Deactivate", "Product", productId);
+        await db.SaveChangesAsync(ct);
+        return RedirectToAction(nameof(Index), new { productId });
     }
 
     [HttpGet]
@@ -55,54 +94,43 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddSize(int productId, string? name, int displayOrder, CancellationToken ct)
+    public async Task<IActionResult> SaveSizes(int productId, List<string> names,
+        string? customName, CancellationToken ct)
     {
-        var exists = await db.Products.AnyAsync(p => p.ProductId == productId, ct);
-        if (!exists)
-            return NotFound();
-
-        name = name?.Trim();
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 30 || displayOrder < 0 ||
-            await db.ProductSizes.AnyAsync(x => x.ProductId == productId && x.Name == name, ct))
+        var product = await db.Products.AsNoTracking().SingleOrDefaultAsync(p => p.ProductId == productId, ct);
+        if (product is null) return NotFound();
+        names ??= [];
+        if (!string.IsNullOrWhiteSpace(customName)) names.Add(customName);
+        var chosen = names.Select(name => name?.Trim() ?? "").ToList();
+        var selected = chosen.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (chosen.Any(name => name.Length is < 1 or > 30) || selected.Count != chosen.Count ||
+            (product.IsActive && selected.Count == 0))
         {
-            TempData["Error"] = "Enter a unique size name (up to 30 characters) and valid order.";
+            TempData["Error"] = "Select unique sizes (up to 30 characters). Deactivate a product before removing its last size.";
             return RedirectToAction(nameof(Index), new { productId });
         }
-
-        db.ProductSizes.Add(new ProductSize { ProductId = productId, Name = name, DisplayOrder = displayOrder });
-        AddAudit("ProductSize.Create", "Product", productId);
-        try
+        var existing = await db.ProductSizes.Where(s => s.ProductId == productId).ToListAsync(ct);
+        foreach (var size in existing)
+            size.IsActive = selected.Contains(size.Name);
+        for (var order = 0; order < chosen.Count; order++)
         {
-            await db.SaveChangesAsync(ct);
-            TempData["Message"] = "Size added.";
+            var name = chosen[order];
+            var size = existing.FirstOrDefault(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (size is null)
+                db.ProductSizes.Add(new ProductSize { ProductId = productId, Name = name, DisplayOrder = order });
+            else
+                size.DisplayOrder = order;
         }
-        catch (DbUpdateException)
-        {
-            TempData["Error"] = "Size could not be saved. Check for duplicates.";
-        }
-
-        return RedirectToAction(nameof(Index), new { productId });
-    }
-
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> ToggleSize(int productId, int sizeId, CancellationToken ct)
-    {
-        var size = await db.ProductSizes.SingleOrDefaultAsync(
-            x => x.ProductId == productId && x.SizeId == sizeId, ct);
-        if (size is null)
-            return NotFound();
-
-        size.IsActive = !size.IsActive;
-        AddAudit(size.IsActive ? "ProductSize.Activate" : "ProductSize.Deactivate", "Product", productId);
-        await db.SaveChangesAsync(ct);
-        TempData["Message"] = "Size status updated.";
+        AddAudit("ProductSizes.Save", "Product", productId);
+        try { await db.SaveChangesAsync(ct); TempData["Message"] = "Sizes saved."; }
+        catch (DbUpdateException) { TempData["Error"] = "Sizes could not be saved. Check duplicates."; }
         return RedirectToAction(nameof(Index), new { productId });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddMeasurement(
         int? productId, int? categoryId, string? name, string? nameAr,
-        string? unit, bool isRequired, int displayOrder, CancellationToken ct)
+        string? unit, bool isRequired, int displayOrder, CancellationToken ct, string inputType = "number")
     {
         var toProduct = productId is > 0 && categoryId is null;
         var toCategory = categoryId is > 0 && productId is null;
@@ -121,23 +149,16 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
         name = name?.Trim();
         nameAr = nameAr?.Trim();
         unit = unit?.Trim().ToLowerInvariant();
-
-        var productCategoryId = toProduct
-            ? await db.Products.Where(p => p.ProductId == productId)
-                .Select(p => (int?)p.CategoryId).SingleAsync(ct)
-            : categoryId;
+        inputType = inputType?.Trim().ToLowerInvariant() ?? "number";
+        if (inputType == "text") unit = "-";
 
         var duplicate = await db.MeasurementDefinitions.AnyAsync(x =>
-            x.Name == name &&
-            ((x.ProductId == productId && x.CategoryId == categoryId) ||
-             (x.IsActive && (
-                (toProduct && x.CategoryId == productCategoryId) ||
-                (toCategory && x.ProductId.HasValue &&
-                    db.Products.Any(p => p.ProductId == x.ProductId &&
-                        p.CategoryId == categoryId))))), ct);
+            x.Name == name && x.ProductId == productId && x.CategoryId == categoryId, ct);
         if (string.IsNullOrWhiteSpace(name) || name.Length > 100 ||
             string.IsNullOrWhiteSpace(nameAr) || nameAr.Length > 100 ||
-            unit is not ("cm" or "in") || displayOrder < 0 || duplicate)
+            (inputType == "number" && unit is not ("cm" or "in")) ||
+            inputType is not ("number" or "text") ||
+            displayOrder < 0 || duplicate)
         {
             TempData["Error"] = "Provide unique bilingual labels, cm/in unit and valid display order.";
             return RedirectToAction(redirect, route);
@@ -149,7 +170,8 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
             CategoryId = categoryId,
             Name = name,
             NameAr = nameAr,
-            Unit = unit,
+            Unit = unit!,
+            InputType = inputType,
             IsRequired = isRequired,
             DisplayOrder = displayOrder
         });
@@ -201,7 +223,7 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
             return NotFound();
 
         var measurementValid = await db.MeasurementDefinitions.AnyAsync(m =>
-            m.MeasurementId == measurementId && m.IsActive &&
+            m.MeasurementId == measurementId && m.IsActive && m.InputType == "number" &&
             (m.ProductId == productId || m.CategoryId == product.CategoryId), ct);
         if (!sizeValid || !measurementValid || value < 0 || value > 9999999.99m ||
             value != decimal.Round(value, 2))

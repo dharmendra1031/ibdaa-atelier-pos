@@ -23,6 +23,7 @@
                     <div class="col-sm-6"><label for="name" class="form-label">English label *</label><input id="name" name="name" class="form-control" required maxlength="100" /></div>
                     <div class="col-sm-6"><label for="nameAr" class="form-label">الاسم بالعربية *</label><input id="nameAr" name="nameAr" class="form-control" required maxlength="100" dir="rtl" lang="ar" /></div>
                     <div class="col-sm-5"><label for="unit" class="form-label">@(ar ? "الوحدة" : "Unit")</label><select id="unit" name="unit" class="form-select"><option value="cm">cm</option><option value="in">in</option></select></div>
+                    <div class="col-sm-5"><label for="inputType" class="form-label">Input type</label><select id="inputType" name="inputType" class="form-select"><option value="number">Number</option><option value="text">Text</option></select></div>
                     <div class="col-sm-4"><label for="displayOrder" class="form-label">@(ar ? "الترتيب" : "Order")</label><input id="displayOrder" name="displayOrder" type="number" value="0" min="0" class="form-control" /></div>
                     <div class="col-sm-3 d-flex align-items-end"><label class="form-check"><input name="isRequired" value="true" type="checkbox" class="form-check-input" /><span class="form-check-label">@(ar ? "مطلوب" : "Required")</span></label></div>
                     <div class="col-12"><button class="btn btn-primary" type="submit">@(ar ? "حفظ القياس" : "Add measurement")</button></div>
