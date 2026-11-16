@@ -25,3 +25,4 @@ appsettings.Production.json
 
 # Generated browser screenshots
 tests/ui-output/
+vps-package/

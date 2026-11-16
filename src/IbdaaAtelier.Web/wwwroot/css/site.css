@@ -1437,7 +1437,7 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
         grid-template-rows: auto auto minmax(0, 1fr);
     }
     .pos-app-layout #catalogueProducts > .pos-product-pagination { grid-row: 2; }
-    .pos-app-layout #catalogueProducts > .pos-product-grid { grid-row: 3; }
+    .pos-app-layout #catalogueProducts > .pos-product-grid { grid-row: 3; align-self: stretch; }
     .pos-app-layout #catalogueProducts .pos-categories { grid-row: 1 / span 3; }
     .pos-app-layout #catalogueServices:not([hidden]) { grid-template-rows: minmax(0, 1fr); }
 }
