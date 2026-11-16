@@ -38,7 +38,8 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
                 (p.NameAr != null && p.NameAr.Contains(search)) || p.ProductCode.Contains(search));
 
         var count = await query.CountAsync(ct);
-        var totalPages = Math.Max(1, (count + 35) / 36);
+        const int productPageSize = 48;
+        var totalPages = Math.Max(1, (count + productPageSize - 1) / productPageSize);
         page = Math.Clamp(page, 1, totalPages);
 
         var serviceQuery = db.AlterationServices.AsNoTracking()
@@ -55,7 +56,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
         servicePage = Math.Clamp(servicePage, 1, serviceTotalPages);
 
         var products = await query.OrderBy(p => p.DisplayOrder).ThenBy(p => p.ProductId)
-            .Skip((page - 1) * 36).Take(36)
+            .Skip((page - 1) * productPageSize).Take(productPageSize)
             .Select(p => new CatalogProduct(p.ProductId, p.ProductCode, p.Name, p.NameAr,
                 p.DiscountPrice ?? p.RegularPrice, p.DiscountPrice.HasValue ? p.RegularPrice : null,
                 db.ProductImages.Where(i => i.ProductId == p.ProductId)
