@@ -30,21 +30,29 @@
         </div>
         <div id="catalogueProducts">
             <section class="pos-catalogue-tools mb-3">
-                <form method="get" asp-action="Index" class="d-flex gap-2 mb-3" role="search">
-                    <input type="hidden" name="categoryId" value="@Model.CategoryId" />
+                <form id="productSearchForm" method="get" asp-action="Index" class="d-flex gap-2 mb-3" role="search">
                     <label class="visually-hidden" for="catalogSearch">@(ar ? "بحث عن منتج" : "Search products")</label>
                     <span class="pos-search-icon" aria-hidden="true">⌕</span>
-                    <input id="catalogSearch" type="search" class="form-control" name="search" maxlength="100"
+                    <input id="catalogSearch" type="search" class="form-control" name="search" maxlength="100" autocomplete="off"
                            value="@Model.Search" placeholder="@(ar ? "اسم المنتج أو الرمز" : "Find products by name or code")" />
                     <button type="submit" class="btn btn-primary">@(ar ? "بحث" : "Search")</button>
+                    @if (!string.IsNullOrEmpty(Model.Search))
+                    {
+                        <a class="btn btn-outline-secondary" asp-action="Index"
+                           aria-label="@(ar ? "مسح البحث وإظهار جميع المنتجات" : "Clear search and show all products")">@(ar ? "مسح" : "Clear")</a>
+                    }
                 </form>
+                @if (!string.IsNullOrEmpty(Model.Search))
+                {
+                    <p class="small text-secondary mb-2" role="status">@(ar ? $"نتائج البحث: {Model.ProductCount}" : $"Search results: {Model.ProductCount}")</p>
+                }
                 <nav class="pos-categories d-flex gap-2" aria-label="@(ar ? "فئات المنتجات" : "Product categories")">
-                    <a asp-action="Index" asp-route-search="@Model.Search"
+                    <a asp-action="Index"
                        class="pos-category @(Model.CategoryId == null ? "active" : "")"
                        aria-current="@(Model.CategoryId == null ? "page" : null)">@(ar ? "الكل" : "All")</a>
                     @foreach (var category in Model.Categories)
                     {
-                        <a asp-action="Index" asp-route-categoryId="@category.CategoryId" asp-route-search="@Model.Search"
+                        <a asp-action="Index" asp-route-categoryId="@category.CategoryId"
                            class="pos-category @(Model.CategoryId == category.CategoryId ? "active" : "")"
                            aria-current="@(Model.CategoryId == category.CategoryId ? "page" : null)">
                             @(ar ? category.NameAr ?? category.Name : category.Name)
@@ -79,7 +87,7 @@
         </div>
         @if (Model.Products.Count == 0)
         {
-            <p class="text-secondary text-center py-4">@(ar ? "لا توجد منتجات مطابقة." : "No matching products.")</p>
+            <p class="text-secondary text-center py-4">@(ar ? "لا توجد منتجات مطابقة. امسح البحث أو اختر فئة أخرى." : "No matching products. Clear the search or choose another category.")</p>
         }
         @if (Model.TotalPages > 1)
         {

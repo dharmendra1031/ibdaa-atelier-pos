@@ -67,6 +67,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
         return View(new PosPage
         {
             Products = products,
+            ProductCount = count,
             Categories = await db.ProductCategories.AsNoTracking()
                 .Where(c => c.IsActive).OrderBy(c => c.DisplayOrder).ThenBy(c => c.Name).ToListAsync(ct),
             Services = await serviceQuery.OrderBy(s => s.Name).ThenBy(s => s.ServiceId)

@@ -968,6 +968,9 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
         padding: 10px; background: #fff;
         border: 1px solid var(--atelier-border); border-radius: 12px;
     }
+    .pos-app-layout #catalogueProducts .pos-catalogue-tools > p {
+        grid-column: 2; margin-bottom: 0 !important;
+    }
     .pos-app-layout #catalogueProducts .pos-categories {
         grid-column: 1; grid-row: 1 / span 3;
         display: flex; flex-direction: column; overflow: visible;
@@ -1331,7 +1334,7 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
     position: absolute; inset-inline-start: 18px; top: 50%; transform: translateY(-50%);
     color: #6b4250; font-size: 27px; line-height: 1; pointer-events: none;
 }
-.pos-app-layout #catalogSearch { padding-inline-start: 42px; }
+.pos-app-layout #catalogSearch { min-width: 0; flex: 1 1 auto; padding-inline-start: 42px; }
 
 .pos-service-layout { display: grid; gap: 10px; }
 .pos-service-layout[hidden] { display: none !important; }

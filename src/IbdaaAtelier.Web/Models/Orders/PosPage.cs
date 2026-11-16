@@ -7,6 +7,7 @@ public sealed class PosPage
 {
     public List<ProductCategory> Categories { get; init; } = [];
     public List<CatalogProduct> Products { get; init; } = [];
+    public int ProductCount { get; init; }
     public List<AlterationService> Services { get; init; } = [];
     public List<ServiceCategory> ServiceCategories { get; init; } = [];
     public int? CategoryId { get; init; }

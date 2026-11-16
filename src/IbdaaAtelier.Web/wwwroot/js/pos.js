@@ -193,8 +193,21 @@
 
     const productPanel = document.getElementById("catalogueProducts");
     const servicePanel = document.getElementById("catalogueServices");
+    const productSearch = document.getElementById("catalogSearch");
     const productsTab = document.getElementById("showProducts");
     const servicesTab = document.getElementById("showServices");
+
+    function clearProductSearch() {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("search");
+        url.searchParams.delete("page");
+        window.location.assign(url.pathname + url.search + url.hash);
+    }
+
+    productSearch?.addEventListener("input", () => {
+        if (!productSearch.value && new URLSearchParams(window.location.search).has("search"))
+            clearProductSearch();
+    });
 
     function switchCatalogue(showServices) {
         productPanel.hidden = showServices;
@@ -846,6 +859,8 @@
         dialog.close();
         renderCart();
         notice("");
+        if (new URLSearchParams(window.location.search).get("search")?.trim())
+            clearProductSearch();
     });
 
     document.querySelectorAll(".pos-service").forEach(button => button.addEventListener("click", () => {
