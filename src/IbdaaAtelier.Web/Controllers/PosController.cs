@@ -38,7 +38,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
                 (p.NameAr != null && p.NameAr.Contains(search)) || p.ProductCode.Contains(search));
 
         var count = await query.CountAsync(ct);
-        const int productPageSize = 48;
+        const int productPageSize = 24;
         var totalPages = Math.Max(1, (count + productPageSize - 1) / productPageSize);
         page = Math.Clamp(page, 1, totalPages);
 
@@ -68,6 +68,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
         {
             Products = products,
             ProductCount = count,
+            ProductPageSize = productPageSize,
             Categories = await db.ProductCategories.AsNoTracking()
                 .Where(c => c.IsActive).OrderBy(c => c.DisplayOrder).ThenBy(c => c.Name).ToListAsync(ct),
             Services = await serviceQuery.OrderBy(s => s.Name).ThenBy(s => s.ServiceId)

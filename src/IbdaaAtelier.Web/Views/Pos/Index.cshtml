@@ -42,10 +42,6 @@
                            aria-label="@(ar ? "مسح البحث وإظهار جميع المنتجات" : "Clear search and show all products")">@(ar ? "مسح" : "Clear")</a>
                     }
                 </form>
-                @if (!string.IsNullOrEmpty(Model.Search))
-                {
-                    <p class="small text-secondary mb-2" role="status">@(ar ? $"نتائج البحث: {Model.ProductCount}" : $"Search results: {Model.ProductCount}")</p>
-                }
                 <nav class="pos-categories d-flex gap-2" aria-label="@(ar ? "فئات المنتجات" : "Product categories")">
                     <a asp-action="Index"
                        class="pos-category @(Model.CategoryId == null ? "active" : "")"
@@ -60,6 +56,29 @@
                     }
                 </nav>
             </section>
+        <nav class="pos-product-pagination d-flex align-items-center justify-content-between gap-2" aria-label="@(ar ? "صفحات المنتجات" : "Product pages")">
+            <span class="small text-secondary">
+                @(ar ? "عرض" : "Showing")
+                @(Model.ProductCount == 0 ? 0 : (Model.Page - 1) * Model.ProductPageSize + 1)–@((Model.Page - 1) * Model.ProductPageSize + Model.Products.Count)
+                @(ar ? "من" : "of") @Model.ProductCount
+                · @(ar ? "صفحة" : "Page") @Model.Page / @Model.TotalPages
+            </span>
+            @if (Model.TotalPages > 1)
+            {
+                <span class="d-flex gap-2">
+                    @if (Model.Page > 1)
+                    {
+                        <a class="btn btn-outline-primary btn-sm" asp-action="Index" asp-route-page="@(Model.Page - 1)"
+                           asp-route-search="@Model.Search" asp-route-categoryId="@Model.CategoryId">@(ar ? "السابق" : "Previous")</a>
+                    }
+                    @if (Model.Page < Model.TotalPages)
+                    {
+                        <a class="btn btn-outline-primary btn-sm" asp-action="Index" asp-route-page="@(Model.Page + 1)"
+                           asp-route-search="@Model.Search" asp-route-categoryId="@Model.CategoryId">@(ar ? "التالي" : "Next")</a>
+                    }
+                </span>
+            }
+        </nav>
         <div class="row row-cols-2 row-cols-md-3 row-cols-xxl-4 g-2 g-md-3 pos-product-grid">
             @foreach (var product in Model.Products)
             {
@@ -88,24 +107,6 @@
         @if (Model.Products.Count == 0)
         {
             <p class="text-secondary text-center py-4">@(ar ? "لا توجد منتجات مطابقة. امسح البحث أو اختر فئة أخرى." : "No matching products. Clear the search or choose another category.")</p>
-        }
-        @if (Model.TotalPages > 1)
-        {
-            <nav class="d-flex align-items-center justify-content-between mt-3" aria-label="Product pages">
-                <span class="small text-secondary">@Model.Page / @Model.TotalPages</span>
-                <div class="d-flex gap-2">
-                    @if (Model.Page > 1)
-                    {
-                        <a class="btn btn-outline-primary btn-sm" asp-action="Index" asp-route-page="@(Model.Page - 1)"
-                           asp-route-search="@Model.Search" asp-route-categoryId="@Model.CategoryId">@(ar ? "السابق" : "Previous")</a>
-                    }
-                    @if (Model.Page < Model.TotalPages)
-                    {
-                        <a class="btn btn-outline-primary btn-sm" asp-action="Index" asp-route-page="@(Model.Page + 1)"
-                           asp-route-search="@Model.Search" asp-route-categoryId="@Model.CategoryId">@(ar ? "التالي" : "Next")</a>
-                    }
-                </div>
-            </nav>
         }
         </div>
         <section id="catalogueServices" class="pos-service-layout" hidden>

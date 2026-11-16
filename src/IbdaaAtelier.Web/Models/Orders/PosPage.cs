@@ -8,6 +8,7 @@ public sealed class PosPage
     public List<ProductCategory> Categories { get; init; } = [];
     public List<CatalogProduct> Products { get; init; } = [];
     public int ProductCount { get; init; }
+    public int ProductPageSize { get; init; } = 24;
     public List<AlterationService> Services { get; init; } = [];
     public List<ServiceCategory> ServiceCategories { get; init; } = [];
     public int? CategoryId { get; init; }

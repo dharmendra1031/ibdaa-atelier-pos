@@ -968,9 +968,6 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
         padding: 10px; background: #fff;
         border: 1px solid var(--atelier-border); border-radius: 12px;
     }
-    .pos-app-layout #catalogueProducts .pos-catalogue-tools > p {
-        grid-column: 2; margin-bottom: 0 !important;
-    }
     .pos-app-layout #catalogueProducts .pos-categories {
         grid-column: 1; grid-row: 1 / span 3;
         display: flex; flex-direction: column; overflow: visible;
@@ -1335,6 +1332,8 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
     color: #6b4250; font-size: 27px; line-height: 1; pointer-events: none;
 }
 .pos-app-layout #catalogSearch { min-width: 0; flex: 1 1 auto; padding-inline-start: 42px; }
+.pos-product-pagination { min-height: 40px; padding: 4px; }
+.pos-product-pagination .btn { white-space: nowrap; }
 
 .pos-service-layout { display: grid; gap: 10px; }
 .pos-service-layout[hidden] { display: none !important; }
@@ -1435,10 +1434,10 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 }
 @media (min-width: 1200px) and (min-height: 650px) {
     .pos-app-layout #catalogueProducts:not([hidden]) {
-        grid-template-rows: auto minmax(0, 1fr) auto;
+        grid-template-rows: auto auto minmax(0, 1fr);
     }
-    .pos-app-layout #catalogueProducts > .pos-product-grid { grid-row: 2; }
-    .pos-app-layout #catalogueProducts > nav:not(.pos-categories) { grid-row: 3; }
+    .pos-app-layout #catalogueProducts > .pos-product-pagination { grid-row: 2; }
+    .pos-app-layout #catalogueProducts > .pos-product-grid { grid-row: 3; }
     .pos-app-layout #catalogueProducts .pos-categories { grid-row: 1 / span 3; }
     .pos-app-layout #catalogueServices:not([hidden]) { grid-template-rows: minmax(0, 1fr); }
 }
