@@ -1,0 +1,110 @@
+@model IbdaaAtelier.Web.Models.Masters.CustomerHistoryPage
+@using System.Globalization
+@{
+    var ar = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+    ViewData["Title"] = ar ? "سجل العميل" : "Customer history";
+}
+<section class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-4">
+    <div>
+        <span class="eyebrow">IBDAA ATELIER · CUSTOMERS</span>
+        <h1 class="section-title mt-2">@(ar ? Model.Customer.NameAr : Model.Customer.Name)</h1>
+        <p class="text-secondary mb-0">@Model.Customer.Mobile · @(ar ? "رقم العميل" : "Customer ID") #@Model.Customer.CustomerId</p>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-controller="Orders" asp-action="Index" asp-route-search="@Model.Customer.Mobile"
+           class="btn btn-outline-primary">@(ar ? "جميع الطلبات" : "All orders")</a>
+        <a asp-action="Edit" asp-route-id="@Model.Customer.CustomerId" class="btn btn-outline-secondary">
+            @(ar ? "تعديل العميل" : "Edit customer")
+        </a>
+        <a asp-action="Index" class="btn btn-outline-secondary">@(ar ? "العملاء" : "Customers")</a>
+    </div>
+</section>
+<div class="card filter-card mb-4">
+    <div class="card-body p-4">
+        <h2 class="h5">@(ar ? "الفواتير السابقة" : "Previous invoices")</h2>
+        <p class="small text-secondary">
+            @(ar ? "إجمالي الفواتير" : "Total invoices"): @Model.TotalOrders
+            · @(ar ? "أحدث 20 فاتورة" : "Showing latest 20 invoices")
+        </p>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr>
+                    <th scope="col">@(ar ? "الفاتورة" : "Invoice")</th>
+                    <th scope="col">@(ar ? "التاريخ" : "Date")</th>
+                    <th scope="col">@(ar ? "الحالة" : "Status")</th>
+                    <th scope="col">@(ar ? "الإجمالي" : "Total")</th>
+                    <th scope="col">@(ar ? "المدفوع" : "Paid")</th>
+                    <th scope="col">@(ar ? "المتبقي" : "Balance")</th>
+                    <th scope="col">@(ar ? "إجراءات" : "Actions")</th>
+                </tr></thead>
+                <tbody>
+                @foreach (var entry in Model.Orders)
+                {
+                    <tr>
+                        <td class="fw-semibold">@entry.Order.OrderId</td>
+                        <td class="text-nowrap">@entry.Order.CreatedAtUtc.AddHours(3).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)</td>
+                        <td>@entry.Order.Status</td>
+                        <td class="text-nowrap">@entry.Order.Total.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td class="text-nowrap">@entry.Paid.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td class="text-nowrap fw-semibold">@entry.Balance.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td>
+                            <div class="d-flex gap-2 flex-wrap">
+                                @if (User.IsInRole("Cashier") && entry.Balance > 0m && entry.Order.Status != "Cancelled")
+                                {
+                                    <a asp-controller="Pos" asp-action="Index" asp-route-invoiceId="@entry.Order.OrderId"
+                                       asp-route-receive="true" class="btn btn-primary btn-sm">
+                                        @(ar ? "تحصيل الباقي" : "Receive balance")
+                                    </a>
+                                }
+                                <a asp-controller="Orders" asp-action="Details" asp-route-id="@entry.Order.OrderId"
+                                   class="btn btn-outline-primary btn-sm">@(ar ? "تفاصيل" : "Details")</a>
+                            </div>
+                        </td>
+                    </tr>
+                }
+                @if (Model.Orders.Count == 0)
+                {
+                    <tr><td colspan="7" class="text-center text-secondary py-4">
+                        @(ar ? "لا توجد فواتير لهذا العميل." : "No invoices for this customer yet.")
+                    </td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+<section class="card filter-card">
+    <div class="card-body p-4">
+        <h2 class="h5">@(ar ? "القياسات المحفوظة" : "Saved measurements")</h2>
+        <p class="text-secondary small">@(ar ? "أحدث 30 قياساً من الفواتير المعروضة. القياسات السابقة للرجوع إليها فقط." :
+            "Latest 30 measurements from the invoices shown. Historical measurements are read-only.")</p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr>
+                    <th scope="col">@(ar ? "الفاتورة" : "Invoice")</th>
+                    <th scope="col">@(ar ? "المنتج / الخدمة" : "Product / service")</th>
+                    <th scope="col">@(ar ? "القياس" : "Measurement")</th>
+                    <th scope="col">@(ar ? "القيمة" : "Value")</th>
+                </tr></thead>
+                <tbody>
+                @foreach (var item in Model.Measurements)
+                {
+                    <tr>
+                        <td><a asp-controller="Orders" asp-action="Details" asp-route-id="@item.OrderId">@item.OrderId</a></td>
+                        <td>@(ar ? item.ItemNameAr : item.ItemName)</td>
+                        <td>@(ar ? item.NameAr : item.Name)</td>
+                        <td>@(item.TextValue ?? item.Value?.ToString("0.##", CultureInfo.InvariantCulture))
+                            @(item.TextValue is null ? item.Unit : "")</td>
+                    </tr>
+                }
+                @if (Model.Measurements.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-secondary py-4">
+                        @(ar ? "لا توجد قياسات محفوظة." : "No saved measurements.")
+                    </td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>

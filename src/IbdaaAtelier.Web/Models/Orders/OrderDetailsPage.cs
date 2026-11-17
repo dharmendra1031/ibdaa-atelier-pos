@@ -23,6 +23,9 @@ public sealed class OrderListPage
     public Dictionary<long, decimal> PaidByOrder { get; init; } = [];
     public Dictionary<long, decimal> BalanceByOrder { get; init; } = [];
     public string Search { get; init; } = "";
+    public string Status { get; init; } = "";
+    public string Payment { get; init; } = "";
+    public DateOnly? DeliveryDate { get; init; }
     public int Page { get; init; } = 1;
     public int TotalPages { get; init; } = 1;
 }

@@ -47,9 +47,15 @@
                     <span asp-validation-for="Notes" class="text-danger small"></span>
                 </div>
             </div>
-            <div class="d-flex gap-2 mt-4">
+            <div class="d-flex gap-2 mt-4 flex-wrap">
                 <button type="submit" class="btn btn-primary">@(ar ? "حفظ" : "Save customer")</button>
                 <a asp-action="Index" class="btn btn-outline-secondary">@(ar ? "إلغاء" : "Cancel")</a>
+                @if (editing)
+                {
+                    <a asp-action="History" asp-route-id="@Model.CustomerId" class="btn btn-outline-primary">
+                        @(ar ? "سجل العميل" : "Customer history")
+                    </a>
+                }
             </div>
         </form>
     </div>

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using IbdaaAtelier.Web.Data;
 using IbdaaAtelier.Web.Models.Masters;
+using IbdaaAtelier.Web.Models.Orders;
 using IbdaaAtelier.Web.Models.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -45,6 +46,68 @@ public sealed class CustomersController(AtelierDbContext db) : Controller
             TotalPages = totalPages,
             Customers = await query.OrderByDescending(c => c.CustomerId)
                 .Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(ct)
+        });
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> History(long id, CancellationToken ct)
+    {
+        var customer = await db.Customers.AsNoTracking()
+            .SingleOrDefaultAsync(c => c.CustomerId == id, ct);
+        if (customer is null) return NotFound();
+
+        var ordersQuery = db.Orders.AsNoTracking().Where(o => o.CustomerId == id);
+        var totalOrders = await ordersQuery.CountAsync(ct);
+        var orders = await ordersQuery.OrderByDescending(o => o.OrderId)
+            .Take(20).ToListAsync(ct);
+        var orderIds = orders.Select(o => o.OrderId).ToArray();
+
+        var received = await db.OrderPayments.AsNoTracking()
+            .Where(p => orderIds.Contains(p.OrderId))
+            .GroupBy(p => p.OrderId)
+            .Select(g => new { OrderId = g.Key, Total = g.Sum(p => p.Amount) })
+            .ToDictionaryAsync(x => x.OrderId, x => x.Total, ct);
+        var refunds = await db.OrderRefunds.AsNoTracking()
+            .Where(r => orderIds.Contains(r.OrderId))
+            .GroupBy(r => r.OrderId)
+            .Select(g => new { OrderId = g.Key, Total = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(x => x.OrderId, x => x.Total, ct);
+
+        var history = orders.Select(o =>
+        {
+            var paid = received.GetValueOrDefault(o.OrderId) -
+                refunds.GetValueOrDefault(o.OrderId);
+            return new CustomerOrderHistory
+            {
+                Order = o,
+                Paid = paid,
+                Balance = o.Status == "Cancelled" ? 0m : Math.Max(0m, o.Total - paid)
+            };
+        }).ToList();
+
+        var measurements = await (
+            from measure in db.OrderItemMeasurements.AsNoTracking()
+            join item in db.OrderItems.AsNoTracking() on measure.OrderItemId equals item.OrderItemId
+            where orderIds.Contains(item.OrderId)
+            orderby measure.OrderMeasurementId descending
+            select new CustomerMeasurementHistory
+            {
+                OrderId = item.OrderId,
+                ItemName = item.Name,
+                ItemNameAr = item.NameAr,
+                Name = measure.Name,
+                NameAr = measure.NameAr,
+                Unit = measure.Unit,
+                Value = measure.Value,
+                TextValue = measure.TextValue
+            }).Take(30).ToListAsync(ct);
+
+        return View(new CustomerHistoryPage
+        {
+            Customer = customer,
+            TotalOrders = totalOrders,
+            Orders = history,
+            Measurements = measurements
         });
     }
 

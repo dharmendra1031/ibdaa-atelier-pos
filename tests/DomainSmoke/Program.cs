@@ -202,6 +202,27 @@ var saved = await orders.SaveAsync(orderForm, user.UserId, CancellationToken.Non
 Check(saved.OrderId > 0 && saved.Total == 27.500m && !saved.Replayed, "Order total or save is incorrect.");
 Check(saved.OrderId > 0, "Invoice number must be a positive numeric ID.");
 
+var ordersScreen = new OrdersController(db);
+var openOrdersResult = await ordersScreen.Index(null, status: "New", payment: "unpaid",
+    deliveryDate: orderForm.DeliveryDate, ct: CancellationToken.None) as ViewResult;
+var openOrders = openOrdersResult?.Model as OrderListPage;
+Check(openOrders is not null && openOrders.Orders.Any(o => o.OrderId == saved.OrderId),
+    "Orders filters did not find the expected unpaid invoice.");
+
+var paidOrdersResult = await ordersScreen.Index(null, payment: "paid",
+    ct: CancellationToken.None) as ViewResult;
+var paidOrders = paidOrdersResult?.Model as OrderListPage;
+Check(paidOrders is not null && paidOrders.Orders.All(o => o.OrderId != saved.OrderId),
+    "Paid filter incorrectly includes an unpaid invoice.");
+
+var customerHistoryResult = await new CustomersController(db)
+    .History(customer.CustomerId, CancellationToken.None) as ViewResult;
+var customerHistory = customerHistoryResult?.Model as CustomerHistoryPage;
+Check(customerHistory is not null && customerHistory.TotalOrders == 1 &&
+    customerHistory.Orders.Any(o => o.Order.OrderId == saved.OrderId) &&
+    customerHistory.Measurements.Any(m => m.OrderId == saved.OrderId && m.Name == "Chest"),
+    "Customer history is missing the saved invoice or measurements.");
+
 var printToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 var anotherToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 var terminal = new PrintTerminal
@@ -369,6 +390,12 @@ var finalPayment = await payments.SaveAsync(new PaymentForm
 }, user.UserId, CancellationToken.None);
 Check(finalPayment.Balance == 0m && await payments.GetPaidAsync(saved.OrderId, CancellationToken.None) == 27.500m,
     "Full payment did not close the outstanding balance.");
+
+var fullyPaidResult = await ordersScreen.Index(null, payment: "paid",
+    ct: CancellationToken.None) as ViewResult;
+var fullyPaidOrders = fullyPaidResult?.Model as OrderListPage;
+Check(fullyPaidOrders is not null && fullyPaidOrders.Orders.Any(o => o.OrderId == saved.OrderId),
+    "Paid filter does not include the settled invoice.");
 
 var refundRequest = await refunds.PrepareAsync(saved.OrderId, user.UserId, CancellationToken.None);
 var refundForm = new RefundForm

@@ -17,6 +17,8 @@
                 @(ar ? "تحصيل الباقي" : "Receive Balance")
             </a>
         }
+        <a asp-controller="Customers" asp-action="History" asp-route-id="@Model.Order.CustomerId"
+           class="btn btn-outline-primary">@(ar ? "سجل العميل" : "Customer history")</a>
         <a asp-controller="Invoices" asp-action="Index" asp-route-id="@Model.Order.OrderId"
            class="btn btn-outline-primary">
             @(ar ? "عرض الفاتورة" : "View invoice")

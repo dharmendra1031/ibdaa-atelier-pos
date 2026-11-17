@@ -11,11 +11,17 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class OrdersController(AtelierDbContext db) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, int page = 1, CancellationToken ct = default)
+    public async Task<IActionResult> Index(string? search, int page = 1, string? status = null,
+        string? payment = null, DateOnly? deliveryDate = null, CancellationToken ct = default)
     {
         search = search?.Trim() ?? "";
         if (search.Length > 100)
             search = search[..100];
+
+        var statuses = new[] { "New", "Confirmed", "In Processing", "Ready for Delivery",
+            "Delivered", "Cancelled" };
+        status = statuses.Contains(status) ? status : "";
+        payment = payment is "unpaid" or "paid" ? payment : "";
 
         var query = db.Orders.AsNoTracking();
         if (search.Length > 0)
@@ -26,6 +32,26 @@ public sealed class OrdersController(AtelierDbContext db) : Controller
                 order.CustomerName.Contains(search) || order.CustomerNameAr.Contains(search) ||
                 order.CustomerMobile.Contains(search));
         }
+
+        if (status.Length > 0)
+            query = query.Where(order => order.Status == status);
+        if (deliveryDate.HasValue)
+            query = query.Where(order => order.DeliveryDate == deliveryDate.Value);
+
+        if (payment == "unpaid")
+            query = query.Where(order => order.Status != "Cancelled" &&
+                order.Total > (
+                    (db.OrderPayments.Where(p => p.OrderId == order.OrderId)
+                        .Sum(p => (decimal?)p.Amount) ?? 0m) -
+                    (db.OrderRefunds.Where(r => r.OrderId == order.OrderId)
+                        .Sum(r => (decimal?)r.Amount) ?? 0m)));
+        else if (payment == "paid")
+            query = query.Where(order => order.Status != "Cancelled" &&
+                order.Total <= (
+                    (db.OrderPayments.Where(p => p.OrderId == order.OrderId)
+                        .Sum(p => (decimal?)p.Amount) ?? 0m) -
+                    (db.OrderRefunds.Where(r => r.OrderId == order.OrderId)
+                        .Sum(r => (decimal?)r.Amount) ?? 0m)));
 
         var count = await query.CountAsync(ct);
         var totalPages = Math.Max(1, (count + 24) / 25);
@@ -54,6 +80,9 @@ public sealed class OrdersController(AtelierDbContext db) : Controller
         return View(new OrderListPage
         {
             Search = search,
+            Status = status,
+            Payment = payment,
+            DeliveryDate = deliveryDate,
             Page = page,
             TotalPages = totalPages,
             Orders = orders,
