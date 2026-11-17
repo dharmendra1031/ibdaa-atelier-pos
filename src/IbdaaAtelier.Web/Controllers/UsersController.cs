@@ -13,10 +13,28 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class UsersController(AtelierDbContext db, IPasswordHasher<ShopUser> hasher) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(CancellationToken ct)
+    public async Task<IActionResult> Index(CancellationToken ct, string? search = null,
+        string? role = null, string? status = null)
     {
-        var users = await db.Users.AsNoTracking()
-            .OrderBy(u => u.UserName)
+        search = search?.Trim() ?? "";
+        if (search.Length > 100) search = search[..100];
+        role = role is "Admin" or "Cashier" ? role : "";
+        status = status is "active" or "inactive" ? status : "";
+
+        var query = db.Users.AsNoTracking();
+        if (search.Length > 0)
+            query = query.Where(u => u.UserName.Contains(search));
+        if (role.Length > 0)
+            query = query.Where(u => u.Role == role);
+        if (status == "active")
+            query = query.Where(u => u.IsActive);
+        else if (status == "inactive")
+            query = query.Where(u => !u.IsActive);
+
+        ViewBag.Search = search;
+        ViewBag.Role = role;
+        ViewBag.Status = status;
+        var users = await query.OrderBy(u => u.UserName)
             .Select(u => new ShopUser
             {
                 UserId = u.UserId, UserName = u.UserName, Role = u.Role,

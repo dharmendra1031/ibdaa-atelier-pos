@@ -81,6 +81,27 @@ db.Products.Add(product);
 db.AlterationServices.Add(service);
 await db.SaveChangesAsync();
 
+var userListResult = await new UsersController(db, new PasswordHasher<ShopUser>())
+    .Index(CancellationToken.None, search: "ci_cashier", role: "Cashier",
+        status: "active") as ViewResult;
+Check(userListResult?.Model is List<ShopUser> filteredUsers &&
+    filteredUsers.Count == 1 && filteredUsers[0].UserId == cashier.UserId,
+    "User search, role or active filters returned incorrect results.");
+
+var serviceListResult = await new ServicesController(db)
+    .Index(null, categoryId: serviceCategory.ServiceCategoryId, status: "active",
+        ct: CancellationToken.None) as ViewResult;
+Check(serviceListResult?.Model is ServiceListPage filteredServices &&
+    filteredServices.Services.Count == 1 &&
+    filteredServices.Services[0].ServiceId == service.ServiceId,
+    "Service category or status filter returned incorrect results.");
+
+var inactiveServicesResult = await new ServicesController(db)
+    .Index(null, status: "inactive", ct: CancellationToken.None) as ViewResult;
+Check(inactiveServicesResult?.Model is ServiceListPage inactiveServices &&
+    inactiveServices.Services.All(row => row.ServiceId != service.ServiceId),
+    "Active service appears under inactive filter.");
+
 Check(await db.Database.SqlQueryRaw<int>(
     "SELECT COUNT(*) AS Value FROM sys.indexes WHERE object_id=OBJECT_ID('dbo.Products') AND name IN ('UX_Products_CategoryName','UX_Products_CategoryNameAr')").SingleAsync() == 2,
     "Product bilingual identity uniqueness indexes are missing.");

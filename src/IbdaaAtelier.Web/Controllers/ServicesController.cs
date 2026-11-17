@@ -14,13 +14,21 @@ public sealed class ServicesController(AtelierDbContext db) : Controller
     private const int PageSize = 25;
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, int page = 1, CancellationToken ct = default)
+    public async Task<IActionResult> Index(string? search, int page = 1, CancellationToken ct = default,
+        int? categoryId = null, string? status = null)
     {
         search = search?.Trim() ?? "";
         if (search.Length > 100)
             search = search[..100];
 
+        status = status is "active" or "inactive" ? status : "";
         var query = db.AlterationServices.AsNoTracking();
+        if (categoryId is > 0)
+            query = query.Where(s => s.ServiceCategoryId == categoryId.Value);
+        if (status == "active")
+            query = query.Where(s => s.IsActive);
+        else if (status == "inactive")
+            query = query.Where(s => !s.IsActive);
         if (search.Length > 0)
             query = query.Where(s => s.Name.Contains(search) || s.NameAr.Contains(search));
 
@@ -36,6 +44,8 @@ public sealed class ServicesController(AtelierDbContext db) : Controller
                 .ThenBy(s => s.ServiceId).Skip((page - 1) * PageSize)
                 .Take(PageSize).ToListAsync(ct),
             Search = search,
+            CategoryId = categoryId,
+            Status = status,
             Page = page,
             TotalPages = totalPages
         });

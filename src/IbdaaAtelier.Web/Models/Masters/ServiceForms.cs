@@ -44,6 +44,8 @@ public sealed class ServiceListPage
     public List<ServiceCategory> Categories { get; init; } = [];
     public List<AlterationService> Services { get; init; } = [];
     public string Search { get; init; } = "";
+    public int? CategoryId { get; init; }
+    public string Status { get; init; } = "";
     public int Page { get; init; } = 1;
     public int TotalPages { get; init; } = 1;
 }
