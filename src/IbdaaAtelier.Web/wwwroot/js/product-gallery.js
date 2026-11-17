@@ -29,3 +29,24 @@ document.querySelectorAll(".image-delete-form").forEach(form => {
         if (!window.confirm(message)) event.preventDefault();
     });
 });
+
+document.querySelectorAll("form[data-busy-submit]").forEach(form => {
+    const button = form.querySelector('button[type="submit"]');
+    if (!button) return;
+    const originalLabel = button.textContent;
+    form.addEventListener("submit", event => {
+        if (event.defaultPrevented || !form.reportValidity()) return;
+        if (button.disabled) {
+            event.preventDefault();
+            return;
+        }
+        button.disabled = true;
+        button.setAttribute("aria-busy", "true");
+        button.textContent = document.documentElement.lang === "ar" ? "جار المعالجة..." : "Processing...";
+    });
+    window.addEventListener("pageshow", () => {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.textContent = originalLabel;
+    });
+});

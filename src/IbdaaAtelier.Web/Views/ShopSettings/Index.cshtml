@@ -17,11 +17,21 @@
 {
     <div class="alert alert-warning" role="alert">@error</div>
 }
+<nav class="d-flex flex-wrap gap-2 mb-3" aria-label="@(ar ? "أقسام الإعدادات" : "Settings sections")">
+    <a class="btn btn-outline-secondary btn-sm" href="#shopIdentity">@(ar ? "بيانات المتجر" : "Business")</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#shopBilling">@(ar ? "الفواتير" : "Billing")</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#shopPosPolicy">@(ar ? "نقطة البيع" : "POS policy")</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#shopPrintMode">@(ar ? "وضع الطباعة" : "Print mode")</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#shopPrinters">@(ar ? "الطابعات" : "Printers")</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#shopLogo">@(ar ? "الشعار" : "Logo")</a>
+</nav>
 <div class="card filter-card">
     <div class="card-body p-4 p-lg-5">
-        <form asp-controller="ShopSettings" asp-action="Save" method="post" asp-antiforgery="true">
+        <form id="shopSettingsForm" asp-controller="ShopSettings" asp-action="Save" method="post" asp-antiforgery="true">
             <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
-            <div class="row g-3">
+            <section id="shopIdentity">
+                <h2 class="h5 mb-3">@(ar ? "بيانات المتجر" : "Business details")</h2>
+                <div class="row g-3">
                 <div class="col-md-6">
                     <label asp-for="BusinessName" class="form-label">English business name *</label>
                     <input asp-for="BusinessName" class="form-control" maxlength="150" required />
@@ -52,7 +62,8 @@
                     <textarea asp-for="AddressAr" class="form-control" rows="3" maxlength="500" dir="rtl" lang="ar"></textarea>
                     <span asp-validation-for="AddressAr" class="text-danger small"></span>
                 </div>
-            </div>
+                </div>
+            </section>
             @if (!string.IsNullOrWhiteSpace(Model.LogoPath))
             {
                 @if (Model.LogoPath.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
@@ -64,13 +75,18 @@
                     <img src="@Model.LogoPath" alt="Business logo" loading="lazy" style="max-width:180px;max-height:100px;object-fit:contain" />
                 </div>
             }
-            <div class="mt-4">
+            <section id="shopBilling" class="border-top pt-4 mt-4">
+                <h2 class="h5 mb-3">@(ar ? "نص الفاتورة" : "Invoice footer")</h2>
+                <div>
                 <label asp-for="ReceiptFooter" class="form-label">@(ar ? "رسالة الشكر أسفل الفاتورة" : "Invoice thank-you message")</label>
                 <textarea asp-for="ReceiptFooter" class="form-control" rows="2" maxlength="500"></textarea>
                 <span asp-validation-for="ReceiptFooter" class="text-danger small"></span>
                 <p class="small text-secondary mb-0">@(ar ? "تظهر في فاتورة A4 وإيصال 80 مم." : "Printed at the bottom of A4 and 80mm invoices.")</p>
             </div>
-            <div class="form-check mt-4">
+            </section>
+            <section id="shopPosPolicy" class="border-top pt-4 mt-4">
+                <h2 class="h5 mb-3">@(ar ? "قواعد نقطة البيع" : "POS policy")</h2>
+            <div class="form-check">
                 <input asp-for="RequireRegisterOpen" class="form-check-input" />
                 <label asp-for="RequireRegisterOpen" class="form-check-label">
                     @(ar ? "اشتراط فتح صندوق النقد قبل استقبال المدفوعات والمبالغ المستردة" : "Require an open cash register before receiving payments or refunds")
@@ -82,7 +98,10 @@
                 <label asp-for="EnablePosDiscount" class="form-check-label">@(ar ? "السماح بخصم الطلب في نقطة البيع" : "Allow order discount in POS")</label>
                 <p class="small text-secondary mb-0">@(ar ? "عند الإيقاف لا يظهر حقل الخصم ويرفض الخادم أي خصم جديد." : "When off, the discount field is hidden and new discounts are rejected by the server.")</p>
             </div>
-            <div class="form-check form-switch mt-4">
+            </section>
+            <section id="shopPrintMode" class="border-top pt-4 mt-4">
+                <h2 class="h5 mb-3">@(ar ? "وضع طباعة الفاتورة" : "Invoice printing mode")</h2>
+                <div class="form-check form-switch">
                 <input asp-for="OpenInvoicePdfInNewTab" class="form-check-input" role="switch" />
                 <label asp-for="OpenInvoicePdfInNewTab" class="form-check-label">
                     @(ar ? "فتح PDF الفاتورة في علامة تبويب جديدة" : "Open invoice PDF in a new tab")
@@ -92,12 +111,15 @@
                           : "When off, invoices are sent to the paired Windows Print Agent. Pair a cashier PC below.")
                 </p>
             </div>
-            <div class="d-flex gap-2 mt-4">
+            </section>
+            <p class="small text-secondary mt-4 mb-2">@(ar ? "زر الحفظ هذا يحدّث بيانات المتجر وقواعد البيع ووضع الطباعة فقط. إعدادات الطابعات والشعار تُحفظ بشكل منفصل." :
+                "Save settings updates business, POS policy and print mode. Printers and logo have their own actions.")</p>
+            <div class="d-flex gap-2 mt-2 flex-wrap">
                 <button class="btn btn-primary" type="submit">@(ar ? "حفظ" : "Save settings")</button>
                 <a asp-controller="Admin" asp-action="Index" class="btn btn-outline-secondary">@(ar ? "رجوع" : "Back")</a>
             </div>
         </form>
-        <hr class="my-4" />
+        <section id="shopPrinters" class="border-top mt-4 pt-4">
         <h2 class="h5">@(ar ? "طابعات نقاط البيع" : "Cashier printers")</h2>
         <p class="small text-secondary">@(ar ? "أضف جهاز الطباعة مرة واحدة، ثم ثبّت الوكيل على جهاز الكاشير." : "Add a terminal once, then run the Windows Print Agent on that cashier PC.")</p>
         @if (TempData["NewTerminalToken"] is string newToken && TempData["NewTerminalId"] is int newTerminalId)
@@ -151,7 +173,8 @@
                 }
             </div>
         }
-        <hr class="my-4" />
+        </section>
+        <section id="shopLogo" class="border-top mt-4 pt-4">
         <h2 class="h5">@(ar ? "شعار المتجر" : "Shop logo")</h2>
         <p class="small text-secondary">@(ar ? "JPEG أو PNG بحد أقصى 5 ميغابايت. احفظ بيانات المتجر أولاً." : "JPEG or PNG; maximum 5 MB. Save business details first.")</p>
         <form asp-controller="ShopSettings" asp-action="UploadLogo" method="post"
@@ -162,5 +185,30 @@
             </div>
             <button type="submit" class="btn btn-outline-primary">@(ar ? "تحديث الشعار" : "Upload logo")</button>
         </form>
+        </section>
     </div>
 </div>
+@section Scripts
+{
+    <script>
+        const shopSettingsForm = document.getElementById("shopSettingsForm");
+        const shopSettingsSave = shopSettingsForm.querySelector('button[type="submit"]');
+        const shopSettingsLabel = shopSettingsSave.textContent;
+        shopSettingsForm.addEventListener("submit", event => {
+            if (shopSettingsSave.disabled) {
+                event.preventDefault();
+                return;
+            }
+            if (!shopSettingsForm.reportValidity()) return;
+            shopSettingsSave.disabled = true;
+            shopSettingsSave.setAttribute("aria-busy", "true");
+            shopSettingsSave.textContent = document.documentElement.lang === "ar"
+                ? "جار الحفظ..." : "Saving...";
+        });
+        window.addEventListener("pageshow", () => {
+            shopSettingsSave.disabled = false;
+            shopSettingsSave.removeAttribute("aria-busy");
+            shopSettingsSave.textContent = shopSettingsLabel;
+        });
+    </script>
+}

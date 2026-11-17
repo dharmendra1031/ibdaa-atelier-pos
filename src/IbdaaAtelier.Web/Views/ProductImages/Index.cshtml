@@ -28,11 +28,11 @@
     <div class="card-body p-4">
         <h2 class="h5">@(ar ? "إضافة صورة جديدة" : "Upload a photograph")</h2>
         <p class="text-secondary small">
-            @(ar ? "يدعم أربع صور أو أكثر لكل منتج. الحد الأقصى 5 ميغابايت للصورة. JPEG وPNG وWebP فقط." :
-                "Four or more photographs are supported. Maximum 5 MB each; JPEG, PNG or WebP only.")
+            @(ar ? "يمكن إضافة صور متعددة. الحد الأقصى 5 ميغابايت للصورة. JPEG وPNG وWebP فقط." :
+                "Add multiple product photos. Maximum 5 MB each; JPEG, PNG or WebP only.")
         </p>
         <form asp-action="Upload" asp-controller="ProductImages" method="post"
-              enctype="multipart/form-data" asp-antiforgery="true" class="row g-3 align-items-end">
+              enctype="multipart/form-data" asp-antiforgery="true" class="row g-3 align-items-end" data-busy-submit>
             <input type="hidden" name="productId" value="@Model.Product.ProductId" />
             <div class="col-md-8">
                 <label for="newProductImage" class="form-label">@(ar ? "اختر صورة" : "Choose image")</label>
@@ -68,14 +68,18 @@
                     </div>
                     @if (!image.IsPrimary)
                     {
-                        <form asp-action="MakePrimary" method="post" asp-antiforgery="true" class="mb-2">
+                        <form asp-action="MakePrimary" method="post" asp-antiforgery="true" class="mb-2" data-busy-submit>
                             <input type="hidden" name="productId" value="@Model.Product.ProductId" />
                             <input type="hidden" name="imageId" value="@image.ProductImageId" />
                             <button type="submit" class="btn btn-outline-primary btn-sm w-100">@(ar ? "تعيين رئيسية" : "Set as primary")</button>
                         </form>
                     }
-                    <form asp-action="Replace" method="post" asp-antiforgery="true"
-                          enctype="multipart/form-data" class="mb-2">
+                    <details class="mb-2">
+                        <summary class="btn btn-outline-secondary btn-sm w-100 text-start">
+                            @(ar ? "استبدال الصورة" : "Replace photograph")
+                        </summary>
+                        <form asp-action="Replace" method="post" asp-antiforgery="true"
+                              enctype="multipart/form-data" class="mt-2" data-busy-submit>
                         <input type="hidden" name="productId" value="@Model.Product.ProductId" />
                         <input type="hidden" name="imageId" value="@image.ProductImageId" />
                         <label for="replacement_@image.ProductImageId" class="form-label small">
@@ -85,9 +89,10 @@
                                class="form-control form-control-sm image-upload-input mb-2"
                                accept="image/jpeg,image/png,image/webp" />
                         <img class="image-preview rounded-3 mb-2" hidden alt="@(ar ? "معاينة" : "Replacement preview")" />
-                        <button type="submit" class="btn btn-outline-primary btn-sm w-100">@(ar ? "استبدال" : "Replace")</button>
-                    </form>
-                    <form asp-action="Delete" method="post" asp-antiforgery="true" class="image-delete-form">
+                            <button type="submit" class="btn btn-outline-primary btn-sm w-100">@(ar ? "استبدال" : "Replace")</button>
+                        </form>
+                    </details>
+                    <form asp-action="Delete" method="post" asp-antiforgery="true" class="image-delete-form" data-busy-submit>
                         <input type="hidden" name="productId" value="@Model.Product.ProductId" />
                         <input type="hidden" name="imageId" value="@image.ProductImageId" />
                         <button type="submit" class="btn btn-outline-danger btn-sm w-100">

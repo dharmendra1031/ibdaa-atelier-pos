@@ -20,9 +20,40 @@
 {
     <div class="alert alert-warning" role="alert">@error</div>
 }
-<form method="get" class="d-flex gap-2 mb-4" role="search">
-    <input type="search" name="search" class="form-control" maxlength="100" value="@Model.Search" placeholder="@(ar ? "اسم المنتج أو الرمز" : "Name or product code")" aria-label="@(ar ? "بحث" : "Search products")" />
-    <button class="btn btn-primary" type="submit">@(ar ? "بحث" : "Search")</button>
+<form method="get" class="card filter-card mb-4" role="search">
+    <div class="card-body p-3">
+        <div class="row g-2 align-items-end">
+            <div class="col-lg-5 col-md-6">
+                <label for="productSearch" class="form-label small">@(ar ? "بحث" : "Search products")</label>
+                <input id="productSearch" type="search" name="search" class="form-control" maxlength="100"
+                       value="@Model.Search" placeholder="@(ar ? "الاسم أو الرمز" : "Name or product code")" />
+            </div>
+            <div class="col-lg-4 col-md-6">
+                <label for="productCategory" class="form-label small">@(ar ? "الفئة" : "Category")</label>
+                <select id="productCategory" name="categoryId" class="form-select">
+                    <option value="">@(ar ? "كل الفئات" : "All categories")</option>
+                    @foreach (var category in Model.Categories)
+                    {
+                        <option value="@category.CategoryId" selected="@(Model.CategoryId == category.CategoryId)">
+                            @(ar ? category.NameAr ?? category.Name : category.Name)
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="col-lg-3 col-md-6">
+                <label for="productStatus" class="form-label small">@(ar ? "الحالة" : "Status")</label>
+                <select id="productStatus" name="status" class="form-select">
+                    <option value="">@(ar ? "الكل" : "All statuses")</option>
+                    <option value="active" selected="@(Model.Status == "active")">@(ar ? "نشط" : "Active")</option>
+                    <option value="inactive" selected="@(Model.Status == "inactive")">@(ar ? "غير نشط" : "Inactive")</option>
+                </select>
+            </div>
+        </div>
+        <div class="d-flex gap-2 flex-wrap mt-3">
+            <button class="btn btn-primary" type="submit">@(ar ? "تطبيق" : "Apply filters")</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">@(ar ? "إعادة تعيين" : "Clear")</a>
+        </div>
+    </div>
 </form>
 <div class="card filter-card overflow-hidden">
     <div class="table-responsive">
@@ -37,8 +68,26 @@
             {
                 <tr>
                     <td class="small text-secondary">@product.ProductCode</td>
-                    <td><strong>@product.Name</strong><small class="d-block text-secondary" lang="ar">@product.NameAr</small></td>
-                    <td>@product.CategoryName</td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            @if (!string.IsNullOrWhiteSpace(product.ImagePath))
+                            {
+                                <img class="product-list-thumb" src="@product.ImagePath" width="52" height="60"
+                                     loading="lazy" decoding="async" alt="" />
+                            }
+                            else
+                            {
+                                <span class="product-list-thumb product-list-thumb-empty" aria-hidden="true">—</span>
+                            }
+                            <div>
+                                <strong>@(ar ? product.NameAr ?? product.Name : product.Name)</strong>
+                                <small class="d-block text-secondary" lang="@(ar ? "en" : "ar")">
+                                    @(ar ? product.Name : product.NameAr)
+                                </small>
+                            </div>
+                        </div>
+                    </td>
+                    <td>@(ar ? product.CategoryNameAr ?? product.CategoryName : product.CategoryName)</td>
                     <td class="text-nowrap">
                         <strong>@((product.DiscountPrice ?? product.RegularPrice).ToString("0.000", CultureInfo.InvariantCulture))</strong>
                         @if (product.DiscountPrice.HasValue)
@@ -46,7 +95,7 @@
                             <s class="small text-secondary d-block">@product.RegularPrice.ToString("0.000", CultureInfo.InvariantCulture)</s>
                         }
                     </td>
-                    <td><span class="badge @(product.IsActive ? "text-bg-success" : "text-bg-secondary")">@(product.IsActive ? "Active" : "Inactive")</span></td>
+                    <td><span class="badge @(product.IsActive ? "text-bg-success" : "text-bg-secondary")">@(product.IsActive ? (ar ? "نشط" : "Active") : (ar ? "غير نشط" : "Inactive"))</span></td>
                     <td class="text-end">
                         <div class="d-inline-flex flex-wrap gap-2">
                             <a asp-action="Edit" asp-route-id="@product.ProductId" class="btn btn-sm btn-outline-primary">@(ar ? "إدارة" : "Manage")</a>
@@ -59,7 +108,10 @@
             }
             @if (Model.Products.Count == 0)
             {
-                <tr><td colspan="6" class="py-5 text-center text-secondary">@(ar ? "لا توجد منتجات." : "No products found.")</td></tr>
+                <tr><td colspan="6" class="py-5 text-center text-secondary">
+                    <p class="mb-2">@(ar ? "لا توجد منتجات مطابقة." : "No matching products.")</p>
+                    <a asp-action="Index" class="btn btn-outline-primary btn-sm">@(ar ? "مسح الفلاتر" : "Clear filters")</a>
+                </td></tr>
             }
             </tbody>
         </table>
@@ -72,11 +124,13 @@
         <div class="d-flex gap-2">
             @if (Model.Page > 1)
             {
-                <a class="btn btn-outline-primary btn-sm" asp-route-search="@Model.Search" asp-route-page="@(Model.Page - 1)">@(ar ? "السابق" : "Previous")</a>
+                <a class="btn btn-outline-primary btn-sm" asp-route-search="@Model.Search" asp-route-page="@(Model.Page - 1)"
+                   asp-route-categoryId="@Model.CategoryId" asp-route-status="@Model.Status">@(ar ? "السابق" : "Previous")</a>
             }
             @if (Model.Page < Model.TotalPages)
             {
-                <a class="btn btn-outline-primary btn-sm" asp-route-search="@Model.Search" asp-route-page="@(Model.Page + 1)">@(ar ? "التالي" : "Next")</a>
+                <a class="btn btn-outline-primary btn-sm" asp-route-search="@Model.Search" asp-route-page="@(Model.Page + 1)"
+                   asp-route-categoryId="@Model.CategoryId" asp-route-status="@Model.Status">@(ar ? "التالي" : "Next")</a>
             }
         </div>
     </nav>

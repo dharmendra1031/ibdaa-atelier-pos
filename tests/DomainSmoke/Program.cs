@@ -258,6 +258,33 @@ await db.SaveChangesAsync();
 Check(await db.ProductImages.AnyAsync(i => i.ProductImageId == image.ProductImageId && !i.IsActive),
     "Removed product photograph must retain its numeric row ID.");
 
+var productAdmin = new ProductsController(db);
+var activeListingResult = await productAdmin.Index(null, categoryId: category.CategoryId,
+    status: "active", ct: CancellationToken.None) as ViewResult;
+var activeListing = activeListingResult?.Model as ProductListPage;
+Check(activeListing is not null && activeListing.Products.Count == 1 &&
+    activeListing.Products[0].ProductId == product.ProductId &&
+    activeListing.Products[0].ImagePath is null,
+    "Product filters or inactive image visibility are incorrect.");
+
+var inactiveListingResult = await productAdmin.Index(null, status: "inactive",
+    ct: CancellationToken.None) as ViewResult;
+Check(inactiveListingResult?.Model is ProductListPage inactiveListing &&
+    inactiveListing.Products.All(p => p.ProductId != product.ProductId),
+    "Active product incorrectly appears in inactive filter.");
+
+var activePhoto = new ProductImage
+{
+    ProductId = product.ProductId, ImagePath = "/uploads/products/test/2.jpg",
+    IsPrimary = true, IsActive = true
+};
+db.ProductImages.Add(activePhoto);
+await db.SaveChangesAsync();
+var photographed = (await productAdmin.Index(null, categoryId: category.CategoryId,
+    ct: CancellationToken.None) as ViewResult)?.Model as ProductListPage;
+Check(photographed?.Products.Single(p => p.ProductId == product.ProductId).ImagePath ==
+    activePhoto.ImagePath, "Product list did not show the active primary photograph.");
+
 var printJob = await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None);
 Check(printJob.PrintJobId > 0 && printJob.Status == "Pending", "Print job was not queued.");
 Check((await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None)).PrintJobId ==

@@ -1455,3 +1455,7 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .login-language-switch { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .auth-card .input-group .form-control { min-width: 0; }
 .auth-card .input-group .btn { min-width: 64px; }
+
+/* Compact, photo-first admin product rows. */
+.product-list-thumb { display: block; width: 52px; height: 60px; object-fit: cover; border-radius: 8px; background: #f7f3ef; flex: 0 0 52px; }
+.product-list-thumb-empty { display: grid; place-items: center; color: #8a7b7f; border: 1px solid #e8dedf; }

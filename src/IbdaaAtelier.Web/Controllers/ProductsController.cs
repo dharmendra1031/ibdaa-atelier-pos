@@ -14,13 +14,21 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
     private const int PageSize = 24;
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? search, int page = 1, CancellationToken ct = default)
+    public async Task<IActionResult> Index(string? search, int page = 1,
+        int? categoryId = null, string? status = null, CancellationToken ct = default)
     {
         search = search?.Trim() ?? "";
         if (search.Length > 100)
             search = search[..100];
 
+        status = status is "active" or "inactive" ? status : "";
         var query = db.Products.AsNoTracking();
+        if (categoryId is > 0)
+            query = query.Where(p => p.CategoryId == categoryId.Value);
+        if (status == "active")
+            query = query.Where(p => p.IsActive);
+        else if (status == "inactive")
+            query = query.Where(p => !p.IsActive);
         if (search.Length > 0)
             query = query.Where(p => p.Name.Contains(search) ||
                 (p.NameAr != null && p.NameAr.Contains(search)) ||
@@ -35,20 +43,33 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             .Skip((page - 1) * PageSize).Take(PageSize)
             .ToListAsync(ct);
 
-        var categoryIds = products.Select(p => p.CategoryId).Distinct().ToArray();
         var categories = await db.ProductCategories.AsNoTracking()
-            .Where(c => categoryIds.Contains(c.CategoryId))
-            .ToDictionaryAsync(c => c.CategoryId, c => c.Name, ct);
+            .OrderBy(c => c.DisplayOrder).ThenBy(c => c.Name).ToListAsync(ct);
+        var categoryNames = categories.ToDictionary(c => c.CategoryId);
+        var productIds = products.Select(p => p.ProductId).ToArray();
+        var images = await db.ProductImages.AsNoTracking()
+            .Where(i => productIds.Contains(i.ProductId) && i.IsActive)
+            .OrderByDescending(i => i.IsPrimary).ThenBy(i => i.DisplayOrder)
+            .ThenBy(i => i.ProductImageId)
+            .Select(i => new { i.ProductId, i.ImagePath }).ToListAsync(ct);
+        var imagePaths = images.GroupBy(i => i.ProductId)
+            .ToDictionary(g => g.Key, g => g.First().ImagePath);
 
         return View(new ProductListPage
         {
             Search = search,
+            CategoryId = categoryId,
+            Status = status,
+            Categories = categories,
             Page = page,
             TotalPages = totalPages,
             Products = products.Select(p => new ProductListRow(
                 p.ProductId, p.ProductCode, p.Name, p.NameAr,
-                categories.GetValueOrDefault(p.CategoryId, "—"),
-                p.RegularPrice, p.DiscountPrice, p.IsActive)).ToList()
+                p.CategoryId,
+                categoryNames.GetValueOrDefault(p.CategoryId)?.Name ?? "—",
+                categoryNames.GetValueOrDefault(p.CategoryId)?.NameAr,
+                p.RegularPrice, p.DiscountPrice, p.IsActive,
+                imagePaths.GetValueOrDefault(p.ProductId))).ToList()
         });
     }
 
