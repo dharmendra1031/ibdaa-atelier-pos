@@ -66,6 +66,30 @@ public sealed class PrintQueueService(AtelierDbContext db)
         return job;
     }
 
+    public async Task<PrintQueueOverview> GetOverviewAsync(CancellationToken ct)
+    {
+        var staleBefore = DateTime.UtcNow.AddMinutes(-2);
+        var counts = await db.PrintJobs.AsNoTracking()
+            .Where(j => j.Status != "Completed")
+            .GroupBy(j => j.TerminalId)
+            .Select(g => new
+            {
+                TerminalId = g.Key,
+                Pending = g.Count(j => j.Status == "Pending"),
+                Printing = g.Count(j => j.Status == "Processing" &&
+                    (j.StartedAtUtc == null || j.StartedAtUtc >= staleBefore)),
+                NeedsReview = g.Count(j => j.Status == "Processing" &&
+                    j.StartedAtUtc < staleBefore),
+                Failed = g.Count(j => j.Status == "Failed")
+            }).ToListAsync(ct);
+        var recent = await db.PrintJobs.AsNoTracking()
+            .OrderByDescending(j => j.PrintJobId).Take(15).ToListAsync(ct);
+
+        return new PrintQueueOverview(
+            counts.Select(c => new PrintQueueCounters(c.TerminalId, c.Pending,
+                c.Printing, c.NeedsReview, c.Failed)).ToList(), recent);
+    }
+
     public async Task<PrintJob?> GetStatusAsync(long jobId, CancellationToken ct) =>
         await db.PrintJobs.AsNoTracking().SingleOrDefaultAsync(j => j.PrintJobId == jobId, ct);
 

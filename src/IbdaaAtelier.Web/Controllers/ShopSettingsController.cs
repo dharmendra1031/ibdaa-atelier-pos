@@ -13,13 +13,14 @@ using Microsoft.EntityFrameworkCore;
 namespace IbdaaAtelier.Web.Controllers;
 
 [Authorize(Roles = "Admin")]
-public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFiles images, IWebHostEnvironment environment) : Controller
+public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFiles images,
+    IWebHostEnvironment environment, PrintQueueService printQueue) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(CancellationToken ct)
     {
         var settings = await db.ShopSettings.AsNoTracking().SingleOrDefaultAsync(ct);
-        return View(new ShopSettingsForm
+        var form = new ShopSettingsForm
         {
             BusinessName = settings?.BusinessName ?? "",
             BusinessNameAr = settings?.BusinessNameAr ?? "",
@@ -31,14 +32,24 @@ public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFile
             ReceiptFooter = settings?.ReceiptFooter,
             RequireRegisterOpen = settings?.RequireRegisterOpen ?? false,
             EnablePosDiscount = settings?.EnablePosDiscount ?? false,
-            OpenInvoicePdfInNewTab = settings?.OpenInvoicePdfInNewTab ?? true,
-            PrintTerminals = await db.PrintTerminals.AsNoTracking()
-                .OrderBy(t => t.TerminalId).ToListAsync(ct),
-            Cashiers = await db.Users.AsNoTracking()
-                .Where(u => u.Role == "Cashier" && u.IsActive)
-                .OrderBy(u => u.UserName).Select(u => new CashierOption(u.UserId, u.UserName))
-                .ToListAsync(ct)
-        });
+            OpenInvoicePdfInNewTab = settings?.OpenInvoicePdfInNewTab ?? true
+        };
+        await LoadPrinterInfoAsync(form, ct);
+        return View(form);
+    }
+
+    private async Task LoadPrinterInfoAsync(ShopSettingsForm form, CancellationToken ct)
+    {
+        form.PrintTerminals = await db.PrintTerminals.AsNoTracking()
+            .OrderBy(t => t.TerminalId).ToListAsync(ct);
+        form.Cashiers = await db.Users.AsNoTracking()
+            .Where(u => u.Role == "Cashier" && u.IsActive)
+            .OrderBy(u => u.UserName).Select(u => new CashierOption(u.UserId, u.UserName))
+            .ToListAsync(ct);
+
+        var overview = await printQueue.GetOverviewAsync(ct);
+        form.QueueCounters = overview.Counters;
+        form.RecentPrintJobs = overview.RecentJobs;
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -209,12 +220,7 @@ public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFile
         if (!ModelState.IsValid)
         {
             form.LogoPath = await db.ShopSettings.AsNoTracking().Select(s => s.LogoPath).SingleOrDefaultAsync(ct);
-            form.PrintTerminals = await db.PrintTerminals.AsNoTracking()
-                .OrderBy(t => t.TerminalId).ToListAsync(ct);
-            form.Cashiers = await db.Users.AsNoTracking()
-                .Where(u => u.Role == "Cashier" && u.IsActive)
-                .OrderBy(u => u.UserName).Select(u => new CashierOption(u.UserId, u.UserName))
-                .ToListAsync(ct);
+            await LoadPrinterInfoAsync(form, ct);
             return View("Index", form);
         }
 

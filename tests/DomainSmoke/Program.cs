@@ -323,6 +323,10 @@ Check(photographed?.Products.Single(p => p.ProductId == product.ProductId).Image
 
 var printJob = await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None);
 Check(printJob.PrintJobId > 0 && printJob.Status == "Pending", "Print job was not queued.");
+var pendingOverview = await queue.GetOverviewAsync(CancellationToken.None);
+Check(pendingOverview.Counters.Single(c => c.TerminalId == terminal.TerminalId).Pending == 1 &&
+    pendingOverview.RecentJobs.Any(j => j.PrintJobId == printJob.PrintJobId),
+    "Printer dashboard did not show the pending job.");
 Check((await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None)).PrintJobId ==
     printJob.PrintJobId, "Repeated save queued a duplicate print.");
 Check((await queue.ClaimAsync(terminal.TerminalId, CancellationToken.None))?.PrintJobId ==
@@ -342,10 +346,24 @@ var failedJob = await queue.QueueAsync(saved.OrderId, anotherTerminal.TerminalId
 await queue.ClaimAsync(anotherTerminal.TerminalId, CancellationToken.None);
 Check(await queue.CompleteAsync(anotherTerminal.TerminalId, failedJob.PrintJobId, 1, false, "Paper out",
     CancellationToken.None), "Printer failure was not recorded.");
+var failedOverview = await queue.GetOverviewAsync(CancellationToken.None);
+Check(failedOverview.Counters.Single(c => c.TerminalId == anotherTerminal.TerminalId).Failed == 1 &&
+    failedOverview.RecentJobs.Any(j => j.PrintJobId == failedJob.PrintJobId && j.ErrorMessage == "Paper out"),
+    "Printer dashboard did not show the failed job and error.");
 Check((await queue.QueueAsync(saved.OrderId, anotherTerminal.TerminalId, CancellationToken.None)).Status ==
     "Pending", "An explicit retry did not reset the failed job.");
 Check((await queue.ClaimAsync(anotherTerminal.TerminalId, CancellationToken.None))?.Attempts == 2,
     "Print retry did not track attempts.");
+var printingOverview = await queue.GetOverviewAsync(CancellationToken.None);
+Check(printingOverview.Counters.Single(c => c.TerminalId == anotherTerminal.TerminalId).Printing == 1,
+    "Printer dashboard did not show the processing job.");
+failedJob.StartedAtUtc = DateTime.UtcNow.AddMinutes(-4);
+await db.SaveChangesAsync();
+var staleOverview = await queue.GetOverviewAsync(CancellationToken.None);
+Check(staleOverview.Counters.Single(c => c.TerminalId == anotherTerminal.TerminalId).NeedsReview == 1 &&
+    PrintQueueService.DisplayStatus(staleOverview.RecentJobs.Single(j =>
+        j.PrintJobId == failedJob.PrintJobId)) == "NeedsReview",
+    "Printer dashboard must flag a stale processing job for review.");
 
 var duplicateOrder = await orders.SaveAsync(orderForm, user.UserId, CancellationToken.None);
 Check(duplicateOrder.Replayed && duplicateOrder.OrderId == saved.OrderId, "Retry created a second order.");

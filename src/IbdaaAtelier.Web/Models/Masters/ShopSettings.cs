@@ -42,6 +42,8 @@ public sealed class ShopSettingsForm
 {
     public List<PrintTerminal> PrintTerminals { get; set; } = [];
     public List<CashierOption> Cashiers { get; set; } = [];
+    public List<PrintQueueCounters> QueueCounters { get; set; } = [];
+    public List<PrintJob> RecentPrintJobs { get; set; } = [];
     [Required, StringLength(150)]
     public string BusinessName { get; set; } = "";
 

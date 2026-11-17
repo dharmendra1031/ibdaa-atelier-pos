@@ -1,5 +1,6 @@
 @model IbdaaAtelier.Web.Models.Masters.ShopSettingsForm
 @using System.Globalization
+@using IbdaaAtelier.Web.Services
 @{
     ViewData["Title"] = "Shop settings";
     var ar = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
@@ -122,6 +123,11 @@
         <section id="shopPrinters" class="border-top mt-4 pt-4">
         <h2 class="h5">@(ar ? "طابعات نقاط البيع" : "Cashier printers")</h2>
         <p class="small text-secondary">@(ar ? "أضف جهاز الطباعة مرة واحدة، ثم ثبّت الوكيل على جهاز الكاشير." : "Add a terminal once, then run the Windows Print Agent on that cashier PC.")</p>
+        <p class="small text-secondary">
+            @(ar ? "الحالات التالية من قائمة الطباعة المحفوظة فقط؛ لا يتوفر تأكيد مباشر لاتصال الوكيل. حدث الصفحة للحصول على أحدث حالة." :
+                "Queue status is based on saved jobs, not a live agent connection check. Refresh for the latest state.")
+            <a asp-action="Index" asp-fragment="shopPrinters">@(ar ? "تحديث" : "Refresh")</a>
+        </p>
         @if (TempData["NewTerminalToken"] is string newToken && TempData["NewTerminalId"] is int newTerminalId)
         {
             <div class="alert alert-warning" role="status">
@@ -149,9 +155,22 @@
                 <div>
                     <strong>@terminal.Name</strong> · #@terminal.TerminalId
                     <small class="d-block text-secondary">
-                        @(Model.Cashiers.FirstOrDefault(c => c.UserId == terminal.CashierUserId)?.UserName ?? "Unassigned")
+                        @(Model.Cashiers.FirstOrDefault(c => c.UserId == terminal.CashierUserId)?.UserName ?? (ar ? "غير معيّن" : "Unassigned"))
                     </small>
-                    @if (!terminal.IsActive) { <small class="text-danger">Disabled</small> }
+                    @if (!terminal.IsActive) { <small class="text-danger">@(ar ? "معطّل" : "Disabled")</small> }
+                    @{
+                        var queueCounts = Model.QueueCounters.FirstOrDefault(c => c.TerminalId == terminal.TerminalId);
+                    }
+                    <div class="small d-flex flex-wrap gap-2 mt-1">
+                        <span>@(ar ? "قيد الانتظار" : "Pending"): @(queueCounts?.Pending ?? 0)</span>
+                        <span>@(ar ? "قيد الطباعة" : "Printing"): @(queueCounts?.Printing ?? 0)</span>
+                        <span class="@(queueCounts?.NeedsReview > 0 ? "text-danger fw-semibold" : "")">
+                            @(ar ? "تحتاج مراجعة" : "Needs review"): @(queueCounts?.NeedsReview ?? 0)
+                        </span>
+                        <span class="@(queueCounts?.Failed > 0 ? "text-danger fw-semibold" : "")">
+                            @(ar ? "فشلت" : "Failed"): @(queueCounts?.Failed ?? 0)
+                        </span>
+                    </div>
                 </div>
                 @if (terminal.IsActive)
                 {
@@ -173,6 +192,59 @@
                 }
             </div>
         }
+        <h3 class="h6 mt-4">@(ar ? "آخر 15 مهمة طباعة" : "Last 15 print jobs")</h3>
+        <p class="small text-secondary">
+            @(ar ? "المهام التي تحتاج مراجعة قد تكون طُبعت بالفعل؛ تحقق من الورق قبل إعادة المحاولة من شاشة الكاشير." :
+                "Needs review may already have printed. Check the paper before retrying from cashier POS.")
+        </p>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr>
+                    <th scope="col">@(ar ? "المهمة" : "Job")</th>
+                    <th scope="col">@(ar ? "الفاتورة" : "Invoice")</th>
+                    <th scope="col">@(ar ? "الجهاز" : "Terminal")</th>
+                    <th scope="col">@(ar ? "الحالة" : "Status")</th>
+                    <th scope="col">@(ar ? "المحاولات" : "Attempts")</th>
+                    <th scope="col">@(ar ? "آخر نشاط" : "Last activity")</th>
+                </tr></thead>
+                <tbody>
+                    @foreach (var job in Model.RecentPrintJobs)
+                    {
+                        var status = PrintQueueService.DisplayStatus(job);
+                        var statusLabel = status switch
+                        {
+                            "Pending" => ar ? "قيد الانتظار" : "Pending",
+                            "Processing" => ar ? "قيد الطباعة" : "Printing",
+                            "NeedsReview" => ar ? "تحتاج مراجعة" : "Needs review",
+                            "Failed" => ar ? "فشلت" : "Failed",
+                            "Completed" => ar ? "تمت الطباعة" : "Printed",
+                            _ => status
+                        };
+                        var lastActivity = job.FinishedAtUtc ?? job.StartedAtUtc ?? job.CreatedAtUtc;
+                        <tr>
+                            <td dir="ltr">@job.PrintJobId</td>
+                            <td><a asp-controller="Orders" asp-action="Details" asp-route-id="@job.OrderId">@job.OrderId</a></td>
+                            <td>@(Model.PrintTerminals.FirstOrDefault(t => t.TerminalId == job.TerminalId)?.Name ?? job.TerminalId.ToString(CultureInfo.InvariantCulture))</td>
+                            <td>
+                                <span class="@(status is "NeedsReview" or "Failed" ? "text-danger fw-semibold" : "")">@statusLabel</span>
+                                @if (!string.IsNullOrWhiteSpace(job.ErrorMessage))
+                                {
+                                    <small class="d-block text-secondary text-break">@job.ErrorMessage</small>
+                                }
+                            </td>
+                            <td>@job.Attempts</td>
+                            <td class="text-nowrap" dir="ltr">@lastActivity.AddHours(3).ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture)</td>
+                        </tr>
+                    }
+                    @if (Model.RecentPrintJobs.Count == 0)
+                    {
+                        <tr><td colspan="6" class="text-center text-secondary py-3">
+                            @(ar ? "لا توجد مهام طباعة حتى الآن." : "No print jobs yet.")
+                        </td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
         </section>
         <section id="shopLogo" class="border-top mt-4 pt-4">
         <h2 class="h5">@(ar ? "شعار المتجر" : "Shop logo")</h2>
