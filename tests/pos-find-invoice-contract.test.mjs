@@ -50,7 +50,7 @@ test("invoice lookup opens from the cart header, not a permanent cart field", ()
     const dialogStart = view.indexOf('<dialog id="findInvoiceDialog"');
     assert.ok(headerStart > 0 && headerStart < cartStart && cartStart < dialogStart);
     const header = view.slice(headerStart, cartStart);
-    assert.match(header, /id="nextOrderNumber">@Model.NextInvoiceNumber/);
+    assert.match(header, /id="nextOrderNumber" dir="ltr">@Model.NextInvoiceNumber/);
     assert.match(header, /id="openFindInvoice"/);
     assert.match(header, /id="closeInvoiceButton"[^>]*hidden/);
     assert.doesNotMatch(header, /id="findInvoiceForm"/);
