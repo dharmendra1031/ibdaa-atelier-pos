@@ -1185,8 +1185,8 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .pos-app-layout .app-workspace { padding: 16px 18px 28px; }
 .pos-app-layout .page-shell { padding: 0; }
 .pos-app-layout .pos-shell { --bs-gutter-x: 16px; }
-.pos-app-layout .pos-shell > .col-lg-7 { width: 54%; flex: 0 0 54%; max-width: 54%; }
-.pos-app-layout .pos-shell > .col-lg-5 { width: 46%; flex: 0 0 46%; max-width: 46%; }
+.pos-app-layout .pos-shell > .col-lg-7 { width: 61%; flex: 0 0 61%; max-width: 61%; }
+.pos-app-layout .pos-shell > .col-lg-5 { width: 39%; flex: 0 0 39%; max-width: 39%; }
 .pos-app-layout #catalogueProducts { grid-template-columns: 155px minmax(0, 1fr); }
 .pos-app-layout .pos-product-grid .product-media { aspect-ratio: 1 / 1.08; }
 .pos-app-layout .pos-product .card-body { padding: 10px !important; }
@@ -1254,8 +1254,8 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
     .pos-page .site-header { min-height: 88px; display: flex; align-items: center; }
     .pos-page .site-header .brand-copy { font-size: 1.25rem; }
     .pos-page .workspace-header-title { font-size: 1.8rem; }
-    .pos-app-layout .pos-shell > .col-lg-7 { width: 54%; flex-basis: 54%; max-width: 54%; }
-    .pos-app-layout .pos-shell > .col-lg-5 { width: 46%; flex-basis: 46%; max-width: 46%; }
+    .pos-app-layout .pos-shell > .col-lg-7 { width: 61%; flex-basis: 61%; max-width: 61%; }
+    .pos-app-layout .pos-shell > .col-lg-5 { width: 39%; flex-basis: 39%; max-width: 39%; }
     .pos-app-layout #catalogueProducts { grid-template-columns: 185px minmax(0, 1fr); }
     .pos-app-layout .pos-checkout { min-height: min(720px, calc(100dvh - 225px)); }
     .pos-app-layout .pos-checkout .card-body { padding: 24px !important; }
@@ -1450,3 +1450,8 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
     .pos-app-layout #catalogueProducts .pos-catalogue-tools { flex: 0 0 auto; }
     .pos-app-layout #catalogueProducts .pos-product-grid { flex: 1 1 0; }
 }
+
+/* Login language choice; the shared public header remains hidden. */
+.login-language-switch { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+.auth-card .input-group .form-control { min-width: 0; }
+.auth-card .input-group .btn { min-width: 64px; }

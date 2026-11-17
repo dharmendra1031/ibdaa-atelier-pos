@@ -6,21 +6,27 @@
 }
 <section class="auth-wrap">
     <div class="auth-showcase" aria-hidden="true">
-        <span class="auth-showcase-mark">IBDAA <small>ATELIER</small><em>Fashion · Tailoring · Alteration</em></span>
+        <span class="auth-showcase-mark">IBDAA <small>ATELIER</small><em>@(isArabic ? "أزياء · خياطة · تعديلات" : "Fashion · Tailoring · Alteration")</em></span>
         <div class="auth-showcase-content">
             <span class="eyebrow">IBDAA ATELIER · KUWAIT</span>
-            <h2>Welcome to<br />IBDAA Atelier</h2>
-            <p class="auth-showcase-subtitle">Shop Management System</p>
-            <p>A complete, elegant solution to manage your tailoring and alteration business.</p>
+            <h2>@(isArabic ? "مرحباً بكم في" : "Welcome to")<br />IBDAA Atelier</h2>
+            <p class="auth-showcase-subtitle">@(isArabic ? "نظام إدارة المتجر" : "Shop Management System")</p>
+            <p>@(isArabic ? "إدارة الخياطة والتعديلات من مكان واحد." : "A complete, elegant solution to manage your tailoring and alteration business.")</p>
             <div class="auth-services" aria-hidden="true">
-                <span>✂ <small>Tailoring</small></span>
-                <span>◇ <small>Alterations</small></span>
-                <span>♧ <small>Shop Management</small></span>
+                <span>✂ <small>@(isArabic ? "خياطة" : "Tailoring")</small></span>
+                <span>◇ <small>@(isArabic ? "تعديلات" : "Alterations")</small></span>
+                <span>♧ <small>@(isArabic ? "إدارة المتجر" : "Shop Management")</small></span>
             </div>
         </div>
     </div>
     <div class="card border-0 auth-card">
         <div class="card-body p-4 p-md-5">
+            <form class="login-language-switch" asp-controller="Language" asp-action="Set" method="post" asp-antiforgery="true">
+                <input type="hidden" name="returnUrl" value="@($"{Context.Request.Path}{Context.Request.QueryString}")" />
+                <button type="submit" name="culture" class="btn btn-outline-primary btn-sm" value="@(isArabic ? "en-US" : "ar-KW")">
+                    @(isArabic ? "English" : "العربية")
+                </button>
+            </form>
             <span class="eyebrow">IBDAA ATELIER · SECURE ACCESS</span>
             <h1 class="h2 mt-3 mb-2">@(isArabic ? "تسجيل الدخول إلى إبداع أتيليه" : "Sign In to IBDAA Atelier")</h1>
             <p class="text-secondary mb-4">@(isArabic ? "سجّل الدخول للوصول إلى مساحة العمل المخصصة لك." : "Access your workspace to manage your shop.")</p>
@@ -34,7 +40,11 @@
                 </div>
                 <div class="mb-4">
                     <label asp-for="Password" class="form-label">@(isArabic ? "كلمة المرور" : "Password")</label>
-                    <input asp-for="Password" class="form-control" autocomplete="current-password" />
+                    <div class="input-group">
+                        <input asp-for="Password" type="password" class="form-control" autocomplete="current-password" />
+                        <button id="toggleLoginPassword" type="button" class="btn btn-outline-secondary"
+                                aria-controls="Password" aria-pressed="false">@(isArabic ? "إظهار" : "Show")</button>
+                    </div>
                     <span asp-validation-for="Password" class="text-danger small"></span>
                 </div>
                 <button type="submit" class="btn btn-primary w-100 auth-submit">
@@ -48,6 +58,15 @@
 </section>
 @section Scripts {
     <script>
+        document.getElementById('toggleLoginPassword').addEventListener('click', function () {
+            const password = document.getElementById('Password');
+            const showing = password.type === 'password';
+            password.type = showing ? 'text' : 'password';
+            this.setAttribute('aria-pressed', String(showing));
+            this.textContent = showing
+                ? (document.documentElement.lang === 'ar' ? 'إخفاء' : 'Hide')
+                : (document.documentElement.lang === 'ar' ? 'إظهار' : 'Show');
+        });
         document.getElementById('loginForm').addEventListener('submit', function (event) {
             if (!this.checkValidity()) return;
             const button = this.querySelector('.auth-submit');

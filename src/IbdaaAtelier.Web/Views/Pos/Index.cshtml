@@ -253,8 +253,8 @@
                     
                     <div id="posMessage" class="small mb-3" role="status" aria-live="polite"></div>
                     <div class="pos-payment-choice mt-3" role="group" aria-label="@(ar ? "حالة الدفع" : "Payment status")">
-                        <button id="posChooseUnpaid" type="button" class="btn btn-primary" aria-pressed="true">UNPAID</button>
-                        <button id="posChoosePaid" type="button" class="btn btn-outline-primary" aria-pressed="false">PAID</button>
+                        <button id="posChooseUnpaid" type="button" class="btn btn-primary" aria-pressed="true">@(ar ? "غير مدفوع" : "UNPAID")</button>
+                        <button id="posChoosePaid" type="button" class="btn btn-outline-primary" aria-pressed="false">@(ar ? "مدفوع" : "PAID")</button>
                     </div>
                     <div class="pos-checkout-actions mt-2">
                         <button type="button" id="clearCartButton" class="btn btn-outline-secondary" disabled
