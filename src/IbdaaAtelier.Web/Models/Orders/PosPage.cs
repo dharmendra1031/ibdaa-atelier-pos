@@ -23,6 +23,7 @@ public sealed class PosPage
     public long? OpenInvoiceId { get; init; }
     public bool OpenInvoicePayment { get; init; }
     public long NextInvoiceNumber { get; init; }
+    public int PrintTerminalId { get; init; }
     public bool EnablePosDiscount { get; init; }
     public bool OpenInvoicePdfInNewTab { get; init; } = true;
 }

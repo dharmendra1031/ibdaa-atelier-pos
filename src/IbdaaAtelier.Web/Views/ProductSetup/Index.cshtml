@@ -23,7 +23,7 @@
 <partial name="_ProductTabs" model="Model.Product.ProductId" />
 <nav aria-label="@(ar ? "أقسام المقاسات" : "Sizing sections")" class="d-flex gap-2 flex-wrap mb-3">
     <a class="btn btn-outline-secondary btn-sm" href="#productSizes">@(ar ? "المقاسات" : "Sizes")</a>
-    <a class="btn btn-outline-secondary btn-sm" href="#productColors">Colors</a>
+    <a class="btn btn-outline-secondary btn-sm" href="#productColors">@(ar ? "الألوان" : "Colors")</a>
     <a class="btn btn-outline-secondary btn-sm" href="#productMeasurements">@(ar ? "القياسات" : "Measurements")</a>
     <a class="btn btn-outline-secondary btn-sm" href="#sizeChart">@(ar ? "جدول المقاسات" : "Size chart")</a>
 </nav>
@@ -58,7 +58,7 @@
         </div>
         <div class="card filter-card mb-4">
             <div class="card-body p-4">
-                <h2 id="productColors" class="h5">Available colors</h2>
+                <h2 id="productColors" class="h5">@(ar ? "الألوان المتاحة" : "Available colors")</h2>
                 <form asp-action="AddColor" method="post" asp-antiforgery="true" class="row g-2 mb-3">
                     <input type="hidden" name="productId" value="@Model.Product.ProductId" />
                     <div class="col-6"><label for="colorName" class="form-label">Color name</label><input id="colorName" name="name" maxlength="100" required class="form-control" /></div>
@@ -89,11 +89,11 @@
                         <label for="measurementNameAr" class="form-label">الاسم بالعربية *</label>
                         <input id="measurementNameAr" name="nameAr" required maxlength="100" dir="rtl" lang="ar" class="form-control" />
                     </div>
-                    <div class="col-5">
+                    <div id="measurementUnitField" class="col-5">
                         <label for="measurementUnit" class="form-label">@(ar ? "الوحدة" : "Unit")</label>
                         <select id="measurementUnit" name="unit" class="form-select"><option value="cm">cm</option><option value="in">in</option></select>
                     </div>
-                    <div class="col-5"><label for="measurementType" class="form-label">Input type</label><select id="measurementType" name="inputType" class="form-select"><option value="number">Number</option><option value="text">Text</option></select></div>
+                    <div class="col-5"><label for="measurementType" class="form-label">@(ar ? "نوع الإدخال" : "Input type")</label><select id="measurementType" name="inputType" class="form-select"><option value="number">Number</option><option value="text">Text</option></select></div>
                     <div class="col-4">
                         <label for="measurementOrder" class="form-label">@(ar ? "الترتيب" : "Order")</label>
                         <input id="measurementOrder" name="displayOrder" type="number" min="0" value="0" class="form-control" />
@@ -133,30 +133,43 @@
             <div class="card-body p-4">
                 <h2 id="sizeChart" class="h5">@(ar ? "جدول المقاسات" : "Size chart values")</h2>
                 <p class="small text-secondary">@(ar ? "أدخل قيمة كل قياس بحسب المقاس. دقة رقمين عشريين." : "Enter numeric values for each applicable size and measurement (up to two decimals).")</p>
-                @foreach (var size in Model.Sizes.Where(s => s.IsActive))
-                {
-                    <div class="border-top pt-3 mt-3">
-                        <h3 class="h6">@size.Name</h3>
-                        <div class="row g-2">
-                        @foreach (var measurement in Model.EffectiveMeasurements.Where(m => m.InputType == "number"))
-                        {
-                            var existing = Model.ChartValues.FirstOrDefault(v => v.SizeId == size.SizeId && v.MeasurementId == measurement.MeasurementId);
-                            <div class="col-sm-6">
-                                <form asp-action="SaveChart" method="post" asp-antiforgery="true" class="border rounded-3 p-2">
-                                    <input type="hidden" name="productId" value="@Model.Product.ProductId" />
-                                    <input type="hidden" name="sizeId" value="@size.SizeId" />
-                                    <input type="hidden" name="measurementId" value="@measurement.MeasurementId" />
-                                    <label class="form-label small" for="chart_@(size.SizeId)_@(measurement.MeasurementId)">@measurement.Name (@measurement.Unit)</label>
-                                    <div class="input-group">
-                                        <input id="chart_@(size.SizeId)_@(measurement.MeasurementId)" type="number" name="value" min="0" max="9999999.99" step=".01" value="@(existing?.Value.ToString("0.##", CultureInfo.InvariantCulture) ?? "")" class="form-control" required />
-                                        <button type="submit" class="btn btn-outline-primary">@(ar ? "حفظ" : "Save")</button>
-                                    </div>
-                                </form>
-                            </div>
-                        }
-                        </div>
-                    </div>
+                @{
+                    var chartEntryIndex = 0;
                 }
+                <form id="bulkSizeChartForm" asp-action="SaveChartBulk" method="post" asp-antiforgery="true">
+                    <input type="hidden" name="productId" value="@Model.Product.ProductId" />
+                    @foreach (var size in Model.Sizes.Where(s => s.IsActive))
+                    {
+                        <div class="border-top pt-3 mt-3">
+                            <h3 class="h6">@size.Name</h3>
+                            <div class="row g-2">
+                                @foreach (var measurement in Model.EffectiveMeasurements.Where(m => m.InputType == "number"))
+                                {
+                                    var existing = Model.ChartValues.FirstOrDefault(v =>
+                                        v.SizeId == size.SizeId && v.MeasurementId == measurement.MeasurementId);
+                                    <div class="col-sm-6">
+                                        <div class="border rounded-3 p-2">
+                                            <input type="hidden" name="entries[@chartEntryIndex].SizeId" value="@size.SizeId" />
+                                            <input type="hidden" name="entries[@chartEntryIndex].MeasurementId" value="@measurement.MeasurementId" />
+                                            <label class="form-label small" for="chart_@(size.SizeId)_@(measurement.MeasurementId)">@measurement.Name (@measurement.Unit)</label>
+                                            <input id="chart_@(size.SizeId)_@(measurement.MeasurementId)" type="number"
+                                                   name="entries[@chartEntryIndex].Value" min="0" max="9999999.99" step=".01"
+                                                   value="@(existing?.Value.ToString("0.##", CultureInfo.InvariantCulture) ?? "")"
+                                                   class="form-control" />
+                                        </div>
+                                    </div>
+                                    chartEntryIndex++;
+                                }
+                            </div>
+                        </div>
+                    }
+                    @if (chartEntryIndex > 0)
+                    {
+                        <button id="saveSizeChart" class="btn btn-primary mt-3" type="submit">
+                            @(ar ? "حفظ جدول المقاسات" : "Save size chart")
+                        </button>
+                    }
+                </form>
                 @if (Model.Sizes.All(s => !s.IsActive) || Model.EffectiveMeasurements.Count == 0)
                 {
                     <p class="text-secondary">@(ar ? "أضف مقاسات وقياسات فعالة أولاً." : "Create active sizes and measurement fields to edit the chart.")</p>
@@ -165,3 +178,27 @@
         </div>
     </div>
 </div>
+
+@section Scripts {
+    <script>
+        const measurementType = document.getElementById("measurementType");
+        const measurementUnit = document.getElementById("measurementUnit");
+        const measurementUnitField = document.getElementById("measurementUnitField");
+        function updateMeasurementUnit() {
+            const textInput = measurementType.value === "text";
+            measurementUnitField.hidden = textInput;
+            measurementUnit.disabled = textInput;
+        }
+        measurementType.addEventListener("change", updateMeasurementUnit);
+        updateMeasurementUnit();
+
+        const chartForm = document.getElementById("bulkSizeChartForm");
+        chartForm?.addEventListener("submit", () => {
+            const save = document.getElementById("saveSizeChart");
+            if (!save || !chartForm.reportValidity()) return;
+            save.disabled = true;
+            save.setAttribute("aria-busy", "true");
+            save.textContent = document.documentElement.lang === "ar" ? "جار الحفظ..." : "Saving...";
+        });
+    </script>
+}

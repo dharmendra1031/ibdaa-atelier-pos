@@ -37,7 +37,7 @@ test("only a paired agent can claim and download its 80mm invoice", () => {
     assert.match(api, /\[AllowAnonymous\]/);
     assert.match(api, /AuthenticateAsync\(terminalId/);
     assert.match(api, /HttpPost\("next"\)/);
-    assert.match(api, /GetClaimedAsync\(terminalId\.Value, jobId, ct\)/);
+    assert.match(api, /GetClaimedAsync\(terminalId\.Value, jobId, attempt, ct\)/);
     assert.match(api, /RenderPdf\(invoice, "80mm"\)/);
     assert.match(agent, /X-Print-Terminal/);
     assert.match(agent, /X-Print-Token/);
@@ -49,9 +49,10 @@ test("only a paired agent can claim and download its 80mm invoice", () => {
 test("cashier printer setup, status and manual retry reuse the POS", () => {
     assert.match(shop, /AddPrintTerminal/);
     assert.match(shop, /NewTerminalToken/);
-    assert.match(shop, /\/Pos\?terminalId=/);
+    assert.match(shop, /AssignPrintTerminal/);
     assert.match(posView, /data-print-status-url=/);
-    assert.match(js, /localStorage\.setItem\(printTerminalKey, selected\)/);
+    assert.match(posView, /data-print-terminal-id=/);
+    assert.match(js, /shell\.dataset\.printTerminalId/);
     assert.match(js, /rememberPrintJob\(/);
     assert.match(js, /watchPrintJob\(/);
     assert.match(js, /retryPrintButton\.addEventListener/);

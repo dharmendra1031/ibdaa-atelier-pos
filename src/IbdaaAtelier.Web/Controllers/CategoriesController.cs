@@ -173,6 +173,14 @@ public sealed class CategoriesController(AtelierDbContext db) : Controller
             return RedirectToAction(nameof(Index));
         }
 
+        if (!category.IsActive && category.ParentCategoryId is int parentId &&
+            !await db.ProductCategories.AnyAsync(parent =>
+                parent.CategoryId == parentId && parent.IsActive, ct))
+        {
+            TempData["Error"] = "Activate the parent category first.";
+            return RedirectToAction(nameof(Index));
+        }
+
         category.IsActive = !category.IsActive;
         AddAudit(category.IsActive ? "Category.Activate" : "Category.Deactivate", id);
         await db.SaveChangesAsync(ct);

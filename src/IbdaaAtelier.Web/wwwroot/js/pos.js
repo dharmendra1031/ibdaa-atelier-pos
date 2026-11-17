@@ -50,14 +50,7 @@
     const checkoutKey = "ibdaa.pending-checkout";
     const lastSaleKey = "ibdaa.last-sale-message";
     const printJobKey = "ibdaa.pending-print-job";
-    const printTerminalKey = "ibdaa.print-terminal-id";
-    let printTerminalId = 0;
-    try {
-        const selected = new URLSearchParams(window.location.search).get("terminalId");
-        if (selected && /^[1-9][0-9]*$/.test(selected) && Number.isSafeInteger(Number(selected)))
-            localStorage.setItem(printTerminalKey, selected);
-        printTerminalId = Number(localStorage.getItem(printTerminalKey)) || 0;
-    } catch { /* A disabled browser store leaves direct printing unpaired. */ }
+    const printTerminalId = Number(shell.dataset.printTerminalId) || 0;
     let customerId = 0;
     let customerName = "";
     let customerMobile = "";
@@ -80,6 +73,7 @@
     let recoveryInvoiceNumber = "";
     let newInvoiceNumber = invoiceNumberView.textContent;
     let retryPrintOrderId = 0;
+    let printNeedsReview = false;
     let lastSaleNotice = null;
     const text = (en, ar) => arabic ? ar : en;
 
@@ -136,12 +130,16 @@
     });
     retryPrintButton.addEventListener("click", async () => {
         if (!retryPrintOrderId || retryPrintButton.disabled) return;
+        if (printNeedsReview && !window.confirm(text(
+            "Check paper and the Windows print queue first. Retry only if nothing printed.",
+            "تحقق من الورق وقائمة الطباعة أولاً. أعد المحاولة فقط إن لم تتم الطباعة."))) return;
         const tab = openPrintTab();
         retryPrintButton.disabled = true;
         const orderId = retryPrintOrderId;
-        const result = await printInvoice(orderId, tab);
+        const result = await printInvoice(orderId, tab, printNeedsReview, printNeedsReview);
         if (result.printed) {
             retryPrintOrderId = 0;
+            printNeedsReview = false;
             retryPrintButton.hidden = true;
             if (result.printJobId) {
                 if (result.status === "Completed")
@@ -225,6 +223,7 @@
         boundInvoiceId = invoice.orderId;
         boundInvoiceBalance = invoice.balance;
         invoiceNumberView.textContent = String(invoice.orderId);
+        document.getElementById("invoiceNumberLabel").textContent = text("Invoice", "فاتورة");
         document.getElementById("boundInvoiceCustomer").textContent =
             arabic ? invoice.customerNameAr || invoice.customerName : invoice.customerName;
         document.getElementById("boundInvoiceMobile").textContent = invoice.customerMobile;
@@ -274,6 +273,18 @@
             paymentRows.append(row);
         }
         document.getElementById("posPreviousPayments").hidden = !paymentRows.childElementCount;
+        const refundRows = document.getElementById("posPreviousRefundRows");
+        refundRows.replaceChildren();
+        for (const refund of invoice.refunds || []) {
+            const row = element("div", "d-flex justify-content-between gap-2 border-bottom py-1");
+            row.append(
+                element("span", "text-secondary",
+                    refund.date + " · " + (refund.method === "Card" ? "WAMD" : refund.method)),
+                element("strong", "text-nowrap text-danger", "-" + money(refund.amount))
+            );
+            refundRows.append(row);
+        }
+        document.getElementById("posPreviousRefunds").hidden = !refundRows.childElementCount;
 
         const receive = document.getElementById("boundInvoicePayment");
         receive.hidden = (invoice.balance <= 0 && !paymentPayload) || invoice.status === "Cancelled";
@@ -345,6 +356,7 @@
         boundInvoiceBalance = 0;
         boundInvoiceView.hidden = true;
         document.getElementById("posPreviousPayments").hidden = true;
+        document.getElementById("posPreviousRefunds").hidden = true;
         const url = new URL(window.location.href);
         url.searchParams.delete("invoiceId");
         url.searchParams.delete("receive");
@@ -353,10 +365,37 @@
         openInvoiceButton.hidden = false;
         backToNewBill.hidden = true;
         invoiceNumberView.textContent = newInvoiceNumber;
+        document.getElementById("invoiceNumberLabel").textContent = text("Next (est.)", "الرقم المتوقع");
         invoiceInput.value = "";
         invoiceMessage.textContent = "";
         invoiceMessage.className = "small text-secondary mt-2 mb-3";
         renderCart();
+    });
+
+    document.getElementById("printBoundInvoice").addEventListener("click", async event => {
+        if (!boundInvoiceId || event.currentTarget.disabled) return;
+        if (shell.dataset.openInvoicePdf !== "true" && !window.confirm(text(
+            "Print another copy? Check the receipt paper and print queue first.",
+            "طباعة نسخة أخرى؟ تحقق من الورق وقائمة الطباعة أولاً."))) return;
+
+        const button = event.currentTarget;
+        const orderId = boundInvoiceId;
+        const tab = openPrintTab();
+        setBusy(button, true, text("Printing...", "جار الطباعة..."));
+        try {
+            const result = await printInvoice(orderId, tab, true, true);
+            if (!result.printed) {
+                notice(text("Print failed: ", "فشلت الطباعة: ") +
+                    (result.error || text("PDF tab was blocked.", "تم حظر تبويب PDF.")), true);
+            } else if (result.printJobId) {
+                rememberPrintJob(result.printJobId, orderId);
+                void watchPrintJob(result.printJobId, orderId);
+            } else {
+                notice(text("Invoice PDF opened.", "تم فتح ملف الفاتورة."), false, true);
+            }
+        } finally {
+            setBusy(button, false);
+        }
     });
 
     const allItemsDialog = document.getElementById("cartItemsDialog");
@@ -985,7 +1024,7 @@
         return tab;
     }
 
-    async function printInvoice(orderId, tab) {
+    async function printInvoice(orderId, tab, reprint = false, confirmMissing = false) {
         const pdfUrl = shell.dataset.printUrl + "?id=" + encodeURIComponent(orderId) + "&paper=80mm";
         if (shell.dataset.openInvoicePdf === "true") {
             if (!tab || tab.closed) return { printed: false };
@@ -998,7 +1037,9 @@
                 throw new Error(text("Pair this cashier PC from Shop Settings before direct printing.",
                     "اربط جهاز الكاشير من إعدادات المتجر قبل الطباعة المباشرة."));
             const job = await getJson(shell.dataset.directPrintUrl + "?id=" +
-                encodeURIComponent(orderId) + "&terminalId=" + printTerminalId, {
+                encodeURIComponent(orderId) + "&terminalId=" + printTerminalId +
+                (reprint ? "&reprint=true" : "") +
+                (confirmMissing ? "&confirmMissing=true" : ""), {
                 method: "POST",
                 headers: { RequestVerificationToken: token }
             });
@@ -1019,7 +1060,7 @@
     }
 
     async function watchPrintJob(printJobId, orderId) {
-        for (let attempt = 0; attempt < 24; attempt++) {
+        for (let attempt = 0; attempt < 45; attempt++) {
             try {
                 const result = await getJson(shell.dataset.printStatusUrl +
                     "?jobId=" + encodeURIComponent(printJobId));
@@ -1032,6 +1073,7 @@
                 if (result.status === "Failed") {
                     clearPrintJob();
                     retryPrintOrderId = orderId;
+                    printNeedsReview = false;
                     retryPrintButton.hidden = false;
                     notice(text("Invoice saved. Printer failed: ", "تم حفظ الفاتورة. فشلت الطباعة: ") +
                         (result.error || text("Check the printer.", "تحقق من الطابعة.")), true);
@@ -1039,8 +1081,11 @@
                 }
                 if (result.status === "NeedsReview") {
                     clearPrintJob();
-                    notice(text("Print status uncertain. Check the paper before any manual reprint.",
-                        "حالة الطباعة غير مؤكدة. افحص الورق قبل إعادة الطباعة."), true);
+                    retryPrintOrderId = orderId;
+                    printNeedsReview = true;
+                    retryPrintButton.hidden = false;
+                    notice(text("Print status uncertain. Check paper and the Windows print queue before Retry print.",
+                        "حالة الطباعة غير مؤكدة. تحقق من الورق وقائمة الطباعة قبل إعادة المحاولة."), true);
                     return;
                 }
                 if (attempt === 0)
@@ -1056,10 +1101,13 @@
             "تم حفظ الفاتورة، والطباعة لا تزال معلقة. تحقق قبل الإعادة."), true);
     }
 
-    async function finishSale(orderId, tab, savedMessage, isPrevious = false) {
-        const printResult = await printInvoice(orderId, tab);
+    async function finishSale(orderId, tab, savedMessage, isPrevious = false,
+        reprint = false, replayed = false) {
+        if (replayed && tab && !tab.closed) tab.close();
+        const printResult = replayed ? { printed: true } : await printInvoice(orderId, tab, reprint);
         const printFailed = !printResult.printed;
         retryPrintOrderId = printFailed ? orderId : 0;
+        printNeedsReview = false;
         retryPrintButton.hidden = !printFailed;
         const status = savedMessage + (printFailed
             ? text(" · Print failed: ", " · فشلت الطباعة: ") +
@@ -1199,8 +1247,30 @@
         }
     }
 
-    function openPaymentDialog() {
+    async function openPaymentDialog() {
         if (saving || paymentBusy || (!boundInvoiceId && completed && !savedOrder)) return;
+        if (boundInvoiceId && !paymentPayload) {
+            const currentId = boundInvoiceId;
+            const receive = document.getElementById("boundInvoicePayment");
+            if (receive.disabled) return;
+            setBusy(receive, true, text("Checking balance...", "جار التحقق من الرصيد..."));
+            try {
+                const invoice = await getJson(shell.dataset.invoiceUrl +
+                    "?number=" + encodeURIComponent(currentId));
+                if (boundInvoiceId !== currentId) return;
+                showInvoice(invoice);
+                if (invoice.status === "Cancelled" || invoice.balance <= 0) {
+                    notice(text("Invoice has no outstanding balance.", "لا يوجد رصيد مستحق لهذه الفاتورة."), true);
+                    return;
+                }
+            } catch (error) {
+                notice(text("Could not refresh invoice balance: ", "تعذر تحديث رصيد الفاتورة: ") +
+                    error.message, true);
+                return;
+            } finally {
+                setBusy(receive, false);
+            }
+        }
         if (!boundInvoiceId && !savedOrder) {
             try { validateOrder(); } catch (error) { notice(error.message, true); return; }
         }
@@ -1281,7 +1351,8 @@
             paymentDialog.close();
             await finishSale(order.orderId, tab, order.orderId + " · " +
                 text(result.balance > 0 ? "Partially paid" : "Paid",
-                    result.balance > 0 ? "مدفوع جزئياً" : "مدفوع"), !!boundInvoiceId);
+                    result.balance > 0 ? "مدفوع جزئياً" : "مدفوع"),
+                !!boundInvoiceId, !!boundInvoiceId && !result.replayed, result.replayed);
         } catch (error) {
             if (tab && !tab.closed) tab.close();
             paymentError.textContent = error instanceof TypeError
@@ -1317,6 +1388,7 @@
     setPaidMode(paidMode);
     if (savedOrder) {
         invoiceNumberView.textContent = String(savedOrder.orderId);
+        document.getElementById("invoiceNumberLabel").textContent = text("Invoice", "فاتورة");
         notice(text("Payment pending for ", "الدفع معلق للفاتورة ") +
             savedOrder.orderId + text(". Click PAID to retry.", ". اضغط PAID لإعادة المحاولة."), true);
     } else if (recoveryInvoiceNumber) {

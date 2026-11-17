@@ -9,7 +9,7 @@ const view = read("src/IbdaaAtelier.Web/Views/ProductSetup/Index.cshtml");
 
 test("numeric size and measurement definitions are admin-only and antiforgery protected", () => {
     assert.match(controller, /Authorize\(Roles = "Admin"\)/);
-    assert.equal((controller.match(/ValidateAntiForgeryToken/g) || []).length, 6);
+    assert.equal((controller.match(/ValidateAntiForgeryToken/g) || []).length, 7);
     assert.match(controller, /Measurement\.Create/);
     assert.match(controller, /SizeChart\.Save/);
     assert.match(view, /asp-antiforgery="true"/);

@@ -49,7 +49,7 @@ public sealed class CatalogController(AtelierDbContext db, IConfiguration config
                 product.DiscountPrice ?? product.RegularPrice,
                 product.DiscountPrice.HasValue ? product.RegularPrice : null,
                 db.ProductImages
-                    .Where(image => image.ProductId == product.ProductId)
+                    .Where(image => image.ProductId == product.ProductId && image.IsActive)
                     .OrderByDescending(image => image.IsPrimary)
                     .ThenBy(image => image.DisplayOrder)
                     .Select(image => image.ImagePath)

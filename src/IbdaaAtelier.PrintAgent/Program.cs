@@ -49,7 +49,7 @@ while (!stop.IsCancellationRequested)
         string? error = null;
         try
         {
-            await PrintAsync(job.PrintJobId, stop.Token);
+            await PrintAsync(job.PrintJobId, job.Attempt, stop.Token);
             Console.WriteLine($"Printer accepted invoice #{job.OrderId} (job #{job.PrintJobId}).");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -59,7 +59,7 @@ while (!stop.IsCancellationRequested)
         }
 
         using var result = await SendAsync(HttpMethod.Post,
-            $"api/print-agent/result/{job.PrintJobId}",
+            $"api/print-agent/result/{job.PrintJobId}?attempt={job.Attempt}",
             JsonContent.Create(new { accepted = error is null, error }), stop.Token);
         result.EnsureSuccessStatusCode();
     }
@@ -84,9 +84,9 @@ async Task<HttpResponseMessage> SendAsync(
     return await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
 }
 
-async Task PrintAsync(long jobId, CancellationToken cancellationToken)
+async Task PrintAsync(long jobId, int attempt, CancellationToken cancellationToken)
 {
-    using var response = await SendAsync(HttpMethod.Get, $"api/print-agent/pdf/{jobId}", null, cancellationToken);
+    using var response = await SendAsync(HttpMethod.Get, $"api/print-agent/pdf/{jobId}?attempt={attempt}", null, cancellationToken);
     response.EnsureSuccessStatusCode();
 
     var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".pdf");
@@ -135,4 +135,4 @@ async Task PrintAsync(long jobId, CancellationToken cancellationToken)
     }
 }
 
-internal sealed record PendingJob(long PrintJobId, long OrderId);
+internal sealed record PendingJob(long PrintJobId, long OrderId, int Attempt);

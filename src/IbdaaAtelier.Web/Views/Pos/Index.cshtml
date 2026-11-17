@@ -22,6 +22,7 @@
      data-arabic="@(ar ? "true" : "false")"
      data-discount-enabled="@(Model.EnablePosDiscount ? "true" : "false")"
      data-open-invoice-pdf="@(Model.OpenInvoicePdfInNewTab ? "true" : "false")"
+     data-print-terminal-id="@Model.PrintTerminalId"
      data-show-services="@(Model.ShowServices ? "true" : "false")">
     <div class="col-lg-7">
         <div class="d-flex gap-2 mb-2 pos-catalogue-switch" role="group" aria-label="@(ar ? "نوع العنصر" : "Catalogue type")">
@@ -184,7 +185,7 @@
                     <h2 class="h5 mb-0 pos-order-heading"><svg class="pos-cart-heading-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 3h2l2.5 12h12l2-9H5"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/></svg> @(ar ? "عناصر السلة" : "Cart Items") (<span id="cartCount">0</span>)</h2>
                     <div class="pos-cart-header-actions">
                         <span class="pos-order-number" aria-live="polite">
-                            <span>@(ar ? "فاتورة" : "Invoice")</span>
+                            <span id="invoiceNumberLabel">@(ar ? "الرقم المتوقع" : "Next (est.)")</span>
                             <strong id="nextOrderNumber">@Model.NextInvoiceNumber</strong>
                         </span>
                         <button id="openFindInvoice" type="button" class="btn btn-outline-primary btn-sm"
@@ -252,8 +253,8 @@
                     
                     <div id="posMessage" class="small mb-3" role="status" aria-live="polite"></div>
                     <div class="pos-payment-choice mt-3" role="group" aria-label="@(ar ? "حالة الدفع" : "Payment status")">
-                        <button id="posChooseUnpaid" type="button" class="btn btn-primary" aria-pressed="true">UNPAID</button>
-                        <button id="posChoosePaid" type="button" class="btn btn-outline-primary" aria-pressed="false">PAID</button>
+                        <button id="posChooseUnpaid" type="button" class="btn btn-primary" aria-pressed="true">@(ar ? "غير مدفوع" : "UNPAID")</button>
+                        <button id="posChoosePaid" type="button" class="btn btn-outline-primary" aria-pressed="false">@(ar ? "مدفوع" : "PAID")</button>
                     </div>
                     <div class="pos-checkout-actions mt-2">
                         <button type="button" id="clearCartButton" class="btn btn-outline-secondary" disabled
@@ -305,6 +306,7 @@
                         <strong id="boundInvoiceBalance"></strong>
                     </div>
                     <button id="boundInvoicePayment" type="button" class="btn btn-primary w-100">@(ar ? "تحصيل المتبقي" : "Receive Balance")</button>
+                    <button id="printBoundInvoice" type="button" class="btn btn-outline-primary w-100 mt-2">@(ar ? "طباعة الفاتورة" : "Reprint Invoice")</button>
                 </section>
             </div>
         </section>
@@ -352,6 +354,10 @@
     <section id="posPreviousPayments" class="mb-3" hidden>
         <strong class="d-block small mb-2">@(ar ? "الدفعات السابقة" : "Previous payments")</strong>
         <div id="posPreviousPaymentRows" class="pos-payment-history small"></div>
+    </section>
+    <section id="posPreviousRefunds" class="mb-3" hidden>
+        <strong class="d-block small mb-2">@(ar ? "المبالغ المستردة" : "Previous refunds")</strong>
+        <div id="posPreviousRefundRows" class="pos-payment-history small"></div>
     </section>
     <div id="posPaymentMethods" class="pos-payment-methods mb-3" role="group" aria-label="@(ar ? "طريقة الدفع" : "Payment method")">
         <button type="button" data-pos-method="Cash" class="btn btn-primary" aria-pressed="true">Cash</button>

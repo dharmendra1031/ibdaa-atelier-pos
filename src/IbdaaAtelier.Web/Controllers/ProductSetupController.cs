@@ -257,6 +257,79 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
         return RedirectToAction(nameof(Index), new { productId });
     }
 
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveChartBulk(int productId,
+        List<SizeChartEntryForm> entries, CancellationToken ct)
+    {
+        var product = await db.Products.AsNoTracking()
+            .SingleOrDefaultAsync(p => p.ProductId == productId, ct);
+        if (product is null) return NotFound();
+
+        entries ??= [];
+        var duplicates = entries.GroupBy(e => (e.SizeId, e.MeasurementId))
+            .Any(group => group.Count() > 1);
+        if (entries.Count is < 1 or > 2000 || duplicates)
+        {
+            TempData["Error"] = "Invalid size chart entries.";
+            return RedirectToAction(nameof(Index), new { productId });
+        }
+
+        var sizes = await db.ProductSizes.AsNoTracking()
+            .Where(s => s.ProductId == productId && s.IsActive)
+            .Select(s => s.SizeId).ToListAsync(ct);
+        var definitions = await db.MeasurementDefinitions.AsNoTracking()
+            .Where(m => m.ProductId == productId || m.CategoryId == product.CategoryId)
+            .ToListAsync(ct);
+        var measurements = MeasurementFields.Resolve(definitions, productId, product.CategoryId)
+            .Where(m => m.InputType == "number").Select(m => m.MeasurementId).ToList();
+
+        if (entries.Any(e => !sizes.Contains(e.SizeId) || !measurements.Contains(e.MeasurementId) ||
+            (e.Value.HasValue && (e.Value.Value < 0 || e.Value.Value > 9999999.99m ||
+                e.Value.Value != decimal.Round(e.Value.Value, 2)))))
+        {
+            TempData["Error"] = "Enter a valid two-decimal value for active sizes and measurements.";
+            return RedirectToAction(nameof(Index), new { productId });
+        }
+
+        var values = entries.Where(e => e.Value.HasValue).ToList();
+        if (values.Count == 0)
+        {
+            TempData["Message"] = "No size chart changes to save.";
+            return RedirectToAction(nameof(Index), new { productId });
+        }
+
+        var existing = await db.SizeChartValues
+            .Where(v => sizes.Contains(v.SizeId) && measurements.Contains(v.MeasurementId))
+            .ToListAsync(ct);
+        foreach (var item in values)
+        {
+            var entry = existing.FirstOrDefault(v => v.SizeId == item.SizeId &&
+                v.MeasurementId == item.MeasurementId);
+            if (entry is null)
+                db.SizeChartValues.Add(new SizeChartValue
+                {
+                    SizeId = item.SizeId,
+                    MeasurementId = item.MeasurementId,
+                    Value = item.Value!.Value
+                });
+            else
+                entry.Value = item.Value!.Value;
+        }
+
+        AddAudit("SizeChart.Save", "Product", productId);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            TempData["Message"] = "Size chart saved.";
+        }
+        catch (DbUpdateException)
+        {
+            TempData["Error"] = "Size chart could not be saved. Please retry.";
+        }
+        return RedirectToAction(nameof(Index), new { productId });
+    }
+
     private void AddAudit(string action, string entityName, int entityId)
     {
         int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId);

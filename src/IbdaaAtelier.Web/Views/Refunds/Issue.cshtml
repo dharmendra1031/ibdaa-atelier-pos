@@ -26,7 +26,7 @@
                     @(ar ? "لا يمكن رد مبلغ أكبر مما استلم بهذه الطريقة. يلزم سبب واضح."
                         : "You cannot refund more than the net receipts from that method. A reason is required.")
                 </p>
-                <form asp-controller="Refunds" asp-action="Issue" asp-antiforgery="true" method="post">
+                <form id="refundForm" asp-controller="Refunds" asp-action="Issue" asp-antiforgery="true" method="post">
                     <input type="hidden" name="RequestId" value="@Model.Form.RequestId" />
                     <input type="hidden" name="OrderId" value="@Model.Form.OrderId" />
                     <div class="mb-3">
@@ -34,7 +34,7 @@
                         <select id="refundMethod" name="Method" class="form-select" required>
                             @foreach (var method in Model.AvailableByMethod.Where(x => x.Value > 0))
                             {
-                                <option value="@method.Key" selected="@(method.Key == Model.Form.Method)">
+                                <option value="@method.Key" data-available="@method.Value.ToString("0.000", CultureInfo.InvariantCulture)" selected="@(method.Key == Model.Form.Method)">
                                     @(method.Key == "Card" ? "WAMD" : method.Key) — @method.Value.ToString("0.000", CultureInfo.InvariantCulture) KWD
                                 </option>
                             }
@@ -44,6 +44,7 @@
                         <label for="refundAmount" class="form-label">@(ar ? "المبلغ (د.ك)" : "Refund amount (KWD)") *</label>
                         <input id="refundAmount" name="Amount" class="form-control" type="number"
                                min=".001" step=".001" required inputmode="decimal" />
+                        <small id="refundAvailable" class="form-text text-secondary" aria-live="polite"></small>
                     </div>
                     <div class="mb-4">
                         <label for="refundReason" class="form-label">@(ar ? "سبب الاسترداد" : "Reason") *</label>
@@ -75,3 +76,36 @@
         </div></div>
     </div>
 </div>
+@section Scripts
+{
+    <script>
+        const refundForm = document.getElementById("refundForm");
+        const refundMethod = document.getElementById("refundMethod");
+        const refundAmount = document.getElementById("refundAmount");
+        const refundAvailable = document.getElementById("refundAvailable");
+        function updateRefundLimit() {
+            const amount = refundMethod.selectedOptions[0]?.dataset.available;
+            refundAmount.max = amount || "";
+            refundAvailable.textContent = amount
+                ? (document.documentElement.lang === "ar" ? "المتاح للاسترداد: " : "Available to refund: ") + amount + " KWD"
+                : "";
+        }
+        refundMethod.addEventListener("change", updateRefundLimit);
+        updateRefundLimit();
+        refundForm.addEventListener("submit", event => {
+            if (!refundForm.reportValidity()) return;
+            const amount = Number(refundAmount.value).toFixed(3);
+            const method = refundMethod.selectedOptions[0]?.textContent.trim() || "";
+            const message = document.documentElement.lang === "ar"
+                ? "تأكيد تسجيل استرداد " + amount + " د.ك عبر " + method + "؟"
+                : "Confirm manual refund of " + amount + " KWD via " + method + "?";
+            if (!window.confirm(message)) {
+                event.preventDefault();
+                return;
+            }
+            const save = refundForm.querySelector('button[type="submit"]');
+            save.disabled = true;
+            save.setAttribute("aria-busy", "true");
+        });
+    </script>
+}

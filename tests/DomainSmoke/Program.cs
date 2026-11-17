@@ -207,6 +207,7 @@ var anotherToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 var terminal = new PrintTerminal
 {
     Name = "Cashier PC",
+    CashierUserId = cashier.UserId,
     TokenHash = Convert.ToHexString(SHA256.HashData(Convert.FromHexString(printToken)))
 };
 var anotherTerminal = new PrintTerminal
@@ -216,6 +217,8 @@ var anotherTerminal = new PrintTerminal
 };
 db.PrintTerminals.AddRange(terminal, anotherTerminal);
 await db.SaveChangesAsync();
+Check(terminal.CashierUserId == cashier.UserId && anotherTerminal.CashierUserId is null,
+    "Only the assigned cashier should own the printing terminal.");
 Check(terminal.TerminalId > 0 && anotherTerminal.TerminalId > 0 &&
     terminal.TerminalId != anotherTerminal.TerminalId, "Printer terminal IDs must be numeric and unique.");
 
@@ -224,6 +227,16 @@ Check(await queue.AuthenticateAsync(terminal.TerminalId, printToken, Cancellatio
     "Correct terminal token was rejected.");
 Check(!await queue.AuthenticateAsync(terminal.TerminalId, anotherToken, CancellationToken.None),
     "A foreign terminal token was accepted.");
+var image = new ProductImage { ProductId = product.ProductId,
+    ImagePath = "/uploads/products/test/1.jpg", IsPrimary = true };
+db.ProductImages.Add(image);
+await db.SaveChangesAsync();
+image.IsPrimary = false;
+image.IsActive = false;
+await db.SaveChangesAsync();
+Check(await db.ProductImages.AnyAsync(i => i.ProductImageId == image.ProductImageId && !i.IsActive),
+    "Removed product photograph must retain its numeric row ID.");
+
 var printJob = await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None);
 Check(printJob.PrintJobId > 0 && printJob.Status == "Pending", "Print job was not queued.");
 Check((await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None)).PrintJobId ==
@@ -232,18 +245,18 @@ Check((await queue.ClaimAsync(terminal.TerminalId, CancellationToken.None))?.Pri
     printJob.PrintJobId, "Agent could not claim its job.");
 Check(await queue.ClaimAsync(terminal.TerminalId, CancellationToken.None) is null,
     "A claimed print job was delivered twice.");
-Check(await queue.GetClaimedAsync(anotherTerminal.TerminalId, printJob.PrintJobId, CancellationToken.None)
+Check(await queue.GetClaimedAsync(anotherTerminal.TerminalId, printJob.PrintJobId, 1, CancellationToken.None)
     is null, "Another terminal accessed a print job.");
-Check(!await queue.CompleteAsync(anotherTerminal.TerminalId, printJob.PrintJobId, true, null,
+Check(!await queue.CompleteAsync(anotherTerminal.TerminalId, printJob.PrintJobId, 1, true, null,
     CancellationToken.None), "Another terminal completed a print job.");
-Check(await queue.CompleteAsync(terminal.TerminalId, printJob.PrintJobId, true, null,
+Check(await queue.CompleteAsync(terminal.TerminalId, printJob.PrintJobId, 1, true, null,
     CancellationToken.None), "Agent result was not recorded.");
 Check((await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None)).Status ==
     "Completed", "Completed print job was automatically queued again.");
 
 var failedJob = await queue.QueueAsync(saved.OrderId, anotherTerminal.TerminalId, CancellationToken.None);
 await queue.ClaimAsync(anotherTerminal.TerminalId, CancellationToken.None);
-Check(await queue.CompleteAsync(anotherTerminal.TerminalId, failedJob.PrintJobId, false, "Paper out",
+Check(await queue.CompleteAsync(anotherTerminal.TerminalId, failedJob.PrintJobId, 1, false, "Paper out",
     CancellationToken.None), "Printer failure was not recorded.");
 Check((await queue.QueueAsync(saved.OrderId, anotherTerminal.TerminalId, CancellationToken.None)).Status ==
     "Pending", "An explicit retry did not reset the failed job.");

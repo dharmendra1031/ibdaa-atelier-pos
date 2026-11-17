@@ -50,11 +50,31 @@
     }
 
     const closeForm = document.getElementById("closeRegisterForm");
+    const countedCash = document.getElementById("countedCash");
+    const difference = document.getElementById("registerDifference");
+    function updateDifference() {
+        if (!countedCash || !difference) return;
+        const counted = Number(countedCash.value);
+        if (!countedCash.value || !Number.isFinite(counted)) {
+            difference.hidden = true;
+            return;
+        }
+        const expected = Number(difference.dataset.expected);
+        const variance = counted - expected;
+        const ar = document.documentElement.lang === "ar";
+        const status = variance < 0 ? (ar ? "عجز" : "Short") :
+            variance > 0 ? (ar ? "زيادة" : "Over") : (ar ? "مطابق" : "Matched");
+        difference.textContent = (ar ? "الفرق: " : "Difference: ") +
+            Math.abs(variance).toFixed(3) + " KWD · " + status;
+        difference.hidden = false;
+    }
+    countedCash?.addEventListener("input", updateDifference);
     closeForm?.addEventListener("submit", event => {
         if (!closeForm.reportValidity()) return;
+        updateDifference();
         const message = document.documentElement.lang === "ar"
-            ? "هل تريد إغلاق الصندوق بالمبلغ المدخل؟"
-            : "Close the register with the entered cash count?";
+            ? "تأكيد إغلاق الصندوق؟ " + (difference?.textContent || "")
+            : "Confirm register closing? " + (difference?.textContent || "");
         if (!window.confirm(message)) event.preventDefault();
     });
 })();
