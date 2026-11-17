@@ -33,12 +33,16 @@ public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFile
             EnablePosDiscount = settings?.EnablePosDiscount ?? false,
             OpenInvoicePdfInNewTab = settings?.OpenInvoicePdfInNewTab ?? true,
             PrintTerminals = await db.PrintTerminals.AsNoTracking()
-                .OrderBy(t => t.TerminalId).ToListAsync(ct)
+                .OrderBy(t => t.TerminalId).ToListAsync(ct),
+            Cashiers = await db.Users.AsNoTracking()
+                .Where(u => u.Role == "Cashier" && u.IsActive)
+                .OrderBy(u => u.UserName).Select(u => new CashierOption(u.UserId, u.UserName))
+                .ToListAsync(ct)
         });
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddPrintTerminal(string? name, CancellationToken ct)
+    public async Task<IActionResult> AddPrintTerminal(string? name, int cashierUserId, CancellationToken ct)
     {
         name = name?.Trim();
         if (string.IsNullOrWhiteSpace(name) || name.Length > 80)
@@ -47,10 +51,23 @@ public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFile
             return RedirectToAction(nameof(Index));
         }
 
+        if (!await db.Users.AnyAsync(u => u.UserId == cashierUserId &&
+            u.Role == "Cashier" && u.IsActive, ct))
+        {
+            TempData["Error"] = "Choose an active cashier for this terminal.";
+            return RedirectToAction(nameof(Index));
+        }
+        if (await db.PrintTerminals.AnyAsync(t => t.CashierUserId == cashierUserId && t.IsActive, ct))
+        {
+            TempData["Error"] = "This cashier already has an active terminal.";
+            return RedirectToAction(nameof(Index));
+        }
+
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var terminal = new PrintTerminal
         {
             Name = name,
+            CashierUserId = cashierUserId,
             TokenHash = Convert.ToHexString(SHA256.HashData(Convert.FromHexString(key)))
         };
         db.PrintTerminals.Add(terminal);
@@ -58,6 +75,33 @@ public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFile
 
         TempData["NewTerminalId"] = terminal.TerminalId;
         TempData["NewTerminalToken"] = key;
+        return RedirectToAction(nameof(Index));
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> AssignPrintTerminal(int terminalId, int cashierUserId, CancellationToken ct)
+    {
+        var terminal = await db.PrintTerminals.SingleOrDefaultAsync(t => t.TerminalId == terminalId && t.IsActive, ct);
+        if (terminal is null) return NotFound();
+        if (!await db.Users.AnyAsync(u => u.UserId == cashierUserId &&
+            u.IsActive && u.Role == "Cashier", ct) ||
+            await db.PrintTerminals.AnyAsync(t => t.TerminalId != terminalId &&
+                t.CashierUserId == cashierUserId && t.IsActive, ct))
+        {
+            TempData["Error"] = "Choose an active cashier who has no other terminal.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        terminal.CashierUserId = cashierUserId;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            TempData["Message"] = "Cashier terminal assignment saved.";
+        }
+        catch (DbUpdateException)
+        {
+            TempData["Error"] = "Cashier assignment could not be saved. Check for duplicates.";
+        }
         return RedirectToAction(nameof(Index));
     }
 
@@ -167,6 +211,10 @@ public sealed class ShopSettingsController(AtelierDbContext db, ProductImageFile
             form.LogoPath = await db.ShopSettings.AsNoTracking().Select(s => s.LogoPath).SingleOrDefaultAsync(ct);
             form.PrintTerminals = await db.PrintTerminals.AsNoTracking()
                 .OrderBy(t => t.TerminalId).ToListAsync(ct);
+            form.Cashiers = await db.Users.AsNoTracking()
+                .Where(u => u.Role == "Cashier" && u.IsActive)
+                .OrderBy(u => u.UserName).Select(u => new CashierOption(u.UserId, u.UserName))
+                .ToListAsync(ct);
             return View("Index", form);
         }
 

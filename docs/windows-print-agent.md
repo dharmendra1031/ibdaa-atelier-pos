@@ -4,7 +4,7 @@ The existing **Open PDF in a new tab** option is unchanged. The agent is used **
 
 ## Before deployment
 1. Back up the database. Apply `database/041_print_agent_queue.sql` to the approved database **after setting the exact database name**. Verify with `database/042_verify_print_agent_queue.sql`. These scripts are not applied automatically.
-2. Deploy the updated ASP.NET Core application to the VPS over HTTPS. When upgrading print recovery, **update the Windows agent executable as well**: the new API requires a numeric claim attempt on PDF and result requests. The agent makes **outbound HTTPS** requests only; do not expose a printer port to the internet.
+2. Deploy the updated ASP.NET Core application to the VPS over HTTPS. When upgrading print recovery, **update the Windows agent executable as well**: the new API requires a numeric claim attempt on PDF and result requests. For direct printing, an Admin must assign each active terminal to its authorized cashier account in Shop Settings. Existing terminals remain unassigned until the assignment migration and Admin setup are complete. Browser terminal IDs are not trusted. The agent makes **outbound HTTPS** requests only; do not expose a printer port to the internet.
 3. In Admin → Shop Settings, click **Add terminal** (e.g. `Cashier PC 1`). Copy the numeric **Terminal ID** and one-time **agent token**. Store the token only on the cashier's Windows PC. Disabling a terminal immediately revokes its token.
 4. On that cashier's browser, open `https://YOUR-DOMAIN/Pos?terminalId=1` using the actual numeric ID, while signed in as a cashier. This binds the browser to that printer on this PC. Do not use the same terminal token on two computers.
 

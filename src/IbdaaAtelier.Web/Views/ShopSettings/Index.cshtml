@@ -109,6 +109,13 @@
             </div>
         }
         <form asp-action="AddPrintTerminal" method="post" asp-antiforgery="true" class="d-flex flex-wrap gap-2 mb-3">
+            <select name="cashierUserId" class="form-select" style="max-width:220px" required aria-label="Cashier account">
+                <option value="">@(ar ? "اختر أمين الصندوق" : "Select cashier")</option>
+                @foreach (var cashier in Model.Cashiers)
+                {
+                    <option value="@cashier.UserId">@cashier.UserName</option>
+                }
+            </select>
             <input name="name" class="form-control flex-grow-1" style="max-width:300px" maxlength="80"
                    aria-label="@(ar ? "اسم جهاز الكاشير" : "Cashier terminal name")"
                    placeholder="Cashier PC 1" required />
@@ -119,11 +126,24 @@
             <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 border-bottom py-2">
                 <div>
                     <strong>@terminal.Name</strong> · #@terminal.TerminalId
-                    <small class="d-block text-secondary">POS: /Pos?terminalId=@terminal.TerminalId</small>
+                    <small class="d-block text-secondary">
+                        @(Model.Cashiers.FirstOrDefault(c => c.UserId == terminal.CashierUserId)?.UserName ?? "Unassigned")
+                    </small>
                     @if (!terminal.IsActive) { <small class="text-danger">Disabled</small> }
                 </div>
                 @if (terminal.IsActive)
                 {
+                    <form asp-action="AssignPrintTerminal" method="post" asp-antiforgery="true" class="d-flex gap-2">
+                        <input type="hidden" name="terminalId" value="@terminal.TerminalId" />
+                        <select name="cashierUserId" class="form-select form-select-sm" required aria-label="Assign cashier to @terminal.Name">
+                            <option value="">@(ar ? "أمين الصندوق" : "Cashier")</option>
+                            @foreach (var cashier in Model.Cashiers)
+                            {
+                                <option value="@cashier.UserId" selected="@(cashier.UserId == terminal.CashierUserId ? "selected" : null)">@cashier.UserName</option>
+                            }
+                        </select>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">@(ar ? "تعيين" : "Assign")</button>
+                    </form>
                     <form asp-action="DisablePrintTerminal" method="post" asp-antiforgery="true">
                         <input type="hidden" name="terminalId" value="@terminal.TerminalId" />
                         <button type="submit" class="btn btn-sm btn-outline-danger">@(ar ? "تعطيل" : "Disable")</button>

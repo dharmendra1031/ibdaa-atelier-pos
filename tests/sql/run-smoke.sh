@@ -74,7 +74,9 @@ for file in \
     database/043_product_options.sql \
     database/045_size_guide_and_category_identity.sql \
     database/047_strict_product_identity.sql \
-    database/049_disable_identity_cache.sql; do
+    database/049_disable_identity_cache.sql \
+    database/051_product_image_soft_delete.sql \
+    database/053_print_terminal_cashier.sql; do
     run_script "$file"
 done
 
@@ -100,7 +102,9 @@ for file in \
     database/044_verify_product_options.sql \
     database/046_verify_size_guide_and_category_identity.sql \
     database/048_verify_strict_product_identity.sql \
-    database/050_verify_identity_cache.sql; do
+    database/050_verify_identity_cache.sql \
+    database/052_verify_product_image_soft_delete.sql \
+    database/054_verify_print_terminal_cashier.sql; do
     run_script "$file"
 done
 
@@ -113,6 +117,7 @@ run_script tests/sql/user-access-smoke.sql
 run_script tests/sql/shop-settings-smoke.sql
 run_script tests/sql/register-smoke.sql
 run_script tests/sql/print-agent-smoke.sql
+run_script tests/sql/terminal-assignment-smoke.sql
 echo "SQL migrations and constraints passed. Running real EF Core order/payment/refund integration..."
 IBDAA_CI_CONNECTION="Server=127.0.0.1,14333;Database=IBDAA_CI;User Id=sa;Password=$ci_password;Encrypt=True;TrustServerCertificate=True" \
     dotnet run --project tests/DomainSmoke/DomainSmoke.csproj --configuration Release

@@ -59,7 +59,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
             .Skip((page - 1) * productPageSize).Take(productPageSize)
             .Select(p => new CatalogProduct(p.ProductId, p.ProductCode, p.Name, p.NameAr,
                 p.DiscountPrice ?? p.RegularPrice, p.DiscountPrice.HasValue ? p.RegularPrice : null,
-                db.ProductImages.Where(i => i.ProductId == p.ProductId)
+                db.ProductImages.Where(i => i.ProductId == p.ProductId && i.IsActive)
                     .OrderByDescending(i => i.IsPrimary).ThenBy(i => i.DisplayOrder)
                     .Select(i => i.ImagePath).FirstOrDefault()))
             .ToListAsync(ct);
@@ -87,6 +87,10 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
             Page = page,
             TotalPages = totalPages,
             NextInvoiceNumber = await GetNextInvoiceNumberAsync(ct),
+            PrintTerminalId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var cashierId)
+                ? await db.PrintTerminals.AsNoTracking()
+                    .Where(t => t.IsActive && t.CashierUserId == cashierId)
+                    .Select(t => t.TerminalId).SingleOrDefaultAsync(ct) : 0,
             EnablePosDiscount = await db.ShopSettings.AsNoTracking()
                 .Select(s => s.EnablePosDiscount).SingleOrDefaultAsync(ct),
             OpenInvoicePdfInNewTab = await db.ShopSettings.AsNoTracking()
@@ -200,6 +204,12 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
             })
             .ToListAsync(ct);
 
+        var previousRefunds = await db.OrderRefunds.AsNoTracking()
+            .Where(refund => refund.OrderId == order.OrderId)
+            .OrderBy(refund => refund.RefundId)
+            .Select(refund => new { refund.Method, refund.Amount, refund.CreatedAtUtc })
+            .ToListAsync(ct);
+
         return Json(new
         {
             order.OrderId, order.CustomerName, order.CustomerNameAr,
@@ -212,6 +222,12 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
             {
                 payment.Method, payment.Amount, payment.Change,
                 Date = payment.CreatedAtUtc.AddHours(3)
+                    .ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture)
+            }),
+            Refunds = previousRefunds.Select(refund => new
+            {
+                refund.Method, refund.Amount,
+                Date = refund.CreatedAtUtc.AddHours(3)
                     .ToString("dd-MM-yyyy HH:mm", CultureInfo.InvariantCulture)
             })
         });

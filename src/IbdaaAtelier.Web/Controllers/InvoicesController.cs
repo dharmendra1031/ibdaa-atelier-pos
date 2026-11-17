@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using IbdaaAtelier.Web.Services;
 using IbdaaAtelier.Web.Data;
 using IbdaaAtelier.Web.Models.Orders;
@@ -28,6 +29,11 @@ public sealed class InvoicesController(InvoiceReportService invoices, PrintQueue
     {
         if (id <= 0 || terminalId <= 0)
             return BadRequest(new { error = "Pair a cashier printer before using direct print." });
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var cashierId))
+            return Unauthorized();
+        if (!await db.PrintTerminals.AnyAsync(t => t.TerminalId == terminalId &&
+            t.IsActive && t.CashierUserId == cashierId, ct))
+            return Forbid();
 
         var pdfMode = await db.ShopSettings.AsNoTracking()
             .Select(settings => (bool?)settings.OpenInvoicePdfInNewTab).SingleOrDefaultAsync(ct) ?? true;
@@ -47,7 +53,13 @@ public sealed class InvoicesController(InvoiceReportService invoices, PrintQueue
     public async Task<IActionResult> PrintStatus(long jobId, CancellationToken ct = default)
     {
         if (jobId <= 0) return BadRequest();
-        var job = await printJobs.GetStatusAsync(jobId, ct);
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var cashierId))
+            return Unauthorized();
+        var job = await db.PrintJobs.AsNoTracking()
+            .Where(j => j.PrintJobId == jobId &&
+                db.PrintTerminals.Any(t => t.TerminalId == j.TerminalId &&
+                    t.CashierUserId == cashierId && t.IsActive))
+            .SingleOrDefaultAsync(ct);
         if (job is null) return NotFound();
         return Ok(new
         {

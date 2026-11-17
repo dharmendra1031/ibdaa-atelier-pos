@@ -175,7 +175,9 @@ public sealed class ProductsController(AtelierDbContext db) : Controller
             return NotFound();
 
         if (!product.IsActive &&
-            !await db.ProductCategories.AnyAsync(c => c.CategoryId == product.CategoryId && c.IsActive, ct))
+            !await db.ProductCategories.AnyAsync(c => c.CategoryId == product.CategoryId && c.IsActive &&
+                (c.ParentCategoryId == null || db.ProductCategories.Any(parent =>
+                    parent.CategoryId == c.ParentCategoryId && parent.IsActive)), ct))
         {
             TempData["Error"] = "Activate the product category first.";
             return RedirectToAction(nameof(Index));

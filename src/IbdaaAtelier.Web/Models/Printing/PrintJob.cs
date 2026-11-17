@@ -10,6 +10,7 @@ public sealed class PrintTerminal
     [Required, MaxLength(80)] public string Name { get; set; } = "";
     [Required, MaxLength(64)] public string TokenHash { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    public int? CashierUserId { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 

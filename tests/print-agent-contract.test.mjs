@@ -49,9 +49,10 @@ test("only a paired agent can claim and download its 80mm invoice", () => {
 test("cashier printer setup, status and manual retry reuse the POS", () => {
     assert.match(shop, /AddPrintTerminal/);
     assert.match(shop, /NewTerminalToken/);
-    assert.match(shop, /\/Pos\?terminalId=/);
+    assert.match(shop, /AssignPrintTerminal/);
     assert.match(posView, /data-print-status-url=/);
-    assert.match(js, /localStorage\.setItem\(printTerminalKey, selected\)/);
+    assert.match(posView, /data-print-terminal-id=/);
+    assert.match(js, /shell\.dataset\.printTerminalId/);
     assert.match(js, /rememberPrintJob\(/);
     assert.match(js, /watchPrintJob\(/);
     assert.match(js, /retryPrintButton\.addEventListener/);

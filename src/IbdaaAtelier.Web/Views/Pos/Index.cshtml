@@ -22,6 +22,7 @@
      data-arabic="@(ar ? "true" : "false")"
      data-discount-enabled="@(Model.EnablePosDiscount ? "true" : "false")"
      data-open-invoice-pdf="@(Model.OpenInvoicePdfInNewTab ? "true" : "false")"
+     data-print-terminal-id="@Model.PrintTerminalId"
      data-show-services="@(Model.ShowServices ? "true" : "false")">
     <div class="col-lg-7">
         <div class="d-flex gap-2 mb-2 pos-catalogue-switch" role="group" aria-label="@(ar ? "نوع العنصر" : "Catalogue type")">
@@ -353,6 +354,10 @@
     <section id="posPreviousPayments" class="mb-3" hidden>
         <strong class="d-block small mb-2">@(ar ? "الدفعات السابقة" : "Previous payments")</strong>
         <div id="posPreviousPaymentRows" class="pos-payment-history small"></div>
+    </section>
+    <section id="posPreviousRefunds" class="mb-3" hidden>
+        <strong class="d-block small mb-2">@(ar ? "المبالغ المستردة" : "Previous refunds")</strong>
+        <div id="posPreviousRefundRows" class="pos-payment-history small"></div>
     </section>
     <div id="posPaymentMethods" class="pos-payment-methods mb-3" role="group" aria-label="@(ar ? "طريقة الدفع" : "Payment method")">
         <button type="button" data-pos-method="Cash" class="btn btn-primary" aria-pressed="true">Cash</button>

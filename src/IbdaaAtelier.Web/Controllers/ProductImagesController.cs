@@ -23,7 +23,7 @@ public sealed class ProductImagesController(
             return NotFound();
 
         var images = await db.ProductImages.AsNoTracking()
-            .Where(image => image.ProductId == productId)
+            .Where(image => image.ProductId == productId && image.IsActive)
             .OrderByDescending(image => image.IsPrimary)
             .ThenBy(image => image.DisplayOrder)
             .ThenBy(image => image.ProductImageId)
@@ -62,13 +62,13 @@ public sealed class ProductImagesController(
                 return NotFound();
 
             var isFirst = !await db.ProductImages.AnyAsync(image =>
-                image.ProductId == productId, ct);
+                image.ProductId == productId && image.IsActive, ct);
             var image = new ProductImage
             {
                 ProductId = productId,
                 ImagePath = "pending",
                 IsPrimary = isFirst,
-                DisplayOrder = await db.ProductImages.CountAsync(i => i.ProductId == productId, ct)
+                DisplayOrder = await db.ProductImages.CountAsync(i => i.ProductId == productId && i.IsActive, ct)
             };
 
             db.ProductImages.Add(image);
@@ -117,7 +117,7 @@ public sealed class ProductImagesController(
         try
         {
             var image = await db.ProductImages.FromSqlInterpolated(
-                $"SELECT * FROM dbo.ProductImages WITH (UPDLOCK, HOLDLOCK) WHERE ProductImageId = {imageId} AND ProductId = {productId}")
+                $"SELECT * FROM dbo.ProductImages WITH (UPDLOCK, HOLDLOCK) WHERE ProductImageId = {imageId} AND ProductId = {productId} AND IsActive = 1")
                 .SingleOrDefaultAsync(ct);
             if (image is null)
                 return NotFound();
@@ -150,14 +150,14 @@ public sealed class ProductImagesController(
         await using var transaction = await db.Database.BeginTransactionAsync(
             IsolationLevel.Serializable, ct);
         var image = await db.ProductImages.FromSqlInterpolated(
-            $"SELECT * FROM dbo.ProductImages WITH (UPDLOCK, HOLDLOCK) WHERE ProductImageId = {imageId} AND ProductId = {productId}")
+            $"SELECT * FROM dbo.ProductImages WITH (UPDLOCK, HOLDLOCK) WHERE ProductImageId = {imageId} AND ProductId = {productId} AND IsActive = 1")
             .SingleOrDefaultAsync(ct);
         if (image is null)
             return NotFound();
         if (image.IsPrimary)
             return RedirectToAction(nameof(Index), new { productId });
 
-        await db.ProductImages.Where(i => i.ProductId == productId && i.IsPrimary)
+        await db.ProductImages.Where(i => i.ProductId == productId && i.IsPrimary && i.IsActive)
             .ExecuteUpdateAsync(update => update.SetProperty(i => i.IsPrimary, false), ct);
         image.IsPrimary = true;
         AddAudit("ProductImage.MakePrimary", imageId);
@@ -175,18 +175,20 @@ public sealed class ProductImagesController(
             IsolationLevel.Serializable, ct))
         {
             var image = await db.ProductImages.FromSqlInterpolated(
-                $"SELECT * FROM dbo.ProductImages WITH (UPDLOCK, HOLDLOCK) WHERE ProductImageId = {imageId} AND ProductId = {productId}")
+                $"SELECT * FROM dbo.ProductImages WITH (UPDLOCK, HOLDLOCK) WHERE ProductImageId = {imageId} AND ProductId = {productId} AND IsActive = 1")
                 .SingleOrDefaultAsync(ct);
             if (image is null)
                 return NotFound();
 
             imagePath = image.ImagePath;
-            db.ProductImages.Remove(image);
+            var wasPrimary = image.IsPrimary;
+            image.IsActive = false;
+            image.IsPrimary = false;
             await db.SaveChangesAsync(ct);
 
-            if (image.IsPrimary)
+            if (wasPrimary)
             {
-                var next = await db.ProductImages.Where(i => i.ProductId == productId)
+                var next = await db.ProductImages.Where(i => i.ProductId == productId && i.IsActive)
                     .OrderBy(i => i.DisplayOrder).ThenBy(i => i.ProductImageId)
                     .FirstOrDefaultAsync(ct);
                 if (next is not null)

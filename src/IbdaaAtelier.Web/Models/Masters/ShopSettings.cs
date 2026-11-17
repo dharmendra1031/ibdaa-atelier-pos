@@ -41,6 +41,7 @@ public sealed class ShopSettings
 public sealed class ShopSettingsForm
 {
     public List<PrintTerminal> PrintTerminals { get; set; } = [];
+    public List<CashierOption> Cashiers { get; set; } = [];
     [Required, StringLength(150)]
     public string BusinessName { get; set; } = "";
 
@@ -67,3 +68,5 @@ public sealed class ShopSettingsForm
     [StringLength(500)]
     public string? ReceiptFooter { get; set; }
 }
+
+public sealed record CashierOption(int UserId, string UserName);

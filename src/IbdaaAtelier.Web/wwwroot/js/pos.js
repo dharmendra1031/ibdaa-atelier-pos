@@ -50,14 +50,7 @@
     const checkoutKey = "ibdaa.pending-checkout";
     const lastSaleKey = "ibdaa.last-sale-message";
     const printJobKey = "ibdaa.pending-print-job";
-    const printTerminalKey = "ibdaa.print-terminal-id";
-    let printTerminalId = 0;
-    try {
-        const selected = new URLSearchParams(window.location.search).get("terminalId");
-        if (selected && /^[1-9][0-9]*$/.test(selected) && Number.isSafeInteger(Number(selected)))
-            localStorage.setItem(printTerminalKey, selected);
-        printTerminalId = Number(localStorage.getItem(printTerminalKey)) || 0;
-    } catch { /* A disabled browser store leaves direct printing unpaired. */ }
+    const printTerminalId = Number(shell.dataset.printTerminalId) || 0;
     let customerId = 0;
     let customerName = "";
     let customerMobile = "";
@@ -280,6 +273,18 @@
             paymentRows.append(row);
         }
         document.getElementById("posPreviousPayments").hidden = !paymentRows.childElementCount;
+        const refundRows = document.getElementById("posPreviousRefundRows");
+        refundRows.replaceChildren();
+        for (const refund of invoice.refunds || []) {
+            const row = element("div", "d-flex justify-content-between gap-2 border-bottom py-1");
+            row.append(
+                element("span", "text-secondary",
+                    refund.date + " · " + (refund.method === "Card" ? "WAMD" : refund.method)),
+                element("strong", "text-nowrap text-danger", "-" + money(refund.amount))
+            );
+            refundRows.append(row);
+        }
+        document.getElementById("posPreviousRefunds").hidden = !refundRows.childElementCount;
 
         const receive = document.getElementById("boundInvoicePayment");
         receive.hidden = (invoice.balance <= 0 && !paymentPayload) || invoice.status === "Cancelled";
@@ -351,6 +356,7 @@
         boundInvoiceBalance = 0;
         boundInvoiceView.hidden = true;
         document.getElementById("posPreviousPayments").hidden = true;
+        document.getElementById("posPreviousRefunds").hidden = true;
         const url = new URL(window.location.href);
         url.searchParams.delete("invoiceId");
         url.searchParams.delete("receive");
@@ -1095,8 +1101,10 @@
             "تم حفظ الفاتورة، والطباعة لا تزال معلقة. تحقق قبل الإعادة."), true);
     }
 
-    async function finishSale(orderId, tab, savedMessage, isPrevious = false, reprint = false) {
-        const printResult = await printInvoice(orderId, tab, reprint);
+    async function finishSale(orderId, tab, savedMessage, isPrevious = false,
+        reprint = false, replayed = false) {
+        if (replayed && tab && !tab.closed) tab.close();
+        const printResult = replayed ? { printed: true } : await printInvoice(orderId, tab, reprint);
         const printFailed = !printResult.printed;
         retryPrintOrderId = printFailed ? orderId : 0;
         printNeedsReview = false;
@@ -1239,8 +1247,30 @@
         }
     }
 
-    function openPaymentDialog() {
+    async function openPaymentDialog() {
         if (saving || paymentBusy || (!boundInvoiceId && completed && !savedOrder)) return;
+        if (boundInvoiceId && !paymentPayload) {
+            const currentId = boundInvoiceId;
+            const receive = document.getElementById("boundInvoicePayment");
+            if (receive.disabled) return;
+            setBusy(receive, true, text("Checking balance...", "جار التحقق من الرصيد..."));
+            try {
+                const invoice = await getJson(shell.dataset.invoiceUrl +
+                    "?number=" + encodeURIComponent(currentId));
+                if (boundInvoiceId !== currentId) return;
+                showInvoice(invoice);
+                if (invoice.status === "Cancelled" || invoice.balance <= 0) {
+                    notice(text("Invoice has no outstanding balance.", "لا يوجد رصيد مستحق لهذه الفاتورة."), true);
+                    return;
+                }
+            } catch (error) {
+                notice(text("Could not refresh invoice balance: ", "تعذر تحديث رصيد الفاتورة: ") +
+                    error.message, true);
+                return;
+            } finally {
+                setBusy(receive, false);
+            }
+        }
         if (!boundInvoiceId && !savedOrder) {
             try { validateOrder(); } catch (error) { notice(error.message, true); return; }
         }
@@ -1322,7 +1352,7 @@
             await finishSale(order.orderId, tab, order.orderId + " · " +
                 text(result.balance > 0 ? "Partially paid" : "Paid",
                     result.balance > 0 ? "مدفوع جزئياً" : "مدفوع"),
-                !!boundInvoiceId, !!boundInvoiceId && !result.alreadyProcessed);
+                !!boundInvoiceId, !!boundInvoiceId && !result.replayed, result.replayed);
         } catch (error) {
             if (tab && !tab.closed) tab.close();
             paymentError.textContent = error instanceof TypeError
