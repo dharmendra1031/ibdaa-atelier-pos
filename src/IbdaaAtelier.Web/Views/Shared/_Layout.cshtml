@@ -140,6 +140,10 @@
             </div>
         </footer>
     }
+    @if (authenticated && controller is "Users" or "Services" or "Customers" or "Categories")
+    {
+        <script src="~/js/admin-forms.js" asp-append-version="true" defer></script>
+    }
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

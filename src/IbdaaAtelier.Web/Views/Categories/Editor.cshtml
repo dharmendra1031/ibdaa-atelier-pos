@@ -13,17 +13,17 @@
 </section>
 <div class="card filter-card">
     <div class="card-body p-4 p-lg-5">
-        <form asp-controller="Categories" asp-action="@(editing ? "Edit" : "Create")" method="post" asp-antiforgery="true">
+        <form asp-controller="Categories" asp-action="@(editing ? "Edit" : "Create")" method="post" asp-antiforgery="true" data-form-feedback>
             <input asp-for="CategoryId" type="hidden" />
             <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
             <div class="row g-3">
                 <div class="col-md-6">
-                    <label asp-for="Name" class="form-label">English name *</label>
+                    <label asp-for="Name" class="form-label">@(ar ? "الاسم بالإنجليزية" : "English name") *</label>
                     <input asp-for="Name" class="form-control" maxlength="100" required />
                     <span asp-validation-for="Name" class="text-danger small"></span>
                 </div>
                 <div class="col-md-6">
-                    <label asp-for="NameAr" class="form-label">الاسم بالعربية *</label>
+                    <label asp-for="NameAr" class="form-label">@(ar ? "الاسم بالعربية" : "Arabic name") *</label>
                     <input asp-for="NameAr" class="form-control" dir="rtl" lang="ar" maxlength="100" required />
                     <span asp-validation-for="NameAr" class="text-danger small"></span>
                 </div>
@@ -33,7 +33,7 @@
                         <option value="">@(ar ? "فئة رئيسية" : "Top-level category")</option>
                         @foreach (var parent in parents)
                         {
-                            <option value="@parent.CategoryId">@parent.Name</option>
+                            <option value="@parent.CategoryId">@(ar ? parent.NameAr ?? parent.Name : parent.Name)</option>
                         }
                     </select>
                     <span asp-validation-for="ParentCategoryId" class="text-danger small"></span>
@@ -42,6 +42,7 @@
                     <label asp-for="DisplayOrder" class="form-label">@(ar ? "الترتيب" : "Display order")</label>
                     <input asp-for="DisplayOrder" type="number" min="0" max="100000" class="form-control" />
                     <span asp-validation-for="DisplayOrder" class="text-danger small"></span>
+                    <p class="form-text mb-0">@(ar ? "رقم أصغر يظهر أولاً." : "Lower numbers appear first.")</p>
                 </div>
                 <div class="col-md-6">
                     <label asp-for="Description" class="form-label">@(ar ? "الوصف بالإنجليزية" : "English description")</label>
@@ -54,7 +55,7 @@
                     <span asp-validation-for="DescriptionAr" class="text-danger small"></span>
                 </div>
             </div>
-            <div class="d-flex gap-2 mt-4">
+            <div class="d-flex gap-2 mt-4 flex-wrap admin-form-actions">
                 <button class="btn btn-primary" type="submit">@(ar ? "حفظ" : "Save category")</button>
                 <a class="btn btn-outline-secondary" asp-action="Index">@(ar ? "إلغاء" : "Cancel")</a>
                 @if (editing)

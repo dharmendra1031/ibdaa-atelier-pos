@@ -1459,3 +1459,9 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 /* Compact, photo-first admin product rows. */
 .product-list-thumb { display: block; width: 52px; height: 60px; object-fit: cover; border-radius: 8px; background: #f7f3ef; flex: 0 0 52px; }
 .product-list-thumb-empty { display: grid; place-items: center; color: #8a7b7f; border: 1px solid #e8dedf; }
+
+/* Form actions stay reachable on narrow screens. */
+@media (max-width: 575.98px) {
+    .admin-form-actions { flex-direction: column; align-items: stretch; }
+    .admin-form-actions .btn { width: 100%; }
+}

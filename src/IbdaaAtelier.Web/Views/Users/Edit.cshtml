@@ -10,17 +10,20 @@
     <p class="text-secondary">@ViewBag.UserName</p>
 </section>
 <div class="card filter-card"><div class="card-body p-4">
-    <form method="post" asp-action="Edit" asp-antiforgery="true">
+    <form method="post" asp-action="Edit" asp-antiforgery="true" data-form-feedback
+          data-confirm-access data-original-role="@Model.Role"
+          data-original-active="@Model.IsActive.ToString().ToLowerInvariant()">
         <input asp-for="UserId" type="hidden" />
         <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
         <div class="row g-3">
             <div class="col-md-6">
                 <label asp-for="Role" class="form-label">@(ar ? "الدور" : "Role")</label>
                 <select asp-for="Role" class="form-select" required>
-                    <option value="Cashier">Cashier</option>
-                    <option value="Admin">Admin</option>
+                    <option value="Cashier">@(ar ? "أمين الصندوق" : "Cashier")</option>
+                    <option value="Admin">@(ar ? "مدير" : "Admin")</option>
                 </select>
                 <span asp-validation-for="Role" class="text-danger small"></span>
+                <p class="form-text mb-0">@(ar ? "تغيير الدور يغيّر صلاحيات هذا الحساب." : "Changing the role changes account permissions.")</p>
             </div>
             <div class="col-md-6 d-flex align-items-end">
                 <label class="form-check">
@@ -29,7 +32,7 @@
                 </label>
             </div>
         </div>
-        <div class="d-flex flex-wrap gap-2 mt-4">
+        <div class="d-flex flex-wrap gap-2 mt-4 admin-form-actions">
             <button type="submit" class="btn btn-primary">@(ar ? "حفظ" : "Save changes")</button>
             <a asp-action="ResetPassword" asp-route-id="@Model.UserId" class="btn btn-outline-primary">@(ar ? "كلمة المرور" : "Reset password")</a>
             <a asp-action="Index" class="btn btn-outline-secondary">@(ar ? "إلغاء" : "Cancel")</a>
