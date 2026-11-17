@@ -26,6 +26,8 @@ public sealed class OrderListPage
     public string Status { get; init; } = "";
     public string Payment { get; init; } = "";
     public DateOnly? DeliveryDate { get; init; }
+    public long? CustomerId { get; init; }
+    public bool Overdue { get; init; }
     public int Page { get; init; } = 1;
     public int TotalPages { get; init; } = 1;
 }

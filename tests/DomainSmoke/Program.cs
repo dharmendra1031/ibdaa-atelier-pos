@@ -230,6 +230,21 @@ var openOrders = openOrdersResult?.Model as OrderListPage;
 Check(openOrders is not null && openOrders.Orders.Any(o => o.OrderId == saved.OrderId),
     "Orders filters did not find the expected unpaid invoice.");
 
+var customerOrders = (await ordersScreen.Index(null, customerId: customer.CustomerId,
+    ct: CancellationToken.None) as ViewResult)?.Model as OrderListPage;
+Check(customerOrders is not null && customerOrders.Orders.Any(o => o.OrderId == saved.OrderId),
+    "Customer ID filter did not return the customer's invoice.");
+
+var otherCustomerOrders = (await ordersScreen.Index(null, customerId: customer.CustomerId + 10000,
+    ct: CancellationToken.None) as ViewResult)?.Model as OrderListPage;
+Check(otherCustomerOrders is not null && otherCustomerOrders.Orders.Count == 0,
+    "Customer ID filter leaked another customer's invoice.");
+
+var overdueOrders = (await ordersScreen.Index(null, overdue: true,
+    ct: CancellationToken.None) as ViewResult)?.Model as OrderListPage;
+Check(overdueOrders is not null && overdueOrders.Orders.All(o => o.OrderId != saved.OrderId),
+    "Overdue filter included an invoice whose delivery date is tomorrow.");
+
 var paidOrdersResult = await ordersScreen.Index(null, payment: "paid",
     ct: CancellationToken.None) as ViewResult;
 var paidOrders = paidOrdersResult?.Model as OrderListPage;

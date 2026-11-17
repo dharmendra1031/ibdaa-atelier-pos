@@ -16,7 +16,28 @@
     }
 </section>
 <form role="search" asp-action="Index" method="get" class="card filter-card mb-4">
+    @if (Model.CustomerId.HasValue)
+    {
+        <input type="hidden" name="customerId" value="@Model.CustomerId" />
+    }
+    @if (Model.Overdue)
+    {
+        <input type="hidden" name="overdue" value="true" />
+    }
     <div class="card-body p-3">
+        @if (Model.CustomerId.HasValue || Model.Overdue)
+        {
+            <p class="small text-secondary mb-3">
+                @if (Model.CustomerId.HasValue)
+                {
+                    <span>@(ar ? "طلبات العميل رقم" : "Customer orders #") <bdi dir="ltr">@Model.CustomerId</bdi></span>
+                }
+                @if (Model.Overdue)
+                {
+                    <span class="ms-2">@(ar ? "التسليمات المتأخرة فقط" : "Overdue deliveries only")</span>
+                }
+            </p>
+        }
         <div class="row g-2 align-items-end">
             <div class="col-lg-4 col-md-6">
                 <label for="orderSearch" class="form-label small">@(ar ? "بحث" : "Search invoices")</label>
@@ -59,9 +80,9 @@
         <div class="d-flex flex-wrap gap-2 mt-3">
             <button class="btn btn-primary" type="submit">@(ar ? "تطبيق" : "Apply filters")</button>
             <a asp-action="Index" class="btn btn-outline-secondary">@(ar ? "إعادة تعيين" : "Clear")</a>
-            <a asp-action="Index" asp-route-search="@Model.Search" asp-route-status="Ready for Delivery"
+            <a asp-action="Index" asp-route-search="@Model.Search" asp-route-customerId="@Model.CustomerId" asp-route-status="Ready for Delivery"
                class="btn btn-outline-primary">@(ar ? "جاهز للتسليم" : "Ready for delivery")</a>
-            <a asp-action="Index" asp-route-search="@Model.Search" asp-route-payment="unpaid"
+            <a asp-action="Index" asp-route-search="@Model.Search" asp-route-customerId="@Model.CustomerId" asp-route-payment="unpaid"
                class="btn btn-outline-primary">@(ar ? "متبقي" : "Balance due")</a>
         </div>
     </div>
@@ -124,12 +145,14 @@
             @if (Model.Page > 1)
             {
                 <a class="btn btn-outline-primary btn-sm" asp-route-page="@(Model.Page-1)" asp-route-search="@Model.Search"
-                   asp-route-status="@Model.Status" asp-route-payment="@Model.Payment" asp-route-deliveryDate="@Model.DeliveryDate">@(ar ? "السابق" : "Previous")</a>
+                   asp-route-status="@Model.Status" asp-route-payment="@Model.Payment" asp-route-deliveryDate="@Model.DeliveryDate"
+                   asp-route-customerId="@Model.CustomerId" asp-route-overdue="@Model.Overdue">@(ar ? "السابق" : "Previous")</a>
             }
             @if (Model.Page < Model.TotalPages)
             {
                 <a class="btn btn-outline-primary btn-sm" asp-route-page="@(Model.Page+1)" asp-route-search="@Model.Search"
-                   asp-route-status="@Model.Status" asp-route-payment="@Model.Payment" asp-route-deliveryDate="@Model.DeliveryDate">@(ar ? "التالي" : "Next")</a>
+                   asp-route-status="@Model.Status" asp-route-payment="@Model.Payment" asp-route-deliveryDate="@Model.DeliveryDate"
+                   asp-route-customerId="@Model.CustomerId" asp-route-overdue="@Model.Overdue">@(ar ? "التالي" : "Next")</a>
             }
         </div>
     </nav>

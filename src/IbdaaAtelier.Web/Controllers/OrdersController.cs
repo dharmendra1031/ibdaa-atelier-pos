@@ -12,7 +12,8 @@ public sealed class OrdersController(AtelierDbContext db) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index(string? search, int page = 1, string? status = null,
-        string? payment = null, DateOnly? deliveryDate = null, CancellationToken ct = default)
+        string? payment = null, DateOnly? deliveryDate = null,
+        long? customerId = null, bool overdue = false, CancellationToken ct = default)
     {
         search = search?.Trim() ?? "";
         if (search.Length > 100)
@@ -23,7 +24,16 @@ public sealed class OrdersController(AtelierDbContext db) : Controller
         status = statuses.Contains(status) ? status : "";
         payment = payment is "unpaid" or "paid" ? payment : "";
 
+        customerId = customerId is > 0 ? customerId : null;
         var query = db.Orders.AsNoTracking();
+        if (customerId.HasValue)
+            query = query.Where(order => order.CustomerId == customerId.Value);
+        if (overdue)
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
+            query = query.Where(order => order.DeliveryDate < today &&
+                order.Status != "Delivered" && order.Status != "Cancelled");
+        }
         if (search.Length > 0)
         {
             var invoiceId = search.All(char.IsAsciiDigit) && long.TryParse(search, out var id)
@@ -83,6 +93,8 @@ public sealed class OrdersController(AtelierDbContext db) : Controller
             Status = status,
             Payment = payment,
             DeliveryDate = deliveryDate,
+            CustomerId = customerId,
+            Overdue = overdue,
             Page = page,
             TotalPages = totalPages,
             Orders = orders,

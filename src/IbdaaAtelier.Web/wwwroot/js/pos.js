@@ -567,6 +567,48 @@
         }
     });
 
+    let activeCustomerIndex = -1;
+
+    function clearCustomerResults() {
+        customerResults.replaceChildren();
+        customerResults.removeAttribute("role");
+        activeCustomerIndex = -1;
+        for (const input of [customerSearch, customerMobileSearch]) {
+            input.setAttribute("aria-expanded", "false");
+            input.removeAttribute("aria-activedescendant");
+        }
+    }
+
+    function focusCustomerOption(input, index) {
+        const options = [...customerResults.querySelectorAll('[role="option"]')];
+        if (!options.length) return;
+        activeCustomerIndex = (index + options.length) % options.length;
+        options.forEach((option, i) => {
+            option.setAttribute("aria-selected", String(i === activeCustomerIndex));
+        });
+        input.setAttribute("aria-activedescendant", options[activeCustomerIndex].id);
+        options[activeCustomerIndex].scrollIntoView({ block: "nearest" });
+    }
+
+    for (const input of [customerSearch, customerMobileSearch]) {
+        input.addEventListener("keydown", event => {
+            const options = [...customerResults.querySelectorAll('[role="option"]')];
+            if (event.key === "Escape" && customerResults.children.length) {
+                event.preventDefault();
+                clearCustomerResults();
+            } else if (options.length && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+                event.preventDefault();
+                const direction = event.key === "ArrowDown" ? 1 : -1;
+                focusCustomerOption(input, activeCustomerIndex < 0
+                    ? (direction > 0 ? 0 : options.length - 1)
+                    : activeCustomerIndex + direction);
+            } else if (event.key === "Enter" && activeCustomerIndex >= 0 && options.length) {
+                event.preventDefault();
+                options[activeCustomerIndex].click();
+            }
+        });
+    }
+
     async function searchCustomers(input) {
         if (saving || completed) return;
         if (customerId && items.length > 0) {
@@ -587,7 +629,7 @@
         persistCart();
         customerLabel.textContent = text("No customer selected", "لم يتم اختيار عميل");
         saveButton.disabled = true;
-        customerResults.replaceChildren();
+        clearCustomerResults();
         customerAbort?.abort();
         const search = input.value.trim();
         if (search.length < 2) return;
@@ -599,7 +641,11 @@
             const customers = await getJson(shell.dataset.customerUrl + "?search=" + encodeURIComponent(search),
                 { signal: controller.signal });
             if (controller.signal.aborted) return;
-            customerResults.replaceChildren();
+            clearCustomerResults();
+            if (customers.length > 0) {
+                customerResults.setAttribute("role", "listbox");
+                input.setAttribute("aria-expanded", "true");
+            }
             if (customers.length === 0)
                 customerResults.append(element("div", "list-group-item text-secondary",
                     text("No customer found. Use New customer.", "لم يتم العثور على عميل. أضف عميلاً جديداً.")));
@@ -608,6 +654,9 @@
                 const row = element("button", "list-group-item list-group-item-action",
                     name + " · " + customer.mobile);
                 row.type = "button";
+                row.id = "customerOption_" + customer.customerId;
+                row.setAttribute("role", "option");
+                row.setAttribute("aria-selected", "false");
                 row.addEventListener("click", () => {
                     if (saving || completed) return;
                     customerId = customer.customerId;
@@ -618,7 +667,7 @@
                     customerLabel.textContent = text("Selected: ", "العميل: ") + customerName;
                     persistCart();
                     customerAbort?.abort();
-                    customerResults.replaceChildren();
+                    clearCustomerResults();
                     renderCart();
                     notice("");
                 });
@@ -626,7 +675,7 @@
             });
         } catch (error) {
             if (error.name !== "AbortError") {
-                customerResults.replaceChildren();
+                clearCustomerResults();
                 notice(error.message, true);
             }
         }

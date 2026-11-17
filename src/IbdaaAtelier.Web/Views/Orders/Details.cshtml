@@ -193,13 +193,26 @@
                 <select id="nextStatus" name="Status" class="form-select" required>
                     @foreach (var status in Model.NextStatuses)
                     {
-                        <option value="@status">@status</option>
+                        <option value="@status">@(ar ? (status switch
+                        {
+                            "New" => "جديد",
+                            "Confirmed" => "مؤكد",
+                            "In Processing" => "قيد التنفيذ",
+                            "Ready for Delivery" => "جاهز للتسليم",
+                            "Delivered" => "تم التسليم",
+                            "Cancelled" => "ملغي",
+                            _ => status
+                        }) : status)</option>
                     }
                 </select>
             </div>
             <div class="col-md-5">
                 <label for="statusRemarks" class="form-label">@(ar ? "ملاحظات" : "Remarks / cancellation reason")</label>
-                <input id="statusRemarks" name="Remarks" class="form-control" maxlength="500" />
+                <input id="statusRemarks" name="Remarks" class="form-control" maxlength="500"
+                       aria-describedby="statusReasonHelp" />
+                <p id="statusReasonHelp" class="form-text mb-0" hidden>
+                    @(ar ? "الإلغاء يتطلب سبباً من 10 أحرف على الأقل." : "Cancellation requires at least 10 characters.")
+                </p>
             </div>
             <div class="col-md-3 d-grid">
                 <button type="submit" class="btn btn-primary">@(ar ? "تحديث" : "Update")</button>
@@ -240,10 +253,29 @@
             button.addEventListener("click", () => { button.parentElement.hidden = true; }));
 
         const statusForm = document.getElementById("orderStatusForm");
+        const nextStatus = document.getElementById("nextStatus");
+        const statusRemarks = document.getElementById("statusRemarks");
+        const statusReasonHelp = document.getElementById("statusReasonHelp");
+        function updateStatusReason() {
+            const cancelling = nextStatus?.value === "Cancelled";
+            if (!statusRemarks) return;
+            statusRemarks.required = cancelling;
+            if (cancelling) statusRemarks.setAttribute("minlength", "10");
+            else statusRemarks.removeAttribute("minlength");
+            statusReasonHelp.hidden = !cancelling;
+        }
+        nextStatus?.addEventListener("change", updateStatusReason);
+        updateStatusReason();
         statusForm?.addEventListener("submit", event => {
             const button = statusForm.querySelector('button[type="submit"]');
             if (button.disabled) { event.preventDefault(); return; }
             if (!statusForm.reportValidity()) { event.preventDefault(); return; }
+            if (nextStatus.value === "Delivered" || nextStatus.value === "Cancelled") {
+                const message = document.documentElement.lang === "ar"
+                    ? "تأكيد تغيير حالة الفاتورة إلى: " + nextStatus.selectedOptions[0].textContent + "؟"
+                    : "Confirm changing invoice status to " + nextStatus.value + "?";
+                if (!window.confirm(message)) { event.preventDefault(); return; }
+            }
             button.disabled = true;
             button.setAttribute("aria-busy", "true");
             const spinner = document.createElement("span");

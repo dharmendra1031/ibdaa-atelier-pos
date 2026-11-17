@@ -202,14 +202,18 @@
                         <div class="pos-customer-field">
                             <label for="customerSearch" class="form-label">@(ar ? "اسم العميل" : "Customer name")</label>
                             <input id="customerSearch" class="form-control" type="search" autocomplete="off"
+                                   role="combobox" aria-autocomplete="list" aria-expanded="false"
+                                   aria-controls="customerResults"
                                    placeholder="@(ar ? "ابحث بالاسم" : "Search by name")" />
                         </div>
                         <div class="pos-customer-field">
                             <label for="customerMobileSearch" class="form-label">@(ar ? "رقم الهاتف" : "Mobile number")</label>
                             <input id="customerMobileSearch" class="form-control" type="search" inputmode="tel" autocomplete="off"
+                                   role="combobox" aria-autocomplete="list" aria-expanded="false"
+                                   aria-controls="customerResults"
                                    placeholder="@(ar ? "ابحث برقم الهاتف" : "Search by mobile")" />
                         </div>
-                        <div id="customerResults" class="list-group pos-customer-results" role="listbox"
+                        <div id="customerResults" class="list-group pos-customer-results"
                              aria-label="@(ar ? "نتائج العملاء" : "Matching customers")"></div>
                     </div>
                     <div class="pos-customer-details">
