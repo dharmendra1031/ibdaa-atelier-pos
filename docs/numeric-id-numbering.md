@@ -47,3 +47,18 @@ replacing the exact expected database name. It reports rows and missing values
 between the smallest and largest current IDs per identity table; it **cannot**
 distinguish deleted rows from failed inserts and does not measure gaps preceding
 the first surviving row. It does not update any database.
+
+## All-table mitigation in isolated SQL
+
+`database/049_disable_identity_cache.sql` disables database-level IDENTITY
+caching for SQL Server 2017+ so **all IDENTITY tables** avoid large jumps caused
+only by restart/failover. `050_verify_identity_cache.sql` verifies the setting.
+Both scripts require the exact approved database name; CI applies them only to
+`IBDAA_CI`. Do not confuse this mitigation with complete gap-free IDs.
+
+**This does not prevent gaps** from failed INSERT, rolled-back INSERT or
+hard deletion. To satisfy the strict requirement on **every internal PK**,
+each existing IDENTITY table and its references will need a staged rebuild and
+application write-path migration to a serialized, transaction-owned allocator.
+This has not been done, and the production database must not receive
+unverified schema replacements.

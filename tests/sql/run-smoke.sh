@@ -73,7 +73,8 @@ for file in \
     database/041_print_agent_queue.sql \
     database/043_product_options.sql \
     database/045_size_guide_and_category_identity.sql \
-    database/047_strict_product_identity.sql; do
+    database/047_strict_product_identity.sql \
+    database/049_disable_identity_cache.sql; do
     run_script "$file"
 done
 
@@ -98,7 +99,8 @@ for file in \
     database/042_verify_print_agent_queue.sql \
     database/044_verify_product_options.sql \
     database/046_verify_size_guide_and_category_identity.sql \
-    database/048_verify_strict_product_identity.sql; do
+    database/048_verify_strict_product_identity.sql \
+    database/050_verify_identity_cache.sql; do
     run_script "$file"
 done
 
