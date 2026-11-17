@@ -1465,3 +1465,31 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
     .admin-form-actions { flex-direction: column; align-items: stretch; }
     .admin-form-actions .btn { width: 100%; }
 }
+
+/* Arabic hero copy stays readable over the photograph in RTL. */
+[dir="rtl"] .auth-showcase {
+    background-image: linear-gradient(270deg, rgb(73 0 26 / 58%), rgb(73 0 26 / 8%)),
+                      url('/images/atelier-hero-reference.jpg');
+}
+[dir="rtl"] .admin-page .admin-hero {
+    background-image: linear-gradient(270deg, #fffaf5 30%, rgb(255 250 245 / 86%) 50%, transparent 77%),
+                      url('/images/atelier-hero-reference.jpg');
+}
+[dir="rtl"] .auth-showcase-content h2,
+[dir="rtl"] .admin-page .admin-hero .section-title {
+    font-family: Tahoma, "Segoe UI", Arial, sans-serif;
+    line-height: 1.35;
+}
+[dir="rtl"] .eyebrow,
+[dir="rtl"] .workspace-nav-label { letter-spacing: 0; }
+
+/* On smaller displays the catalogue scrolls independently so the cart is reachable. */
+@media (max-width: 991.98px) {
+    .pos-app-layout #catalogueProducts .pos-product-grid,
+    .pos-app-layout #catalogueServices .pos-service-grid {
+        max-height: clamp(220px, 48dvh, 420px);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        align-content: flex-start;
+    }
+}

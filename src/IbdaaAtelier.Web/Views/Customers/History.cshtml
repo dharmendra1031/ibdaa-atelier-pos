@@ -44,9 +44,9 @@
                         <td class="fw-semibold">@entry.Order.OrderId</td>
                         <td class="text-nowrap">@entry.Order.CreatedAtUtc.AddHours(3).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)</td>
                         <td>@entry.Order.Status</td>
-                        <td class="text-nowrap">@entry.Order.Total.ToString("0.000", CultureInfo.InvariantCulture)</td>
-                        <td class="text-nowrap">@entry.Paid.ToString("0.000", CultureInfo.InvariantCulture)</td>
-                        <td class="text-nowrap fw-semibold">@entry.Balance.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td class="text-nowrap" dir="ltr">@entry.Order.Total.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td class="text-nowrap" dir="ltr">@entry.Paid.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                        <td class="text-nowrap fw-semibold" dir="ltr">@entry.Balance.ToString("0.000", CultureInfo.InvariantCulture)</td>
                         <td>
                             <div class="d-flex gap-2 flex-wrap">
                                 @if (User.IsInRole("Cashier") && entry.Balance > 0m && entry.Order.Status != "Cancelled")

@@ -27,7 +27,7 @@
     <div class="col-6 col-xl-3"><div class="card feature-card h-100"><div class="card-body p-3"><small>@(ar ? "إجمالي الطلبات" : "Total Orders")</small><div class="h4 mb-0">@Model.OrderCount</div><span class="small">@(ar ? "في الفترة المحددة" : "In selected period")</span></div></div></div>
     <div class="col-6 col-xl-3"><div class="card feature-card h-100"><div class="card-body p-3"><small class="text-secondary">@(ar ? "العملاء" : "Customers")</small><div class="h4 mb-0">@Model.CustomerCount</div><span class="small text-secondary">@(ar ? "مسجل" : "Registered")</span></div></div></div>
     <div class="col-6 col-xl-3"><div class="card feature-card h-100"><div class="card-body p-3"><small class="text-secondary">@(ar ? "جاهزة للتسليم" : "Ready for delivery")</small><div class="h4 mb-0">@Model.ReadyForDelivery</div><span class="small text-secondary">@(ar ? "الطلبات الحالية" : "Current orders")</span></div></div></div>
-    <div class="col-6 col-xl-3"><div class="card feature-card h-100"><div class="card-body p-3"><small class="text-secondary">@(ar ? "المدفوعات المحصلة" : "Payments Collected")</small><div class="h4 mb-0">@Model.Collected.ToString("0.000", CultureInfo.InvariantCulture) <small>KWD</small></div><span class="small text-secondary">@(ar ? "في الفترة المحددة" : "In selected period")</span></div></div></div>
+    <div class="col-6 col-xl-3"><div class="card feature-card h-100"><div class="card-body p-3"><small class="text-secondary">@(ar ? "المدفوعات المحصلة" : "Payments Collected")</small><div class="h4 mb-0"><bdi dir="ltr">@Model.Collected.ToString("0.000", CultureInfo.InvariantCulture) <small>KWD</small></bdi></div><span class="small text-secondary">@(ar ? "في الفترة المحددة" : "In selected period")</span></div></div></div>
 </div>
 <div class="dashboard-main-grid">
     <div class="dashboard-left-stack">
@@ -52,8 +52,8 @@
         <section class="card filter-card"><div class="card-body p-3"><h2 class="h5 dashboard-panel-title">@(ar ? "الوضع الحالي" : "Current operational status")</h2>
             <div class="dashboard-glance-row"><span>@(ar ? "تسليمات متأخرة" : "Overdue deliveries")</span><strong>@Model.PendingDeliveries</strong></div>
             <div class="dashboard-glance-row"><span>@(ar ? "جاهزة للتسليم" : "Ready for delivery")</span><strong>@Model.ReadyForDelivery</strong></div>
-            <div class="dashboard-glance-row"><span>@(ar ? "الرصيد المستحق" : "Outstanding balance")</span><strong>@Model.Outstanding.ToString("0.000", CultureInfo.InvariantCulture)</strong></div>
-            <div class="dashboard-glance-row"><span>@(ar ? "المبالغ المستردة" : "Refunded")</span><strong>@Model.Refunded.ToString("0.000", CultureInfo.InvariantCulture)</strong></div>
+            <div class="dashboard-glance-row"><span>@(ar ? "الرصيد المستحق" : "Outstanding balance")</span><strong><bdi dir="ltr">@Model.Outstanding.ToString("0.000", CultureInfo.InvariantCulture)</bdi></strong></div>
+            <div class="dashboard-glance-row"><span>@(ar ? "المبالغ المستردة" : "Refunded")</span><strong><bdi dir="ltr">@Model.Refunded.ToString("0.000", CultureInfo.InvariantCulture)</bdi></strong></div>
         </div></section>
     </div>
 </div>

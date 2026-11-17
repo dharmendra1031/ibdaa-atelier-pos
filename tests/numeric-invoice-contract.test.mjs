@@ -25,7 +25,7 @@ test("Find Invoice accepts numeric IDs and queries the original order", () => {
     assert.doesNotMatch(lookup, /OrderNumber|IA-|NO-/);
     assert.match(view, /id="findInvoiceNumber"[^>]*type="search"[^>]*maxlength="20"/);
     assert.match(view, /inputmode="numeric" pattern="\[0-9\]\+"/);
-    assert.match(view, /id="nextOrderNumber">@Model.NextInvoiceNumber/);
+    assert.match(view, /id="nextOrderNumber" dir="ltr">@Model.NextInvoiceNumber/);
     assert.match(controller, /NextInvoiceNumber = await GetNextInvoiceNumberAsync\(ct\)/);
     assert.match(controller, /MaxAsync\(order => \(long\?\)order.OrderId, ct\) \?\? 0/);
     assert.match(controller, /return checked\(lastInvoiceId \+ 1\)/);

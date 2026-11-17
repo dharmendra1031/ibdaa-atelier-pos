@@ -85,9 +85,9 @@
                 <tr>
                     <td><strong>@order.OrderId</strong><small class="d-block text-secondary">@order.CreatedAtUtc.AddHours(3).ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)</small></td>
                     <td>@(ar ? order.CustomerNameAr : order.CustomerName)<small class="d-block text-secondary">@order.CustomerMobile</small></td>
-                    <td class="text-nowrap">@order.Total.ToString("0.000", CultureInfo.InvariantCulture)</td>
-                    <td class="text-nowrap">@Model.PaidByOrder.GetValueOrDefault(order.OrderId).ToString("0.000", CultureInfo.InvariantCulture)</td>
-                    <td class="text-nowrap fw-semibold">@Model.BalanceByOrder.GetValueOrDefault(order.OrderId).ToString("0.000", CultureInfo.InvariantCulture)</td>
+                    <td class="text-nowrap" dir="ltr">@order.Total.ToString("0.000", CultureInfo.InvariantCulture)</td>
+                    <td class="text-nowrap" dir="ltr">@Model.PaidByOrder.GetValueOrDefault(order.OrderId).ToString("0.000", CultureInfo.InvariantCulture)</td>
+                    <td class="text-nowrap fw-semibold" dir="ltr">@Model.BalanceByOrder.GetValueOrDefault(order.OrderId).ToString("0.000", CultureInfo.InvariantCulture)</td>
                     <td class="text-nowrap">@order.DeliveryDate.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture)</td>
                     <td><span class="badge @(order.Status == "Delivered" ? "text-bg-success" : order.Status == "Cancelled" ? "text-bg-secondary" : "text-bg-light border text-dark")">@order.Status</span></td>
                     <td class="text-end">
