@@ -23,7 +23,8 @@ public sealed class InvoicesController(InvoiceReportService invoices, PrintQueue
     }
 
     [HttpPost, ValidateAntiForgeryToken, Authorize(Roles = "Cashier")]
-    public async Task<IActionResult> PrintDirect(long id, int terminalId, CancellationToken ct = default)
+    public async Task<IActionResult> PrintDirect(long id, int terminalId, bool reprint = false,
+        bool confirmMissing = false, CancellationToken ct = default)
     {
         if (id <= 0 || terminalId <= 0)
             return BadRequest(new { error = "Pair a cashier printer before using direct print." });
@@ -35,7 +36,7 @@ public sealed class InvoicesController(InvoiceReportService invoices, PrintQueue
 
         try
         {
-            var job = await printJobs.QueueAsync(id, terminalId, ct);
+            var job = await printJobs.QueueAsync(id, terminalId, ct, reprint, confirmMissing);
             return Ok(new { job.PrintJobId, job.Status });
         }
         catch (ArgumentException exception) { return BadRequest(new { error = exception.Message }); }

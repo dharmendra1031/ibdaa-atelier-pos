@@ -37,7 +37,7 @@ test("only a paired agent can claim and download its 80mm invoice", () => {
     assert.match(api, /\[AllowAnonymous\]/);
     assert.match(api, /AuthenticateAsync\(terminalId/);
     assert.match(api, /HttpPost\("next"\)/);
-    assert.match(api, /GetClaimedAsync\(terminalId\.Value, jobId, ct\)/);
+    assert.match(api, /GetClaimedAsync\(terminalId\.Value, jobId, attempt, ct\)/);
     assert.match(api, /RenderPdf\(invoice, "80mm"\)/);
     assert.match(agent, /X-Print-Terminal/);
     assert.match(agent, /X-Print-Token/);

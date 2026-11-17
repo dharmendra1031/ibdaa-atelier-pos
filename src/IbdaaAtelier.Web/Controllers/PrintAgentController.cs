@@ -25,16 +25,16 @@ public sealed class PrintAgentController(PrintQueueService jobs, InvoiceReportSe
         if (terminalId is null) return Unauthorized();
 
         var job = await jobs.ClaimAsync(terminalId.Value, ct);
-        return job is null ? NoContent() : Ok(new { job.PrintJobId, job.OrderId });
+        return job is null ? NoContent() : Ok(new { job.PrintJobId, job.OrderId, Attempt = job.Attempts });
     }
 
     [HttpGet("pdf/{jobId:long}")]
-    public async Task<IActionResult> Pdf(long jobId, CancellationToken ct)
+    public async Task<IActionResult> Pdf(long jobId, int attempt, CancellationToken ct)
     {
         var terminalId = await AuthorizedTerminalAsync(ct);
         if (terminalId is null) return Unauthorized();
 
-        var job = await jobs.GetClaimedAsync(terminalId.Value, jobId, ct);
+        var job = await jobs.GetClaimedAsync(terminalId.Value, jobId, attempt, ct);
         if (job is null) return NotFound();
 
         var invoice = await invoices.PrepareAsync(job.OrderId, ct);
@@ -47,13 +47,13 @@ public sealed class PrintAgentController(PrintQueueService jobs, InvoiceReportSe
     public sealed record PrintResult(bool Accepted, string? Error);
 
     [HttpPost("result/{jobId:long}")]
-    public async Task<IActionResult> Result(long jobId, [FromBody] PrintResult? result, CancellationToken ct)
+    public async Task<IActionResult> Result(long jobId, int attempt, [FromBody] PrintResult? result, CancellationToken ct)
     {
         var terminalId = await AuthorizedTerminalAsync(ct);
         if (terminalId is null) return Unauthorized();
         if (result is null) return BadRequest();
 
-        return await jobs.CompleteAsync(terminalId.Value, jobId, result.Accepted, result.Error, ct)
+        return await jobs.CompleteAsync(terminalId.Value, jobId, attempt, result.Accepted, result.Error, ct)
             ? Ok() : NotFound();
     }
 }
