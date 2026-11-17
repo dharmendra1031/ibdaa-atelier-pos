@@ -58,12 +58,14 @@ test("manual refund previews method limit and asks for confirmation", () => {
     assert.match(refund, /id="refundMethod"/);
     assert.match(refund, /data-available=/);
     assert.match(refund, /refundAmount\.max = amount/);
-    assert.match(refund, /window\.confirm\(message\)/);
+    assert.match(refund, /refundReviewDialog\.showModal\(\)/);
+    assert.match(refund, /refundForm\.requestSubmit\(refundSave\)/);
 });
 
 test("register closing previews counted-cash difference without persisting it from JavaScript", () => {
     assert.match(register, /id="registerDifference" data-expected=/);
     assert.match(registerJs, /const variance = counted - expected/);
     assert.match(registerJs, /countedCash\?\.addEventListener\("input", updateDifference\)/);
-    assert.match(registerJs, /window\.confirm\(message\)/);
+    assert.match(registerJs, /closeReviewDialog\.showModal\(\)/);
+    assert.match(registerJs, /closeForm\.requestSubmit\(closeButton\)/);
 });

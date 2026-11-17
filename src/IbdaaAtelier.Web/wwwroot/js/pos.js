@@ -407,14 +407,20 @@
     let expandedParent = null;
     let expandedNext = null;
 
+    function hiddenCartItems(list) {
+        const bottom = list.getBoundingClientRect().bottom;
+        return [...list.children].filter(row =>
+            row.getBoundingClientRect().bottom > bottom + 2).length;
+    }
+
     function updateCartOverflow() {
         if (allItemsDialog.open) return;
-        viewAllItemsButton.hidden = items.length === 0 ||
-            cartView.scrollHeight <= cartView.clientHeight + 2;
-        viewAllInvoiceButton.hidden = !boundInvoiceId || boundItemsView.children.length === 0 ||
-            boundItemsView.scrollHeight <= boundItemsView.clientHeight + 2;
-        document.getElementById("allCartItemCount").textContent = String(items.length);
-        document.getElementById("allInvoiceItemCount").textContent = String(boundItemsView.children.length);
+        const hiddenNew = items.length ? hiddenCartItems(cartView) : 0;
+        const hiddenSaved = boundInvoiceId ? hiddenCartItems(boundItemsView) : 0;
+        viewAllItemsButton.hidden = hiddenNew === 0;
+        viewAllInvoiceButton.hidden = hiddenSaved === 0;
+        document.getElementById("allCartItemCount").textContent = String(hiddenNew);
+        document.getElementById("allInvoiceItemCount").textContent = String(hiddenSaved);
     }
 
     function showAllItems(list) {

@@ -69,12 +69,50 @@
         difference.hidden = false;
     }
     countedCash?.addEventListener("input", updateDifference);
+    const closeReviewDialog = document.getElementById("registerCloseReview");
+    const closeButton = closeForm?.querySelector('button[type="submit"]');
+    const closeButtonLabel = closeButton?.textContent;
+    let closeConfirmed = false;
+
     closeForm?.addEventListener("submit", event => {
-        if (!closeForm.reportValidity()) return;
+        if (!closeForm.reportValidity()) {
+            event.preventDefault();
+            closeConfirmed = false;
+            return;
+        }
+        if (closeConfirmed) {
+            closeConfirmed = false;
+            closeButton.disabled = true;
+            closeButton.setAttribute("aria-busy", "true");
+            closeButton.textContent = document.documentElement.lang === "ar"
+                ? "جار الإغلاق..." : "Closing...";
+            return;
+        }
+        event.preventDefault();
         updateDifference();
-        const message = document.documentElement.lang === "ar"
-            ? "تأكيد إغلاق الصندوق؟ " + (difference?.textContent || "")
-            : "Confirm register closing? " + (difference?.textContent || "");
-        if (!window.confirm(message)) event.preventDefault();
+        const expected = Number(difference.dataset.expected);
+        const counted = Number(countedCash.value);
+        document.getElementById("registerReviewExpected").textContent =
+            expected.toFixed(3) + " KWD";
+        document.getElementById("registerReviewCounted").textContent =
+            counted.toFixed(3) + " KWD";
+        document.getElementById("registerReviewDifference").textContent =
+            difference.textContent;
+        closeReviewDialog.showModal();
+    });
+
+    document.getElementById("cancelRegisterClose")?.addEventListener("click",
+        () => closeReviewDialog.close());
+    document.getElementById("confirmRegisterClose")?.addEventListener("click", () => {
+        closeReviewDialog.close();
+        closeConfirmed = true;
+        closeForm.requestSubmit(closeButton);
+    });
+    window.addEventListener("pageshow", () => {
+        closeConfirmed = false;
+        if (!closeButton) return;
+        closeButton.disabled = false;
+        closeButton.removeAttribute("aria-busy");
+        closeButton.textContent = closeButtonLabel;
     });
 })();

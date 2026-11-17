@@ -167,6 +167,35 @@ else
     </div>
 </section>
 
+@if (open is not null)
+{
+    <dialog id="registerCloseReview" class="pos-dialog financial-review-dialog"
+            aria-labelledby="registerCloseReviewTitle" aria-describedby="registerCloseReviewWarning">
+        <h2 id="registerCloseReviewTitle" class="h5 mb-3">
+            @(ar ? "مراجعة إغلاق الصندوق" : "Review register closing")
+        </h2>
+        <dl class="row g-2 mb-3">
+            <dt class="col-6">@(ar ? "النقد المتوقع" : "Expected cash")</dt>
+            <dd id="registerReviewExpected" class="col-6 text-end" dir="ltr"></dd>
+            <dt class="col-6">@(ar ? "النقد الفعلي" : "Counted cash")</dt>
+            <dd id="registerReviewCounted" class="col-6 text-end" dir="ltr"></dd>
+            <dt class="col-6">@(ar ? "الفرق" : "Difference")</dt>
+            <dd id="registerReviewDifference" class="col-6 text-end fw-semibold"></dd>
+        </dl>
+        <p id="registerCloseReviewWarning" class="small text-secondary">
+            @(ar ? "المبلغ المتوقع من آخر تحميل للصفحة. يتحقق الخادم من كل الحركات عند الإغلاق." :
+                "Expected cash is from the last page load. The server recalculates transactions when closing.")
+        </p>
+        <div class="d-flex flex-wrap justify-content-end gap-2">
+            <button id="cancelRegisterClose" type="button" class="btn btn-outline-secondary">
+                @(ar ? "العودة للتعديل" : "Edit count")
+            </button>
+            <button id="confirmRegisterClose" type="button" class="btn btn-danger">
+                @(ar ? "تأكيد الإغلاق" : "Confirm closing")
+            </button>
+        </div>
+    </dialog>
+}
 @section Scripts
 {
     <script src="~/js/register.js" asp-append-version="true" defer></script>

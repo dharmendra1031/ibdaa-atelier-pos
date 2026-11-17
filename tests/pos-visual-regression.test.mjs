@@ -102,8 +102,9 @@ test("desktop POS fills the viewport; only product and alteration lists scroll",
     assert.match(view, /id="cartItemsDialog"/);
     assert.match(view, /id="viewAllCartItems"[^>]*hidden/);
     assert.match(view, /id="viewAllInvoiceItems"[^>]*hidden/);
-    assert.match(js, /cartView\.scrollHeight <= cartView\.clientHeight/);
-    assert.match(js, /boundItemsView\.scrollHeight <= boundItemsView\.clientHeight/);
+    assert.match(js, /hiddenCartItems\(cartView\)/);
+    assert.match(js, /hiddenCartItems\(boundItemsView\)/);
+    assert.match(js, /viewAllItemsButton\.hidden = hiddenNew === 0/);
     assert.match(js, /expandedParent\.insertBefore\(expandedItems, expandedNext\)/);
 });
 

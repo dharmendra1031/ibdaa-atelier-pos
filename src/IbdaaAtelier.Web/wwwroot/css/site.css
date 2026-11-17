@@ -1493,3 +1493,14 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
         align-content: flex-start;
     }
 }
+
+/* Financial review steps are responsive; transaction forms remain unchanged. */
+.financial-review-dialog {
+    width: min(500px, calc(100% - 24px));
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+}
+.financial-review-dialog dd { overflow-wrap: anywhere; }
+@media (max-width: 575.98px) {
+    .financial-review-dialog .btn { flex: 1 1 140px; min-height: 44px; }
+}

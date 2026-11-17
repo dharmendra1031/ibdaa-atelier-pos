@@ -76,6 +76,32 @@
         </div></div>
     </div>
 </div>
+<dialog id="refundReviewDialog" class="pos-dialog financial-review-dialog"
+        aria-labelledby="refundReviewTitle" aria-describedby="refundReviewWarning">
+    <h2 id="refundReviewTitle" class="h5 mb-3">@(ar ? "مراجعة الاسترداد" : "Review refund")</h2>
+    <dl class="row g-2 mb-3">
+        <dt class="col-5">@(ar ? "الفاتورة" : "Invoice")</dt>
+        <dd class="col-7" dir="ltr">@Model.OrderNumber</dd>
+        <dt class="col-5">@(ar ? "الطريقة" : "Method")</dt>
+        <dd id="refundReviewMethod" class="col-7"></dd>
+        <dt class="col-5">@(ar ? "المبلغ" : "Amount")</dt>
+        <dd id="refundReviewAmount" class="col-7 fw-semibold" dir="ltr"></dd>
+        <dt class="col-5">@(ar ? "السبب" : "Reason")</dt>
+        <dd id="refundReviewReason" class="col-7 text-break"></dd>
+    </dl>
+    <p id="refundReviewWarning" class="small text-secondary">
+        @(ar ? "سيُسجَّل استرداد يدوي فقط. لن تتم إعادة الأموال عبر البنك تلقائياً." :
+            "This records a manual refund only. No bank or card reversal will be made automatically.")
+    </p>
+    <div class="d-flex flex-wrap gap-2 justify-content-end">
+        <button id="cancelRefundReview" type="button" class="btn btn-outline-secondary">
+            @(ar ? "العودة للتعديل" : "Edit refund")
+        </button>
+        <button id="confirmRefundReview" type="button" class="btn btn-danger">
+            @(ar ? "تأكيد الاسترداد" : "Confirm refund")
+        </button>
+    </div>
+</dialog>
 @section Scripts
 {
     <script>
@@ -92,20 +118,47 @@
         }
         refundMethod.addEventListener("change", updateRefundLimit);
         updateRefundLimit();
+        const refundReviewDialog = document.getElementById("refundReviewDialog");
+        const refundSave = refundForm.querySelector('button[type="submit"]');
+        const refundSaveLabel = refundSave.textContent;
+        let refundConfirmed = false;
+
         refundForm.addEventListener("submit", event => {
-            if (!refundForm.reportValidity()) return;
-            const amount = Number(refundAmount.value).toFixed(3);
-            const method = refundMethod.selectedOptions[0]?.textContent.trim() || "";
-            const message = document.documentElement.lang === "ar"
-                ? "تأكيد تسجيل استرداد " + amount + " د.ك عبر " + method + "؟"
-                : "Confirm manual refund of " + amount + " KWD via " + method + "?";
-            if (!window.confirm(message)) {
+            if (!refundForm.reportValidity()) {
                 event.preventDefault();
+                refundConfirmed = false;
                 return;
             }
-            const save = refundForm.querySelector('button[type="submit"]');
-            save.disabled = true;
-            save.setAttribute("aria-busy", "true");
+            if (refundConfirmed) {
+                refundConfirmed = false;
+                refundSave.disabled = true;
+                refundSave.setAttribute("aria-busy", "true");
+                refundSave.textContent = document.documentElement.lang === "ar"
+                    ? "جار الحفظ..." : "Saving...";
+                return;
+            }
+            event.preventDefault();
+            document.getElementById("refundReviewMethod").textContent =
+                refundMethod.selectedOptions[0]?.textContent.trim() || "";
+            document.getElementById("refundReviewAmount").textContent =
+                Number(refundAmount.value).toFixed(3) + " KWD";
+            document.getElementById("refundReviewReason").textContent =
+                document.getElementById("refundReason").value.trim();
+            refundReviewDialog.showModal();
+        });
+
+        document.getElementById("cancelRefundReview").addEventListener("click",
+            () => refundReviewDialog.close());
+        document.getElementById("confirmRefundReview").addEventListener("click", () => {
+            refundReviewDialog.close();
+            refundConfirmed = true;
+            refundForm.requestSubmit(refundSave);
+        });
+        window.addEventListener("pageshow", () => {
+            refundConfirmed = false;
+            refundSave.disabled = false;
+            refundSave.removeAttribute("aria-busy");
+            refundSave.textContent = refundSaveLabel;
         });
     </script>
 }
