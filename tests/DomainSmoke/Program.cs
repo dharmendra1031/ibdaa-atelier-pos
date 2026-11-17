@@ -232,18 +232,18 @@ Check((await queue.ClaimAsync(terminal.TerminalId, CancellationToken.None))?.Pri
     printJob.PrintJobId, "Agent could not claim its job.");
 Check(await queue.ClaimAsync(terminal.TerminalId, CancellationToken.None) is null,
     "A claimed print job was delivered twice.");
-Check(await queue.GetClaimedAsync(anotherTerminal.TerminalId, printJob.PrintJobId, CancellationToken.None)
+Check(await queue.GetClaimedAsync(anotherTerminal.TerminalId, printJob.PrintJobId, 1, CancellationToken.None)
     is null, "Another terminal accessed a print job.");
-Check(!await queue.CompleteAsync(anotherTerminal.TerminalId, printJob.PrintJobId, true, null,
+Check(!await queue.CompleteAsync(anotherTerminal.TerminalId, printJob.PrintJobId, 1, true, null,
     CancellationToken.None), "Another terminal completed a print job.");
-Check(await queue.CompleteAsync(terminal.TerminalId, printJob.PrintJobId, true, null,
+Check(await queue.CompleteAsync(terminal.TerminalId, printJob.PrintJobId, 1, true, null,
     CancellationToken.None), "Agent result was not recorded.");
 Check((await queue.QueueAsync(saved.OrderId, terminal.TerminalId, CancellationToken.None)).Status ==
     "Completed", "Completed print job was automatically queued again.");
 
 var failedJob = await queue.QueueAsync(saved.OrderId, anotherTerminal.TerminalId, CancellationToken.None);
 await queue.ClaimAsync(anotherTerminal.TerminalId, CancellationToken.None);
-Check(await queue.CompleteAsync(anotherTerminal.TerminalId, failedJob.PrintJobId, false, "Paper out",
+Check(await queue.CompleteAsync(anotherTerminal.TerminalId, failedJob.PrintJobId, 1, false, "Paper out",
     CancellationToken.None), "Printer failure was not recorded.");
 Check((await queue.QueueAsync(saved.OrderId, anotherTerminal.TerminalId, CancellationToken.None)).Status ==
     "Pending", "An explicit retry did not reset the failed job.");
