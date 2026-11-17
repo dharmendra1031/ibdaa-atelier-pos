@@ -25,7 +25,8 @@ test("save remains unavailable until a customer and cart are selected", () => {
     assert.match(view, /id="saveOrderButton"[^>]*disabled/);
     assert.match(js, /saveButton\.disabled = saving \|\| completed \|\| !customerId \|\| items\.length === 0/);
     assert.match(js, /saveButton\.disabled = true/);
-    assert.match(js, /customerAbort\?\.abort\(\);\s*customerResults\.replaceChildren\(\);\s*renderCart\(\)/);
+    assert.match(js, /customerAbort\?\.abort\(\);\s*clearCustomerResults\(\);\s*renderCart\(\)/);
+    assert.match(js, /function clearCustomerResults\(\) \{[\s\S]*?customerResults\.replaceChildren\(\)/);
 });
 
 test("idempotent server-side unpaid order save remains unchanged", () => {
