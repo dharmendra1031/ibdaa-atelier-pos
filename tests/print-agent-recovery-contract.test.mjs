@@ -35,7 +35,8 @@ test("attempt numbers prevent a stale agent from completing a new print", () => 
 });
 
 test("returning payments reprint only when a new payment was recorded", () => {
-    assert.match(pos, /!!boundInvoiceId && !result.alreadyProcessed/);
+    assert.match(pos, /!!boundInvoiceId && !result.replayed, result.replayed/);
+    assert.match(pos, /replayed \? \{ printed: true \} : await printInvoice/);
     assert.match(pos, /printInvoice\(orderId, tab, reprint\)/);
     assert.match(pos, /for \(let attempt = 0; attempt < 45; attempt\+\+\)/);
 });

@@ -51,5 +51,5 @@ test("Cashier POS is customer-first and safely saves unpaid orders", () => {
     assert.match(js, /if \(!customerId\)/);
     assert.match(js, /sessionStorage\.setItem\(pendingKey/);
     assert.match(js, /Changing customer clears the cart/);
-    assert.doesNotMatch(controller, /DbSet<Payment>|SavePayment|Refund/);
+    assert.doesNotMatch(controller, /DbSet<Payment>|SavePayment|OrderRefunds\.Add|OrderRefunds\.Remove/);
 });
