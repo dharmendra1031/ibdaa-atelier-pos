@@ -11,6 +11,7 @@ BEGIN TRANSACTION;
 ALTER TABLE dbo.PrintTerminals ADD CashierUserId INT NULL;
 ALTER TABLE dbo.PrintTerminals ADD CONSTRAINT FK_PrintTerminals_Cashier
     FOREIGN KEY (CashierUserId) REFERENCES dbo.Users(UserId);
-CREATE UNIQUE INDEX UX_PrintTerminals_ActiveCashier ON dbo.PrintTerminals(CashierUserId)
-    WHERE CashierUserId IS NOT NULL AND IsActive = 1;
+EXEC sys.sp_executesql N'
+    CREATE UNIQUE INDEX UX_PrintTerminals_ActiveCashier ON dbo.PrintTerminals(CashierUserId)
+    WHERE CashierUserId IS NOT NULL AND IsActive = 1';
 COMMIT TRANSACTION;
