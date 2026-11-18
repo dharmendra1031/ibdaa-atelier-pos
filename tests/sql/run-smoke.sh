@@ -76,7 +76,8 @@ for file in \
     database/047_strict_product_identity.sql \
     database/049_disable_identity_cache.sql \
     database/051_product_image_soft_delete.sql \
-    database/053_print_terminal_cashier.sql; do
+    database/053_print_terminal_cashier.sql \
+    database/055_bilingual_color_names.sql; do
     run_script "$file"
 done
 
@@ -104,7 +105,8 @@ for file in \
     database/048_verify_strict_product_identity.sql \
     database/050_verify_identity_cache.sql \
     database/052_verify_product_image_soft_delete.sql \
-    database/054_verify_print_terminal_cashier.sql; do
+    database/054_verify_print_terminal_cashier.sql \
+    database/056_verify_bilingual_color_names.sql; do
     run_script "$file"
 done
 

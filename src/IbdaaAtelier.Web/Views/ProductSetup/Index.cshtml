@@ -12,10 +12,10 @@
         <p class="text-secondary mb-0">@Model.Product.Name · @Model.Product.ProductCode</p>
     </div>
     <div class="d-flex gap-2 align-items-center">
-        <span class="badge @(Model.Product.IsActive ? "text-bg-success" : "text-bg-secondary")">@(Model.Product.IsActive ? "Active in POS" : "Inactive in POS")</span>
+        <span class="badge @(Model.Product.IsActive ? "text-bg-success" : "text-bg-secondary")">@(Model.Product.IsActive ? (ar ? "نشط في نقطة البيع" : "Active in POS") : (ar ? "غير نشط في نقطة البيع" : "Inactive in POS"))</span>
         <form asp-controller="Products" asp-action="Toggle" method="post" asp-antiforgery="true">
             <input type="hidden" name="id" value="@Model.Product.ProductId" />
-            <button class="btn @(Model.Product.IsActive ? "btn-outline-secondary" : "btn-primary")" type="submit">@(Model.Product.IsActive ? "Deactivate" : "Activate after setup")</button>
+            <button class="btn @(Model.Product.IsActive ? "btn-outline-secondary" : "btn-primary")" type="submit">@(Model.Product.IsActive ? (ar ? "تعطيل" : "Deactivate") : (ar ? "تفعيل بعد الإعداد" : "Activate after setup"))</button>
         </form>
         <a class="btn btn-outline-secondary" asp-controller="Products" asp-action="Edit" asp-route-id="@Model.Product.ProductId">@(ar ? "العودة للمنتج" : "Back to product")</a>
     </div>
@@ -50,9 +50,9 @@
                         <label class="btn btn-outline-primary btn-sm"><input type="checkbox" name="names" value="@name" checked="@(activeSize?.IsActive == true)" /> @name</label>
                     }
                     </div>
-                    <label for="customSize" class="form-label">Other size (optional)</label>
+                    <label for="customSize" class="form-label">@(ar ? "مقاس آخر (اختياري)" : "Other size (optional)")</label>
                     <input id="customSize" name="customName" maxlength="30" class="form-control mb-3" placeholder="e.g. 4XL" />
-                    <button type="submit" class="btn btn-primary">Save sizes</button>
+                    <button type="submit" class="btn btn-primary">@(ar ? "حفظ المقاسات" : "Save sizes")</button>
                 </form>
             </div>
         </div>
@@ -61,11 +61,11 @@
                 <h2 id="productColors" class="h5">@(ar ? "الألوان المتاحة" : "Available colors")</h2>
                 <form asp-action="AddColor" method="post" asp-antiforgery="true" class="row g-2 mb-3">
                     <input type="hidden" name="productId" value="@Model.Product.ProductId" />
-                    <div class="col-4"><label for="colorName" class="form-label">Arabic color name</label><input id="colorName" name="name" maxlength="100" required dir="rtl" lang="ar" class="form-control" /></div>
-                    <div class="col-4"><label for="colorNameEn" class="form-label">English color name</label><input id="colorNameEn" name="nameEn" maxlength="100" required lang="en" class="form-control" /></div>
-                    <div class="col-2"><label for="hexCode" class="form-label">Hex (optional)</label><input id="hexCode" name="hexCode" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#AABBCC" class="form-control" /></div>
+                    <div class="col-12 col-sm-6"><label for="colorName" class="form-label">@(ar ? "اسم اللون بالعربية" : "Arabic color name")</label><input id="colorName" name="name" maxlength="100" required dir="rtl" lang="ar" class="form-control" /></div>
+                    <div class="col-12 col-sm-6"><label for="colorNameEn" class="form-label">@(ar ? "اسم اللون بالإنجليزية" : "English color name")</label><input id="colorNameEn" name="nameEn" maxlength="100" required lang="en" class="form-control" /></div>
+                    <div class="col-12 col-sm-6"><label for="hexCode" class="form-label">@(ar ? "رمز اللون (اختياري)" : "Hex (optional)")</label><input id="hexCode" name="hexCode" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#AABBCC" class="form-control" /></div>
                     <input type="hidden" name="displayOrder" value="0" />
-                    <div class="col-2 d-grid align-items-end"><button class="btn btn-primary" type="submit">Add</button></div>
+                    <div class="col-12 col-sm-6 d-grid align-items-end"><button class="btn btn-primary" type="submit">@(ar ? "إضافة" : "Add")</button></div>
                 </form>
                 @foreach (var color in Model.Colors)
                 {
@@ -73,11 +73,11 @@
                         <form asp-action="UpdateColorNames" method="post" asp-antiforgery="true" class="row g-2 flex-grow-1 align-items-end">
                             <input type="hidden" name="productId" value="@Model.Product.ProductId" />
                             <input type="hidden" name="colorId" value="@color.ColorId" />
-                            <div class="col-md-5"><label class="form-label">Arabic name</label><input name="name" value="@color.Name" maxlength="100" required dir="rtl" lang="ar" class="form-control form-control-sm" /></div>
-                            <div class="col-md-5"><label class="form-label">English name</label><input name="nameEn" value="@color.NameEn" maxlength="100" required lang="en" class="form-control form-control-sm" /></div>
-                            <div class="col-md-2"><button class="btn btn-sm btn-outline-primary" type="submit">Save</button></div>
+                            <div class="col-12 col-md-5"><label class="form-label">@(ar ? "الاسم بالعربية" : "Arabic name")</label><input name="name" value="@color.Name" maxlength="100" required dir="rtl" lang="ar" class="form-control form-control-sm" /></div>
+                            <div class="col-12 col-md-5"><label class="form-label">@(ar ? "الاسم بالإنجليزية" : "English name")</label><input name="nameEn" value="@color.NameEn" maxlength="100" required lang="en" class="form-control form-control-sm" /></div>
+                            <div class="col-12 col-md-2 d-grid"><button class="btn btn-sm btn-outline-primary" type="submit">@(ar ? "حفظ" : "Save")</button></div>
                         </form>
-                        <form asp-action="ToggleColor" method="post" asp-antiforgery="true"><input type="hidden" name="productId" value="@Model.Product.ProductId" /><input type="hidden" name="colorId" value="@color.ColorId" /><button class="btn btn-sm btn-outline-secondary" type="submit">@(color.IsActive ? "Deactivate" : "Activate")</button></form>
+                        <form asp-action="ToggleColor" method="post" asp-antiforgery="true"><input type="hidden" name="productId" value="@Model.Product.ProductId" /><input type="hidden" name="colorId" value="@color.ColorId" /><button class="btn btn-sm btn-outline-secondary" type="submit">@(color.IsActive ? (ar ? "تعطيل" : "Deactivate") : (ar ? "تفعيل" : "Activate"))</button></form>
                     </div>
                 }
             </div>
@@ -89,23 +89,23 @@
                 <form asp-action="AddMeasurement" method="post" asp-antiforgery="true" class="row g-2">
                     <input type="hidden" name="productId" value="@Model.Product.ProductId" />
                     <div class="col-sm-6">
-                        <label for="measurementName" class="form-label">English name *</label>
+                        <label for="measurementName" class="form-label">@(ar ? "الاسم بالإنجليزية" : "English name") *</label>
                         <input id="measurementName" name="name" required maxlength="100" class="form-control" placeholder="Chest" />
                     </div>
                     <div class="col-sm-6">
-                        <label for="measurementNameAr" class="form-label">الاسم بالعربية *</label>
+                        <label for="measurementNameAr" class="form-label">@(ar ? "الاسم بالعربية" : "Arabic name") *</label>
                         <input id="measurementNameAr" name="nameAr" required maxlength="100" dir="rtl" lang="ar" class="form-control" />
                     </div>
-                    <div id="measurementUnitField" class="col-5">
+                    <div id="measurementUnitField" class="col-12 col-sm-5">
                         <label for="measurementUnit" class="form-label">@(ar ? "الوحدة" : "Unit")</label>
                         <select id="measurementUnit" name="unit" class="form-select"><option value="cm">cm</option><option value="in">in</option></select>
                     </div>
-                    <div class="col-5"><label for="measurementType" class="form-label">@(ar ? "نوع الإدخال" : "Input type")</label><select id="measurementType" name="inputType" class="form-select"><option value="number">Number</option><option value="text">Text</option></select></div>
-                    <div class="col-4">
+                    <div class="col-12 col-sm-5"><label for="measurementType" class="form-label">@(ar ? "نوع الإدخال" : "Input type")</label><select id="measurementType" name="inputType" class="form-select"><option value="number">@(ar ? "رقم" : "Number")</option><option value="text">@(ar ? "نص" : "Text")</option></select></div>
+                    <div class="col-12 col-sm-4">
                         <label for="measurementOrder" class="form-label">@(ar ? "الترتيب" : "Order")</label>
                         <input id="measurementOrder" name="displayOrder" type="number" min="0" value="0" class="form-control" />
                     </div>
-                    <div class="col-3 d-flex align-items-end">
+                    <div class="col-12 col-sm-3 d-flex align-items-end">
                         <label class="form-check">
                             <input class="form-check-input" type="checkbox" name="isRequired" value="true" />
                             <span class="form-check-label">@(ar ? "مطلوب" : "Required")</span>
@@ -119,7 +119,7 @@
                 @foreach (var measurement in Model.Measurements)
                 {
                     <div class="list-group-item px-0 d-flex justify-content-between align-items-center gap-2">
-                        <span><strong>@measurement.Name</strong><small class="d-block text-secondary" lang="ar">@measurement.NameAr · @measurement.Unit · @(measurement.IsRequired ? "Required" : "Optional") · @(measurement.ProductId.HasValue ? "Product" : "Category") · @(measurement.IsActive ? "Active" : "Inactive")</small></span>
+                        <span><strong>@measurement.Name</strong><small class="d-block text-secondary" lang="ar">@measurement.NameAr · @measurement.Unit · @(measurement.IsRequired ? (ar ? "مطلوب" : "Required") : (ar ? "اختياري" : "Optional")) · @(measurement.ProductId.HasValue ? (ar ? "المنتج" : "Product") : (ar ? "الفئة" : "Category")) · @(measurement.IsActive ? (ar ? "نشط" : "Active") : (ar ? "غير نشط" : "Inactive"))</small></span>
                         @if (measurement.ProductId == Model.Product.ProductId)
                         {
                             <form asp-action="ToggleMeasurement" method="post" asp-antiforgery="true">
@@ -158,7 +158,7 @@
                                         <div class="border rounded-3 p-2">
                                             <input type="hidden" name="entries[@chartEntryIndex].SizeId" value="@size.SizeId" />
                                             <input type="hidden" name="entries[@chartEntryIndex].MeasurementId" value="@measurement.MeasurementId" />
-                                            <label class="form-label small" for="chart_@(size.SizeId)_@(measurement.MeasurementId)">@measurement.Name (@measurement.Unit)</label>
+                                            <label class="form-label small" for="chart_@(size.SizeId)_@(measurement.MeasurementId)">@(ar ? measurement.NameAr : measurement.Name) (@measurement.Unit)</label>
                                             <input id="chart_@(size.SizeId)_@(measurement.MeasurementId)" type="number"
                                                    name="entries[@chartEntryIndex].Value" min="0" max="9999999.99" step=".01"
                                                    value="@(existing?.Value.ToString("0.##", CultureInfo.InvariantCulture) ?? "")"
