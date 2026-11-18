@@ -795,7 +795,8 @@
                 const select = element("select", "form-select");
                 select.id = "posColor"; select.required = true;
                 select.append(new Option(text("Select a color", "اختر اللون"), ""));
-                product.colors.forEach(color => select.append(new Option(color.name, String(color.colorId))));
+                product.colors.forEach(color => select.append(new Option(
+                    arabic ? color.name : color.nameEn || color.name, String(color.colorId))));
                 if (current?.colorId) select.value = String(current.colorId);
                 colorField.append(label, select);
                 formGrid.append(colorField);

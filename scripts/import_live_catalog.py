@@ -151,17 +151,22 @@ def main():
         color_names = []
         for display_order, color in enumerate(p.get("colors") or []):
             color_name = color["name"].strip()
+            color_name_en = (color.get("name_en") or "").strip() or None
             if not color_name or color_name in color_names or len(color_name) > 100:
                 raise ValueError("Invalid or duplicate public color")
+            if color_name_en and len(color_name_en) > 100:
+                raise ValueError("Invalid English public color name")
             color_names.append(color_name)
             hex_code = color.get("hex")
             if hex_code and not re.fullmatch(r"#[0-9A-Fa-f]{6}", hex_code):
                 hex_code = None
-            lines.append(f"IF EXISTS (SELECT 1 FROM dbo.ProductColors WHERE ProductId=@ProductId AND Name={literal(color_name)}) UPDATE dbo.ProductColors SET IsActive=1,HexCode={literal(hex_code)},DisplayOrder={display_order} WHERE ProductId=@ProductId AND Name={literal(color_name)} ELSE INSERT dbo.ProductColors(ProductId,Name,HexCode,DisplayOrder) VALUES(@ProductId,{literal(color_name)},{literal(hex_code)},{display_order});")
+            lines.append(f"IF EXISTS (SELECT 1 FROM dbo.ProductColors WHERE ProductId=@ProductId AND Name={literal(color_name)}) UPDATE dbo.ProductColors SET IsActive=1,NameEn=COALESCE({literal(color_name_en)},NameEn),HexCode={literal(hex_code)},DisplayOrder={display_order} WHERE ProductId=@ProductId AND Name={literal(color_name)} ELSE INSERT dbo.ProductColors(ProductId,Name,NameEn,HexCode,DisplayOrder) VALUES(@ProductId,{literal(color_name)},{literal(color_name_en)},{literal(hex_code)},{display_order});")
         lines.append("UPDATE dbo.ProductColors SET IsActive=0 WHERE ProductId=@ProductId" + (" AND Name NOT IN (" + ",".join(map(literal, color_names)) + ")" if color_names else "") + ";")
         field_names = []
         for display_order, field in enumerate(p.get("custom_fields") or []):
             field_name = (field.get("label_en") or field.get("label_ar") or "Additional detail " + field["key"]).strip()
+            if field_name == "الطول":
+                field_name = "Garment length"
             if not field_name or len(field_name) > 100 or field_name in field_names or field.get("type") not in ("number", "text"):
                 raise ValueError("Invalid or duplicate public measurement field")
             field_names.append(field_name)
@@ -170,8 +175,9 @@ def main():
             if unit not in ("cm", "in", "-"):
                 unit = "cm"
             required = 1 if field.get("required") else 0
-            values = f"NameAr={literal(field.get('label_ar') or field_name)},Unit={literal(unit)},InputType='{kind}',IsRequired={required},IsActive=1,DisplayOrder={display_order}"
-            lines.append(f"IF EXISTS (SELECT 1 FROM dbo.MeasurementDefinitions WHERE ProductId=@ProductId AND Name={literal(field_name)}) UPDATE dbo.MeasurementDefinitions SET {values} WHERE ProductId=@ProductId AND Name={literal(field_name)} ELSE INSERT dbo.MeasurementDefinitions(ProductId,Name,NameAr,Unit,InputType,IsRequired,DisplayOrder) VALUES(@ProductId,{literal(field_name)},{literal(field.get('label_ar') or field_name)},{literal(unit)},'{kind}',{required},{display_order});")
+            field_name_ar = field.get('label_ar') or field_name
+            values = f"Name={literal(field_name)},NameAr={literal(field_name_ar)},Unit={literal(unit)},InputType='{kind}',IsRequired={required},IsActive=1,DisplayOrder={display_order}"
+            lines.append(f"IF EXISTS (SELECT 1 FROM dbo.MeasurementDefinitions WHERE ProductId=@ProductId AND (Name={literal(field_name)} OR NameAr={literal(field_name_ar)})) UPDATE dbo.MeasurementDefinitions SET {values} WHERE ProductId=@ProductId AND (Name={literal(field_name)} OR NameAr={literal(field_name_ar)}) ELSE INSERT dbo.MeasurementDefinitions(ProductId,Name,NameAr,Unit,InputType,IsRequired,DisplayOrder) VALUES(@ProductId,{literal(field_name)},{literal(field_name_ar)},{literal(unit)},'{kind}',{required},{display_order});")
         lines.append("UPDATE dbo.MeasurementDefinitions SET IsActive=0 WHERE ProductId=@ProductId" + (" AND Name NOT IN (" + ",".join(map(literal, field_names)) + ")" if field_names else "") + ";")
     # Only the known 2026-11-12 catalogue is retired. Historical rows stay intact.
     old_names = ["Casa Breeze Jalabiya", "Presence Jalabiya", "Sultan Gandoura", "Aseel Gandoura", "Dusk Weave Gandoura", "Summer Prestige Gandoura", "Al Hiba Gandoura", "Emerald Kaftan", "Horizon Breeze Kaftan", "Prince of Elegance Jabador", "Blue Kashkha Jabador", "Ibdaa Moroccan Jabador", "Blue Horizon Jabador", "Summer Offer (2 Gandouras + Kaftan)", "Father and Son Moroccan Set", "Summer Breeze"]

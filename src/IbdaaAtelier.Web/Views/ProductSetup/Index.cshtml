@@ -61,15 +61,22 @@
                 <h2 id="productColors" class="h5">@(ar ? "الألوان المتاحة" : "Available colors")</h2>
                 <form asp-action="AddColor" method="post" asp-antiforgery="true" class="row g-2 mb-3">
                     <input type="hidden" name="productId" value="@Model.Product.ProductId" />
-                    <div class="col-6"><label for="colorName" class="form-label">Color name</label><input id="colorName" name="name" maxlength="100" required class="form-control" /></div>
-                    <div class="col-4"><label for="hexCode" class="form-label">Hex (optional)</label><input id="hexCode" name="hexCode" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#AABBCC" class="form-control" /></div>
+                    <div class="col-4"><label for="colorName" class="form-label">Arabic color name</label><input id="colorName" name="name" maxlength="100" required dir="rtl" lang="ar" class="form-control" /></div>
+                    <div class="col-4"><label for="colorNameEn" class="form-label">English color name</label><input id="colorNameEn" name="nameEn" maxlength="100" required lang="en" class="form-control" /></div>
+                    <div class="col-2"><label for="hexCode" class="form-label">Hex (optional)</label><input id="hexCode" name="hexCode" type="text" maxlength="7" pattern="#[0-9A-Fa-f]{6}" placeholder="#AABBCC" class="form-control" /></div>
                     <input type="hidden" name="displayOrder" value="0" />
                     <div class="col-2 d-grid align-items-end"><button class="btn btn-primary" type="submit">Add</button></div>
                 </form>
                 @foreach (var color in Model.Colors)
                 {
-                    <div class="d-flex justify-content-between align-items-center border-top py-2">
-                        <span>@color.Name @if (color.HexCode is not null) { <span style="display:inline-block;width:1rem;height:1rem;background:@color.HexCode;border:1px solid #ccc"></span> } <small>@(color.IsActive ? "Active" : "Inactive")</small></span>
+                    <div class="d-flex justify-content-between align-items-center border-top py-2 gap-2">
+                        <form asp-action="UpdateColorNames" method="post" asp-antiforgery="true" class="row g-2 flex-grow-1 align-items-end">
+                            <input type="hidden" name="productId" value="@Model.Product.ProductId" />
+                            <input type="hidden" name="colorId" value="@color.ColorId" />
+                            <div class="col-md-5"><label class="form-label">Arabic name</label><input name="name" value="@color.Name" maxlength="100" required dir="rtl" lang="ar" class="form-control form-control-sm" /></div>
+                            <div class="col-md-5"><label class="form-label">English name</label><input name="nameEn" value="@color.NameEn" maxlength="100" required lang="en" class="form-control form-control-sm" /></div>
+                            <div class="col-md-2"><button class="btn btn-sm btn-outline-primary" type="submit">Save</button></div>
+                        </form>
                         <form asp-action="ToggleColor" method="post" asp-antiforgery="true"><input type="hidden" name="productId" value="@Model.Product.ProductId" /><input type="hidden" name="colorId" value="@color.ColorId" /><button class="btn btn-sm btn-outline-secondary" type="submit">@(color.IsActive ? "Deactivate" : "Activate")</button></form>
                     </div>
                 }

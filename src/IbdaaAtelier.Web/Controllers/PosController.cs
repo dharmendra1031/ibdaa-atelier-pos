@@ -115,7 +115,7 @@ public sealed class PosController(AtelierDbContext db, PosOrderService orders, P
             .OrderBy(s => s.DisplayOrder).Select(s => new { s.SizeId, s.Name }).ToListAsync(ct);
         var colors = await db.ProductColors.AsNoTracking()
             .Where(c => c.ProductId == id && c.IsActive)
-            .OrderBy(c => c.DisplayOrder).Select(c => new { c.ColorId, c.Name, c.HexCode }).ToListAsync(ct);
+            .OrderBy(c => c.DisplayOrder).Select(c => new { c.ColorId, c.Name, c.NameEn, c.HexCode }).ToListAsync(ct);
         var definitions = await db.MeasurementDefinitions.AsNoTracking()
             .Where(m => m.IsActive && (m.ProductId == id || m.CategoryId == product.CategoryId))
             .ToListAsync(ct);

@@ -46,24 +46,49 @@ public sealed class ProductSetupController(AtelierDbContext db) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> AddColor(int productId, string? name, string? hexCode,
+    public async Task<IActionResult> AddColor(int productId, string? name, string? nameEn, string? hexCode,
         int displayOrder, CancellationToken ct)
     {
         if (!await db.Products.AnyAsync(p => p.ProductId == productId, ct)) return NotFound();
         name = name?.Trim();
+        nameEn = nameEn?.Trim();
         hexCode = string.IsNullOrWhiteSpace(hexCode) ? null : hexCode.Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || displayOrder < 0 ||
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 ||
+            string.IsNullOrWhiteSpace(nameEn) || nameEn.Length > 100 || displayOrder < 0 ||
             (hexCode is not null && !System.Text.RegularExpressions.Regex.IsMatch(hexCode, "^#[0-9A-F]{6}$")) ||
             await db.ProductColors.AnyAsync(c => c.ProductId == productId && c.Name == name, ct))
         {
-            TempData["Error"] = "Enter a unique color name and optional #RRGGBB code.";
+            TempData["Error"] = "Enter unique Arabic and English color names and optional #RRGGBB code.";
             return RedirectToAction(nameof(Index), new { productId });
         }
-        db.ProductColors.Add(new ProductColor { ProductId = productId, Name = name,
+        db.ProductColors.Add(new ProductColor { ProductId = productId, Name = name, NameEn = nameEn,
             HexCode = hexCode, DisplayOrder = displayOrder });
         AddAudit("ProductColor.Create", "Product", productId);
         try { await db.SaveChangesAsync(ct); TempData["Message"] = "Color added."; }
         catch (DbUpdateException) { TempData["Error"] = "Color could not be saved. Check duplicates."; }
+        return RedirectToAction(nameof(Index), new { productId });
+    }
+
+    [HttpPost, ValidateAntiForgeryToken]
+    public async Task<IActionResult> UpdateColorNames(int productId, int colorId, string? name,
+        string? nameEn, CancellationToken ct)
+    {
+        var color = await db.ProductColors.SingleOrDefaultAsync(c => c.ProductId == productId && c.ColorId == colorId, ct);
+        if (color is null) return NotFound();
+        name = name?.Trim();
+        nameEn = nameEn?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 ||
+            string.IsNullOrWhiteSpace(nameEn) || nameEn.Length > 100 ||
+            await db.ProductColors.AnyAsync(c => c.ProductId == productId && c.ColorId != colorId && c.Name == name, ct))
+        {
+            TempData["Error"] = "Enter unique Arabic and English color names.";
+            return RedirectToAction(nameof(Index), new { productId });
+        }
+        color.Name = name;
+        color.NameEn = nameEn;
+        AddAudit("ProductColor.UpdateNames", "Product", productId);
+        try { await db.SaveChangesAsync(ct); TempData["Message"] = "Color names saved."; }
+        catch (DbUpdateException) { TempData["Error"] = "Color names could not be saved."; }
         return RedirectToAction(nameof(Index), new { productId });
     }
 
