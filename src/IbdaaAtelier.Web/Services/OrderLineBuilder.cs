@@ -111,6 +111,9 @@ public sealed class OrderLineBuilder(AtelierDbContext db)
                 if (numeric && (measure.Value is not decimal value || textValue is not null ||
                     value < 0 || value > 9999999.99m || decimal.Round(value, 2) != value))
                     throw new ArgumentException("Enter a valid numeric measurement.");
+                if (numeric && measure.Value is decimal length && (definition.Unit is "cm" or "in") &&
+                    (length <= 0 || length > (definition.Unit == "in" ? 118.11m : 300m)))
+                    throw new ArgumentException("Enter a positive measurement up to 300 cm (118.11 in).");
                 if (!numeric && (measure.Value is not null || string.IsNullOrWhiteSpace(textValue) ||
                     textValue.Length > 500))
                     throw new ArgumentException("Enter a valid text measurement.");

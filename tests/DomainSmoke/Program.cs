@@ -219,6 +219,18 @@ var orderForm = new OrderSaveForm
         new OrderLineInput { ItemType = "Service", ItemId = service.ServiceId, Quantity = 1 }
     ]
 };
+// The same server-side validation protects direct requests, not only POS controls.
+var measurementInput = orderForm.Items[0].Measurements[0];
+foreach (var invalidLength in new[] { 0m, -1m, 300.01m })
+{
+    measurementInput.Value = invalidLength;
+    await ExpectFailureAsync<ArgumentException>(
+        () => new OrderLineBuilder(db).BuildAsync(orderForm.Items, CancellationToken.None),
+        "Invalid tailoring measurement was accepted.");
+}
+measurementInput.Value = 300m;
+await new OrderLineBuilder(db).BuildAsync(orderForm.Items, CancellationToken.None);
+measurementInput.Value = 102m;
 var saved = await orders.SaveAsync(orderForm, user.UserId, CancellationToken.None);
 Check(saved.OrderId > 0 && saved.Total == 27.500m && !saved.Replayed, "Order total or save is incorrect.");
 Check(saved.OrderId > 0, "Invoice number must be a positive numeric ID.");

@@ -77,6 +77,16 @@
     let lastSaleNotice = null;
     const text = (en, ar) => arabic ? ar : en;
 
+    // Keep saved values in the measurement master's unit and round only on entry.
+    function convertMeasurement(value, from, to, decimals = 2) {
+        if (from === to) return value;
+        const converted = from === "in" ? value * 2.54 : value / 2.54;
+        return Number(converted.toFixed(decimals));
+    }
+    function measurementLimit(unit) {
+        return unit === "in" ? 118.11 : 300;
+    }
+
     try {
         requestId = Number(sessionStorage.getItem(pendingKey)) || 0;
         const pending = JSON.parse(sessionStorage.getItem(checkoutKey) || "null");
@@ -836,6 +846,15 @@
                 dialogFields.append(guide);
             }
 
+            const measurementSummary = element("p", "small text-secondary mb-1");
+            measurementSummary.setAttribute("role", "status");
+            const updateMeasurementSummary = () => {
+                const required = [...formGrid.querySelectorAll("[data-measurement-id]")]
+                    .filter(input => input.required);
+                const complete = required.filter(input => input.value.trim() !== "" && input.checkValidity()).length;
+                measurementSummary.textContent = text("Required measurements: ", "القياسات المطلوبة: ") +
+                    complete + " / " + required.length;
+            };
             product.measurements.forEach(measurement => {
                 const field = element("div", "pos-dialog-field");
                 const label = element("label", "form-label",
@@ -843,8 +862,12 @@
                     (measurement.inputType === "number" ? " (" + measurement.unit + ")" : ""));
                 const input = element("input", "form-control");
                 input.type = measurement.inputType === "text" ? "text" : "number";
-                if (input.type === "number") { input.min = "0"; input.max = "9999999.99"; input.step = ".01"; }
-                else input.maxLength = 500;
+                const convertible = input.type === "number" && ["cm", "in"].includes(measurement.unit);
+                if (input.type === "number") {
+                    input.min = convertible ? "0.01" : "0";
+                    input.max = convertible ? String(measurementLimit(measurement.unit)) : "9999999.99";
+                    input.step = ".01";
+                } else input.maxLength = 500;
                 input.required = measurement.isRequired;
                 input.dataset.measurementId = String(measurement.measurementId);
                 input.dataset.inputType = measurement.inputType;
@@ -853,12 +876,73 @@
                 const previous = current?.measurements?.find(value => value.measurementId === measurement.measurementId);
                 if (previous) input.value = String(previous.textValue ?? previous.value ?? "");
                 label.htmlFor = input.id;
-                field.append(label, input);
+                field.append(label);
+                if (convertible) {
+                    const unitChoice = element("select", "form-select");
+                    unitChoice.setAttribute("aria-label", label.textContent + " " + text("entry unit", "وحدة الإدخال"));
+                    unitChoice.append(new Option("cm", "cm"), new Option("in", "in"));
+                    unitChoice.value = measurement.unit;
+                    input.dataset.canonicalValue = previous?.value == null ? "" : String(previous.value);
+                    input.dataset.canonicalUnit = measurement.unit;
+                    input.dataset.entryUnit = measurement.unit;
+                    const list = element("datalist", "");
+                    list.id = "measurement_suggestions_" + measurement.measurementId;
+                    input.setAttribute("list", list.id);
+                    const refreshSuggestions = () => {
+                        list.replaceChildren();
+                        const values = [...new Set(product.chart
+                            .filter(v => v.measurementId === measurement.measurementId)
+                            .map(v => convertMeasurement(v.value, measurement.unit, unitChoice.value))
+                            .filter(v => v > 0 && v <= measurementLimit(unitChoice.value)))].sort((a, b) => a - b);
+                        values.forEach(value => list.append(new Option(String(value))));
+                    };
+                    const refreshValidity = () => {
+                        const raw = input.value;
+                        const canonical = Number(input.dataset.canonicalValue);
+                        const valid = raw === "" || (canonical > 0 &&
+                            canonical <= measurementLimit(measurement.unit) && Number(raw) > 0 &&
+                            Number(raw) <= Number(input.max));
+                        input.setCustomValidity(valid ? "" : text("Enter a positive measurement up to 300 cm (118.11 in).", "أدخل قياسًا موجبًا حتى 300 سم (118.11 بوصة)."));
+                        updateMeasurementSummary();
+                    };
+                    input.addEventListener("input", () => {
+                        input.step = ".01";
+                        input.min = "0.01";
+                        input.max = String(measurementLimit(unitChoice.value));
+                        input.dataset.canonicalValue = input.value === "" ? "" :
+                            String(convertMeasurement(Number(input.value), unitChoice.value, measurement.unit));
+                        refreshValidity();
+                    });
+                    unitChoice.addEventListener("change", () => {
+                        // Keep the original canonical value when only the display unit changes.
+                        const canonical = input.dataset.canonicalValue;
+                        input.dataset.entryUnit = unitChoice.value;
+                        input.min = "0.0001";
+                        input.max = unitChoice.value === "in" ? "118.1102" : "300";
+                        input.step = "any";
+                        input.value = canonical === "" ? "" :
+                            String(convertMeasurement(Number(canonical), measurement.unit, unitChoice.value, 4));
+                        label.textContent = (arabic ? measurement.nameAr || measurement.name : measurement.name) +
+                            " (" + unitChoice.value + ")" + (measurement.isRequired ? " *" : "");
+                        refreshSuggestions();
+                        refreshValidity();
+                    });
+                    const entry = element("div", "input-group");
+                    entry.append(input, unitChoice);
+                    field.append(entry, list);
+                    refreshSuggestions();
+                } else {
+                    field.append(input);
+                    input.addEventListener("input", updateMeasurementSummary);
+                }
+                if (measurement.isRequired) label.textContent += " *";
                 formGrid.append(field);
             });
             dialogFields.append(formGrid);
+            if (product.measurements.length) dialogFields.append(measurementSummary);
             dialogFields.append(sizeGuide);
             updateSizeGuide();
+            updateMeasurementSummary();
 
             const notesLabel = element("label", "form-label mt-2", text("Instructions", "ملاحظات"));
             const notes = element("textarea", "form-control");
@@ -932,7 +1016,8 @@
         }
         const measurements = fields.filter(field => field.value !== "").map(field => ({
             measurementId: Number(field.dataset.measurementId),
-            value: field.dataset.inputType === "text" ? null : Number(field.value),
+            value: field.dataset.inputType === "text" ? null :
+                Number(field.dataset.canonicalValue ?? field.value),
             textValue: field.dataset.inputType === "text" ? field.value.trim() : null
         }));
         const nextItem = {
@@ -946,7 +1031,8 @@
             notes: dialogFields.querySelector("#posNotes").value,
             measurements,
             measurementLabels: fields.filter(field => field.value !== "").map(field =>
-                field.dataset.label + ": " + field.value)
+                field.dataset.label + ": " + field.value +
+                    (field.dataset.entryUnit ? " " + field.dataset.entryUnit : ""))
         };
         if (editingIndex >= 0) items[editingIndex] = nextItem;
         else items.push(nextItem);
