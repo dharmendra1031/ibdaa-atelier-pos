@@ -19,7 +19,7 @@
     </form>
     <div class="table-responsive"><table class="table">
         <thead><tr><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الهاتف":"Mobile")</th><th>@(ar?"الدولة":"Country")</th><th></th></tr></thead>
-        <tbody>@foreach(var row in Model.Rows){<tr><td>@row.Name @row.NameAr</td><td dir="ltr">@row.Mobile</td><td>@row.CountryCode</td><td>@if(row.CountryCode=="KW" && actor is not null && FreshCustomerService.CanCreate(actor)){<a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@(ar?"تعديل":"Edit")</a>}</td></tr>}</tbody>
+        <tbody>@foreach(var row in Model.Rows){<tr><td>@row.Name @row.NameAr</td><td dir="ltr">@row.Mobile</td><td>@row.CountryCode</td><td>@if(actor is not null && FreshCustomerService.CanCreate(actor)){<a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@(ar?"تعديل":"Edit")</a>}</td></tr>}</tbody>
     </table></div>
     @if(Model.NextBefore.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-before="@Model.NextBefore">@(ar?"التالي":"Next")</a>}
     <a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"رجوع":"Back to workspace")</a>

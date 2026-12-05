@@ -18,6 +18,13 @@ public class FreshCustomerForm
     [StringLength(40)] public string? Apartment {get;set;}
     [StringLength(250)] public string? AddressNotes {get;set;}
     [StringLength(500)] public string? Notes {get;set;}
+    [Required,StringLength(2)] public string CountryCode {get;set;}="KW";
+    [StringLength(100)] public string? City {get;set;}
+    [StringLength(100)] public string? District {get;set;}
+    [StringLength(20)] public string? PostalCode {get;set;}
+    [StringLength(20)] public string? AdditionalNumber {get;set;}
+    [StringLength(20)] public string? ShortAddress {get;set;}
+    [StringLength(64)] public string? NationalId {get;set;}
 }
 public sealed class FreshCustomerEditForm : FreshCustomerForm
 {
@@ -31,12 +38,14 @@ public sealed class FreshCustomerDuplicateException : Exception { }
 public sealed class FreshCustomerService
 {
     private readonly string cs;
-    public FreshCustomerService(string connectionString)
+    private readonly FreshNationalIdProtector nationalIds;
+    public FreshCustomerService(string connectionString,FreshNationalIdProtector nationalIds)
     {
         var b=new SqlConnectionStringBuilder(connectionString);
         if(b.InitialCatalog!="IbdaaAtelier_Fresh_Dev" || b.IntegratedSecurity || b.UserID!="ibdaa_ci_customer")
             throw new InvalidOperationException("Isolated customer connection required.");
         cs=connectionString;
+        this.nationalIds=nationalIds;
     }
     public static bool CanRead(FreshAuthIdentity a) =>
         (a.Role is FreshRole.Owner or FreshRole.Admin or FreshRole.Cashier) &&
@@ -58,25 +67,7 @@ public sealed class FreshCustomerService
                 (FreshPermission)r.GetInt64(2),(FreshPermission)r.GetInt64(3),r.GetInt32(4))!=actor)
             throw new UnauthorizedAccessException();
     }
-    public static string NormalizeKuwaitMobile(string input)
-    {
-        var chars=new List<char>();
-        foreach(var c in input.Trim())
-        {
-            if(c is ' ' or '-' or '(' or ')') continue;
-            if(c is >= '\u0660' and <= '\u0669') chars.Add((char)('0'+c-'\u0660'));
-            else if(c is >= '\u06f0' and <= '\u06f9') chars.Add((char)('0'+c-'\u06f0'));
-            else chars.Add(c);
-        }
-        var value=new string(chars.ToArray());
-        if(value.StartsWith("00965",StringComparison.Ordinal)) value="+"+value[2..];
-        else if(value.Length==8) value="+965"+value;
-        else if(value.Length==11 && value.StartsWith("965",StringComparison.Ordinal)) value="+"+value;
-        if(value.Length!=12 || !value.StartsWith("+965",StringComparison.Ordinal) ||
-            value[4..].Any(c=>c is < '0' or > '9') || value[4]=='0')
-            throw new ArgumentException("Enter a Kuwait number with eight local digits.");
-        return value;
-    }
+    public static string NormalizeMobile(string country,string input)=>FreshGccCustomerPolicy.NormalizeMobile(country,input);
     private static string? Clean(string? s)=>string.IsNullOrWhiteSpace(s)?null:s.Trim();
     private static void Param(SqlCommand cmd,string name,SqlDbType type,int size,string? value) =>
         cmd.Parameters.Add(name,type,size).Value=(object?)value??DBNull.Value;
@@ -84,8 +75,9 @@ public sealed class FreshCustomerService
     {
         search=search?.Trim()??"";
         if(search.Length>100 || before is <=0) throw new ArgumentException("Invalid search.");
-        string? phone=null;
-        try{phone=NormalizeKuwaitMobile(search);}catch(ArgumentException){}
+        var phones=new string?[6];
+        for(var n=0;n<phones.Length;n++)
+            try{phones[n]=NormalizeMobile(FreshGccCustomerPolicy.Countries[n],search);}catch(ArgumentException){}
         var pattern=search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
         await using var conn=new SqlConnection(cs);
         await conn.OpenAsync(ct);
@@ -95,12 +87,12 @@ public sealed class FreshCustomerService
             SELECT TOP(26) c.CustomerId,c.Name,c.NameAr,c.Mobile,k.CountryCode
             FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId
             WHERE (@before IS NULL OR c.CustomerId<@before)
-              AND (@search=N'' OR c.Mobile=@phone OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~')
+              AND (@search=N'' OR c.Mobile IN (@phone0,@phone1,@phone2,@phone3,@phone4,@phone5) OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~')
             ORDER BY c.CustomerId DESC;
             """,conn,tx);
         cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
         Param(cmd,"@search",SqlDbType.NVarChar,100,search);
-        Param(cmd,"@phone",SqlDbType.VarChar,16,phone);
+        for(var n=0;n<phones.Length;n++) Param(cmd,"@phone"+n,SqlDbType.VarChar,16,phones[n]);
         Param(cmd,"@pattern",SqlDbType.NVarChar,201,pattern);
         var rows=new List<FreshCustomerRow>();
         await using(var r=await cmd.ExecuteReaderAsync(ct))
@@ -109,15 +101,21 @@ public sealed class FreshCustomerService
         var page=rows.Take(25).ToList();
         return new(search,page,rows.Count>25?page[^1].Id:null);
     }
-    public async Task<long> CreateKuwaitAsync(FreshAuthIdentity actor,FreshCustomerForm f,CancellationToken ct)
+    public async Task<long> CreateAsync(FreshAuthIdentity actor,FreshCustomerForm f,CancellationToken ct)
     {
         Validator.ValidateObject(f,new ValidationContext(f),true);
         var name=Clean(f.Name)??throw new ArgumentException("Name is required.");
-        var mobile=NormalizeKuwaitMobile(f.Mobile);
-        var alt=Clean(f.AlternateMobile) is string a?NormalizeKuwaitMobile(a):null;
+        var mobile=NormalizeMobile(f.CountryCode,f.Mobile);
+        var alt=Clean(f.AlternateMobile) is string a?NormalizeMobile(f.CountryCode,a):null;
         if(alt==mobile) throw new ArgumentException("Alternate number must differ.");
-        var address=new Dictionary<string,string? > {["area"]=Clean(f.Area),["block"]=Clean(f.Block),
-            ["street"]=Clean(f.Street),["house"]=Clean(f.House),["apartment"]=Clean(f.Apartment),["notes"]=Clean(f.AddressNotes)};
+        var address=FreshGccCustomerPolicy.Address(f);
+        byte[]? protectedId=null;
+        if(f.CountryCode=="OM")
+        {
+            if(string.IsNullOrWhiteSpace(f.NationalId)) throw new ArgumentException("Oman National ID is required.");
+            protectedId=nationalIds.Protect(f.NationalId);
+        }
+        else if(!string.IsNullOrWhiteSpace(f.NationalId)) throw new ArgumentException("National ID is only collected for Oman.");
         var json=address.Values.All(x=>x is null)?null:JsonSerializer.Serialize(address);
         if(json?.Length>4000) throw new ArgumentException("Address too long.");
         await using var conn=new SqlConnection(cs);
@@ -127,12 +125,14 @@ public sealed class FreshCustomerService
         try
         {
             await using var cmd=new SqlCommand("""
-                DECLARE @country tinyint=(SELECT CountryId FROM dbo.Countries WITH(HOLDLOCK) WHERE CountryCode='KW' AND IsActive=1);
-                IF @country IS NULL THROW 52200,'Kuwait country unavailable',1;
-                INSERT dbo.Customers(Name,NameAr,Mobile,AlternateMobile,CountryId,AddressJson,Notes)
+                DECLARE @country tinyint=(SELECT CountryId FROM dbo.Countries WITH(HOLDLOCK) WHERE CountryCode=@countryCode AND IsActive=1);
+                IF @country IS NULL THROW 52200,'Selected country unavailable',1;
+                INSERT dbo.Customers(Name,NameAr,Mobile,AlternateMobile,CountryId,AddressJson,Notes,ProtectedNationalId)
                 OUTPUT INSERTED.CustomerId
-                VALUES(@name,@nameAr,@mobile,@alternate,@country,@address,@notes);
+                VALUES(@name,@nameAr,@mobile,@alternate,@country,@address,@notes,@protectedId);
                 """,conn,tx);
+            Param(cmd,"@countryCode",SqlDbType.Char,2,f.CountryCode);
+            cmd.Parameters.Add("@protectedId",SqlDbType.VarBinary,512).Value=(object?)protectedId??DBNull.Value;
             Param(cmd,"@name",SqlDbType.NVarChar,120,name);
             Param(cmd,"@nameAr",SqlDbType.NVarChar,120,Clean(f.NameAr));
             Param(cmd,"@mobile",SqlDbType.VarChar,16,mobile);
@@ -153,16 +153,15 @@ public sealed class FreshCustomerService
         catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
     }
 
-    // Editing is limited to Kuwait until the other country policies are implemented.
-    // Reuse the create permission ceiling. No country or national ID writes.
+    // Existing country and protected National ID are immutable in the general editor.
     private sealed record Editable(FreshCustomerEditForm Form, string? AddressJson);
     private static async Task<Editable?> ReadEditable(SqlConnection conn,SqlTransaction tx,long id,bool locking,CancellationToken ct)
     {
         var hint=locking?"WITH(UPDLOCK,HOLDLOCK)":"";
         await using var cmd=new SqlCommand($"""
-            SELECT c.CustomerId,c.Name,c.NameAr,c.Mobile,c.AlternateMobile,c.AddressJson,c.Notes,c.RowVersion
+            SELECT c.CustomerId,c.Name,c.NameAr,c.Mobile,c.AlternateMobile,c.AddressJson,c.Notes,c.RowVersion,k.CountryCode
             FROM dbo.Customers c {hint} JOIN dbo.Countries k ON k.CountryId=c.CountryId
-            WHERE c.CustomerId=@id AND k.CountryCode='KW' AND k.IsActive=1;
+            WHERE c.CustomerId=@id AND k.IsActive=1;
             """,conn,tx);
         cmd.Parameters.Add("@id",SqlDbType.BigInt).Value=id;
         await using var rd=await cmd.ExecuteReaderAsync(ct);
@@ -176,8 +175,11 @@ public sealed class FreshCustomerService
         return new(new FreshCustomerEditForm{
             CustomerId=rd.GetInt64(0),Name=rd.GetString(1),NameAr=Get(2),Mobile=rd.GetString(3),
             AlternateMobile=Get(4),Notes=Get(6),Version=Convert.ToBase64String((byte[])rd.GetValue(7)),
-            Area=Part("area"),Block=Part("block"),Street=Part("street"),House=Part("house"),
-            Apartment=Part("apartment"),AddressNotes=Part("notes")
+            CountryCode=rd.GetString(8),Area=Part("area"),Block=Part("block"),Street=Part("street"),
+            House=rd.GetString(8)=="KW"?Part("plotHouse")??Part("house"):Part("buildingNumber"),
+            Apartment=Part("apartmentNumber")??Part("apartment"),AddressNotes=Part("deliveryNotes")??Part("notes"),
+            City=Part("city"),District=Part("district"),PostalCode=Part("postalCode"),
+            AdditionalNumber=Part("additionalNumber"),ShortAddress=Part("shortAddress")
         },json);
     }
     public async Task<FreshCustomerEditForm?> GetEditAsync(FreshAuthIdentity actor,long id,CancellationToken ct)
@@ -190,15 +192,15 @@ public sealed class FreshCustomerService
         await tx.CommitAsync(ct);
         return existing?.Form;
     }
-    public async Task<bool> UpdateKuwaitAsync(FreshAuthIdentity actor,FreshCustomerEditForm f,CancellationToken ct)
+    public async Task<bool> UpdateAsync(FreshAuthIdentity actor,FreshCustomerEditForm f,CancellationToken ct)
     {
         Validator.ValidateObject(f,new ValidationContext(f),true);
         byte[] version;
         try{version=Convert.FromBase64String(f.Version);}catch(FormatException){throw new ArgumentException("Invalid customer version.");}
         if(version.Length!=8) throw new ArgumentException("Invalid customer version.");
         var name=Clean(f.Name)??throw new ArgumentException("Name is required.");
-        var mobile=NormalizeKuwaitMobile(f.Mobile);
-        var alt=Clean(f.AlternateMobile) is string a?NormalizeKuwaitMobile(a):null;
+        var mobile=NormalizeMobile(f.CountryCode,f.Mobile);
+        var alt=Clean(f.AlternateMobile) is string a?NormalizeMobile(f.CountryCode,a):null;
         if(alt==mobile) throw new ArgumentException("Alternate number must differ.");
         await using var conn=new SqlConnection(cs);
         await conn.OpenAsync(ct);
@@ -207,11 +209,14 @@ public sealed class FreshCustomerService
         var existing=await ReadEditable(conn,tx,f.CustomerId,true,ct);
         if(existing is null) return false;
         if(!version.SequenceEqual(Convert.FromBase64String(existing.Form.Version))) throw new FreshCustomerConflictException();
-        // Preserve any existing JSON properties outside the six editable address fields.
+        if(existing.Form.CountryCode!=f.CountryCode || !string.IsNullOrWhiteSpace(f.NationalId))
+            throw new ArgumentException("Country and National ID cannot be changed here.");
+        // Preserve unknown address fields; migrate previously used Kuwait aliases.
         var address=existing.AddressJson is null?new System.Text.Json.Nodes.JsonObject():
             (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(existing.AddressJson)!;
-        var parts=new Dictionary<string,string?> {["area"]=Clean(f.Area),["block"]=Clean(f.Block),
-            ["street"]=Clean(f.Street),["house"]=Clean(f.House),["apartment"]=Clean(f.Apartment),["notes"]=Clean(f.AddressNotes)};
+        var parts=FreshGccCustomerPolicy.Address(f);
+        address.Remove("apartment"); address.Remove("notes");
+        if(f.CountryCode=="KW") address.Remove("house");
         foreach(var part in parts)
         {
             if(part.Value is null) address.Remove(part.Key);

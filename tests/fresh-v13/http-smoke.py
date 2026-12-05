@@ -135,7 +135,7 @@ class Inputs(HTMLParser):
         self.fields={}
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
-        if tag=="input" and a.get("name") in ("CustomerId","Version","Name","NameAr","Mobile","AlternateMobile","Area","Block","Street","House","Apartment","AddressNotes","Notes","__RequestVerificationToken"):
+        if tag=="input" and a.get("name") in ("CustomerId","Version","Name","NameAr","Mobile","AlternateMobile","Area","Block","Street","House","Apartment","AddressNotes","Notes","CountryCode","City","District","PostalCode","AdditionalNumber","ShortAddress","__RequestVerificationToken"):
             self.fields[a["name"]]=a.get("value","")
 def edit_form():
     status,_,markup=req(b,edit_path)
@@ -168,3 +168,44 @@ s,_,body=req(tailor,"/FreshAuth/Workspace")
 current["__RequestVerificationToken"]=token(body)
 check(req(tailor,"/FreshAuth/Customers/Edit",current)[0]==403,"Tailor edit POST accepted")
 print("CUSTOMER EDIT HTTP PASS: prefilled edit, atomic save, stale version conflict, duplicate rejection and permission checks.")
+
+# GCC creation and editing with server-side country rules. All values synthetic.
+for country,phone,expected in [("SA","0512340001","+966512340001"),("AE","0501234001","+971501234001"),
+    ("BH","36123401","+97336123401"),("QA","55123401","+97455123401"),("OM","91234001","+96891234001")]:
+    s,_,markup=req(b,"/FreshAuth/Customers/Create")
+    check(s==200 and 'name="CountryCode"' in markup,"Country selector missing")
+    form={"Name":"CI GCC "+country,"CountryCode":country,"Mobile":phone,"__RequestVerificationToken":token(markup)}
+    if country!="OM":
+        s,_,body=req(b,"/FreshAuth/Customers/Create",form)
+        check(s==200 and "City, district" in html.unescape(body),"Missing address accepted: "+country)
+        form.update({"City":"CI City","District":"CI District","Street":"CI Street","House":"1234"})
+    if country=="SA":
+        form.update({"PostalCode":"1234","AdditionalNumber":"1234","ShortAddress":"ABCD1234"})
+        s,_,body=req(b,"/FreshAuth/Customers/Create",form)
+        check(s==200 and "postalCode" in body,"Malformed Saudi postal code accepted")
+        form.update({"PostalCode":"١٢٣٤٥","House":"١٢٣٤","ShortAddress":"abcd١٢٣٤"})
+    if country=="OM":
+        s,_,body=req(b,"/FreshAuth/Customers/Create",form)
+        check(s==200 and "National ID is required" in body,"Missing Oman ID accepted")
+        form["NationalId"]="12345678"
+    s,headers,body=req(b,"/FreshAuth/Customers/Create",form)
+    check(s==302 and "/FreshAuth/Customers/Index" in headers.get("Location",""),"GCC create failed: "+country)
+    check("12345678" not in body and "12345678" not in headers.get("Location",""),"ID exposed")
+    s,_,body=req(b,"/FreshAuth/Customers/Index?"+urllib.parse.urlencode({"search":expected}))
+    matching=[row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI GCC "+country in row]
+    check(s==200 and len(matching)==1 and expected in html.unescape(matching[0]),"GCC search failed: "+country)
+    check("12345678" not in body,"ID exposed in register")
+    edit_path=html.unescape(re.search(r'href="([^"]*/Edit\?id=\d+)"',matching[0]).group(1))
+    current=edit_form()
+    check(current["CountryCode"]==country and current["Mobile"]==expected,"GCC edit prefill failed")
+    current["Name"]="CI GCC Edited "+country
+    if country=="OM":
+        s,_,body=req(b,edit_path)
+        check("12345678" not in body and 'name="NationalId"' not in body,"ID exposed in edit")
+        current["NationalId"]="87654321"
+        s,_,body=req(b,"/FreshAuth/Customers/Edit",current)
+        check(s==200 and "cannot be changed" in body and "87654321" not in body,"ID mutation accepted or exposed")
+        del current["NationalId"]
+    check(req(b,"/FreshAuth/Customers/Edit",current)[0]==302,"GCC edit failed: "+country)
+    check(edit_form()["Name"]=="CI GCC Edited "+country,"GCC edited name mismatch")
+print("GCC CUSTOMER HTTP PASS: five additional countries, required addresses, Saudi patterns, Oman protected ID and edits.")

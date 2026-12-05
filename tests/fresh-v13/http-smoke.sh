@@ -29,6 +29,8 @@ run_file customer-ci.sql
   trap cleanup_http EXIT
   cert_password="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(18))')aA1"
   echo "::add-mask::$cert_password"
+  national_id_key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+  echo "::add-mask::$national_id_key"
   dotnet dev-certs https -ep "$http_work/dev.pfx" -p "$cert_password"
   web="$GITHUB_WORKSPACE/src/IbdaaAtelier.Web"
   cd "$web"
@@ -38,6 +40,7 @@ run_file customer-ci.sql
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
     ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
     FreshAuth__Enabled=true \
+    FreshAuth__NationalIdKey="$national_id_key" \
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshLifecycle="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshCustomers="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_customer;Password=$customer_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
@@ -59,15 +62,29 @@ IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760001')<>1
  THROW 52201,'Duplicate/customer count mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.Mobile='+96598760001' AND k.CountryCode='KW' AND c.Name=N'CI Edited Customer' AND c.NameAr=N'عميل تجريبي' AND JSON_VALUE(c.AddressJson,'$.area')=N'CI Edited Area' AND c.ProtectedNationalId IS NULL)
  THROW 52202,'Customer data mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=108 AND EntityType=3 AND Remarks=N'Customer.Create')<>2
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=108 AND EntityType=3 AND Remarks=N'Customer.Create')<>7
  THROW 52203,'Customer audit mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760002')<>1
  THROW 52204,'Second customer fixture mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=109 AND EntityType=3 AND Remarks=N'Customer.Update')<>1
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=109 AND EntityType=3 AND Remarks=N'Customer.Update')<>6
  THROW 52205,'Customer edit audit mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Orders)<>100001 OR (SELECT COUNT(*) FROM dbo.OrderItems)<>300003
  THROW 52206,'Existing order history counts changed',1;
-PRINT 'PASS: two Kuwait customers, two create audits, one edit audit, existing order counts unchanged';
+IF (SELECT COUNT(*) FROM dbo.Customers WHERE Name LIKE N'CI GCC Edited %')<>5 THROW 52207,'GCC edit count mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE k.CountryCode='OM' AND c.Mobile='+96891234001' AND DATALENGTH(c.ProtectedNationalId)=37 AND SUBSTRING(c.ProtectedNationalId,1,1)=0x01 AND c.ProtectedNationalId<>CONVERT(varbinary(512),'12345678') AND (c.AddressJson IS NULL OR c.AddressJson NOT LIKE '%12345678%')) THROW 52208,'Oman protected ID mismatch',1;
+IF EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.Name LIKE N'CI GCC Edited %' AND k.CountryCode<>'OM' AND c.ProtectedNationalId IS NOT NULL) THROW 52209,'Unexpected National ID',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Customers WHERE Mobile='+966512340001' AND JSON_VALUE(AddressJson,'$.shortAddress')='ABCD1234' AND JSON_VALUE(AddressJson,'$.buildingNumber')='1234') THROW 52210,'Saudi address normalization mismatch',1;
+IF EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE EventType IN(108,109) AND (ChangesJson LIKE '%12345678%' OR Remarks LIKE '%12345678%')) THROW 52211,'National ID leaked to customer audit',1;
+EXECUTE AS USER='ibdaa_ci_customer';
+BEGIN TRY
+    SELECT TOP(1) ProtectedNationalId FROM dbo.Customers;
+    THROW 52212,'National ID read accepted',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+PRINT 'PASS: seven customer creates, six edits, protected Oman ID and denied ID read; existing order counts unchanged';
 SQL
 } > customer-verify.sql
 run_file customer-verify.sql

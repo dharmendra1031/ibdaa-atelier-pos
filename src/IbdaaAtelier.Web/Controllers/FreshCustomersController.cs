@@ -30,16 +30,17 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null || !FreshCustomerService.CanCreate(actor)) return StatusCode(403);
-        if(!ModelState.IsValid) return View(form);
+        if(!ModelState.IsValid) { ClearNationalId(form); return View(form); }
         try
         {
-            await customers.CreateKuwaitAsync(actor,form,ct);
-            return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeKuwaitMobile(form.Mobile)});
+            await customers.CreateAsync(actor,form,ct);
+            return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile)});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshCustomerDuplicateException){ModelState.AddModelError(nameof(form.Mobile),"This mobile number already exists / رقم الهاتف موجود مسبقاً");}
-        catch(ArgumentException){ModelState.AddModelError(nameof(form.Mobile),"Enter valid Kuwait mobile details / أدخل رقم هاتف كويتي صحيح");}
+        catch(ArgumentException ex){ModelState.AddModelError("",ex.Message+" / تحقق من بيانات العميل والدولة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid customer details");}
+        ClearNationalId(form);
         return View(form);
     }
 
@@ -62,11 +63,11 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null || !FreshCustomerService.CanCreate(actor)) return StatusCode(403);
-        if(!ModelState.IsValid) return View(form);
+        if(!ModelState.IsValid) { ClearNationalId(form); return View(form); }
         try
         {
-            if(!await customers.UpdateKuwaitAsync(actor,form,ct)) return NotFound();
-            return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeKuwaitMobile(form.Mobile)});
+            if(!await customers.UpdateAsync(actor,form,ct)) return NotFound();
+            return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile)});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshCustomerConflictException)
@@ -75,8 +76,17 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
             ModelState.AddModelError("","Customer changed. Reload before editing / تم تعديل العميل، أعد تحميل الصفحة");
         }
         catch(FreshCustomerDuplicateException){ModelState.AddModelError(nameof(form.Mobile),"This mobile number already exists / رقم الهاتف موجود مسبقاً");}
-        catch(ArgumentException){ModelState.AddModelError(nameof(form.Mobile),"Enter valid Kuwait mobile details / أدخل رقم هاتف كويتي صحيح");}
+        catch(ArgumentException ex){ModelState.AddModelError("",ex.Message+" / تحقق من بيانات العميل والدولة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid customer details");}
+        ClearNationalId(form);
         return View(form);
+    }
+    private void ClearNationalId(FreshCustomerForm form)
+    {
+        // Never redisplay submitted ID. Keep a generic error if field validation failed.
+        var invalid=ModelState.TryGetValue(nameof(form.NationalId),out var entry) && entry.Errors.Count>0;
+        form.NationalId=null;
+        ModelState.Remove(nameof(form.NationalId));
+        if(invalid) ModelState.AddModelError("","Invalid National ID / رقم الهوية غير صالح");
     }
 }

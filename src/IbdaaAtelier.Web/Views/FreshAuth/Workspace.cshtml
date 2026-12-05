@@ -15,7 +15,7 @@
         {
             <a asp-controller="FreshCustomers" asp-action="Index" class="btn btn-primary mb-3">@(ar ? "العملاء" : "Customers")</a>
         }
-        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. العملاء (الكويت) متاحون؛ الوحدات الأخرى غير متصلة بعد." : "Development only. Customer Master (Kuwait) available; other modules are not connected yet.")</p>
+        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. العملاء (دول الخليج) متاحون؛ الوحدات الأخرى غير متصلة بعد." : "Development only. Customer Master (GCC) available; other modules are not connected yet.")</p>
         <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
             <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>
         </form>
