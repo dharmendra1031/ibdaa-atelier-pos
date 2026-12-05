@@ -45,10 +45,12 @@ run_file concurrent-fixture.sql
 cat > concurrent-barrier.sql <<'SQL'
 IF @leader=1
 BEGIN
- SET CONTEXT_INFO 0x4942444141434F4E43555252454E54;
+ DECLARE @readyLock int;
+ EXEC @readyLock=sys.sp_getapplock @Resource=N'IBDAA-CI-READY', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=0;
+ IF @readyLock<0 THROW 51403,'Could not acquire test readiness lock',1;
  RAISERROR('LOCK_READY',0,1) WITH NOWAIT;
  DECLARE @deadline datetime2=DATEADD(second,20,SYSUTCDATETIME());
- WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_requests r JOIN sys.dm_exec_sessions s ON s.session_id=r.session_id WHERE r.blocking_session_id=@@SPID AND SUBSTRING(s.context_info,1,13)=0x4942444141464F4C4C4F574552)
+ WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_requests WHERE blocking_session_id=@@SPID AND wait_type LIKE 'LCK_M_%')
  BEGIN
   IF SYSUTCDATETIME()>@deadline THROW 51401,'No concurrent lock contention observed',1;
   WAITFOR DELAY '00:00:00.100';
@@ -95,13 +97,13 @@ SQL
 cat > concurrent-follower.sql <<'SQL'
 IF @leader=0
 BEGIN
- SET CONTEXT_INFO 0x4942444141464F4C4C4F574552;
  DECLARE @readyDeadline datetime2=DATEADD(second,20,SYSUTCDATETIME());
- WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_sessions WHERE SUBSTRING(context_info,1,15)=0x4942444141434F4E43555252454E54)
+ WHILE APPLOCK_TEST('public','IBDAA-CI-READY','Exclusive','Session')=1
  BEGIN
   IF SYSUTCDATETIME()>@readyDeadline THROW 51402,'Leader did not report lock readiness',1;
   WAITFOR DELAY '00:00:00.100';
  END;
+ IF APPLOCK_TEST('public','IBDAA-CI-READY','Exclusive','Session')<>0 OR APPLOCK_TEST('public','IBDAA-CI-READY','Exclusive','Session') IS NULL THROW 51404,'Invalid readiness lock state',1;
  PRINT 'FOLLOWER_OBSERVED_LEADER';
 END;
 SQL
