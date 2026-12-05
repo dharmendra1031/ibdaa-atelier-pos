@@ -1,4 +1,6 @@
 import http.cookiejar
+import html
+import re
 import os
 import ssl
 import urllib.error
@@ -94,7 +96,15 @@ form={"Name":"CI New Customer","NameAr":"عميل تجريبي","Mobile":"00965 
 s,h,_=req(b,"/FreshAuth/Customers/Create",form)
 check(s==302 and "/FreshAuth/Customers/Index" in h.get("Location",""),"Customer create failed")
 s,_,body=req(b,"/FreshAuth/Customers/Index?search=%2B96598760001")
-check(s==200 and "CI New Customer" in body and "+96598760001" in body,"Customer search failed")
+# Check visible table row after HTML entity decoding.
+rows = re.findall(r"<tr\b[^>]*>(.*?)</tr>", body, re.S)
+matches = [html.unescape(row) for row in rows if "CI New Customer" in row]
+check(s==200 and len(matches)==1 and "+96598760001" in matches[0],
+      f"Customer search failed: HTTP {s}, matching rows {len(matches)}")
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=98760001")
+check(s==200 and "CI New Customer" in html.unescape(body),"Local mobile search failed")
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=CI%20New")
+check(s==200 and "CI New Customer" in html.unescape(body),"Name prefix search failed")
 s,_,body=req(b,"/FreshAuth/Customers/Create")
 form["Mobile"]="٩٨٧٦٠٠٠١"
 form["__RequestVerificationToken"]=token(body)

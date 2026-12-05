@@ -33,7 +33,7 @@ test("English/Arabic switching uses a validated POST and local return URL", () =
     assert.match(layout, /html lang=".*isArabic/);
     assert.match(layout, /dir=".*rtl.*ltr/);
     assert.match(layout, /asp-antiforgery="true"/);
-    assert.match(layout, /asp-controller="Language"/);
+    assert.match(layout, /asp-controller="@\(fresh \? "FreshAuth" : "Language"\)" asp-action="@\(fresh \? "SetLanguage" : "Set"\)"/);
     assert.match(program, /UseRequestLocalization\(localization\)/);
     assert.match(program, /CookieRequestCultureProvider/);
     assert.match(language, /\[ValidateAntiForgeryToken\]/);
@@ -43,7 +43,7 @@ test("English/Arabic switching uses a validated POST and local return URL", () =
 });
 
 test("The shell has visible, real navigation and no fake billing button", () => {
-    assert.match(layout, /asp-controller="@\(User\.IsInRole\("Admin"\) \? "Admin" : User\.IsInRole\("Cashier"\) \? "Pos" : "Home"\)"/);
+    assert.match(layout, /asp-controller="@\(fresh \? "FreshAuth" : User\.IsInRole\("Admin"\) \? "Admin" : User\.IsInRole\("Cashier"\) \? "Pos" : "Home"\)" asp-action="@\(fresh \? "Workspace" : "Index"\)"/);
     assert.match(layout, /partial name="_Navigation"/);
     assert.match(read("src/IbdaaAtelier.Web/Views/Shared/_Navigation.cshtml"), /asp-controller="Products"/);
     assert.match(layout, /href="#mainContent"/);

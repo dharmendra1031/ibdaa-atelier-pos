@@ -43,7 +43,7 @@ test("login has a single language selector and photo deletion requires confirmat
     const gallery = read("src/IbdaaAtelier.Web/Views/ProductImages/Index.cshtml");
     const galleryJs = read("src/IbdaaAtelier.Web/wwwroot/js/product-gallery.js");
     assert.doesNotMatch(login, /auth-language/);
-    assert.match(layout, /asp-controller="Language" asp-action="Set"/);
+    assert.match(layout, /asp-controller="@\(fresh \? "FreshAuth" : "Language"\)" asp-action="@\(fresh \? "SetLanguage" : "Set"\)"/);
     assert.match(gallery, /class="image-delete-form"/);
     assert.match(galleryJs, /window\.confirm\(message\)/);
 });
