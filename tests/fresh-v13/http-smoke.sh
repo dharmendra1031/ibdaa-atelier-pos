@@ -41,6 +41,40 @@ run_file catalogue-ci.sql
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-draft-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
 
+# SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
+# and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
+{ cat concurrent-prefix.sql; cat <<'SQL'
+IF (SELECT COUNT(*) FROM sys.sql_modules WHERE object_id IN
+    (OBJECT_ID('dbo.FreshCreateDraftMeasurement'),OBJECT_ID('dbo.FreshCreateDraftOption'))
+    AND uses_ansi_nulls=1 AND uses_quoted_identifier=1)<>2
+    THROW 52340,'Catalogue module SET options invalid',1;
+DECLARE @category int=(SELECT TOP(1) CategoryId FROM dbo.Categories WHERE IsActive=0 ORDER BY CategoryId);
+DECLARE @product int=(SELECT TOP(1) ProductId FROM dbo.Products WHERE IsActive=0 ORDER BY ProductId);
+IF @category IS NULL OR @product IS NULL THROW 52341,'Missing preflight fixture',1;
+DECLARE @measureCount int=(SELECT COUNT(*) FROM dbo.MeasurementDefinitions);
+DECLARE @optionCount int=(SELECT COUNT(*) FROM dbo.ProductOptions);
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+    BEGIN TRAN;
+    EXEC dbo.FreshCreateDraftMeasurement @scope=@category,@categoryScope=1,@code='CI_PREFLIGHT_NUMERIC',
+        @name=N'CI preflight',@ar=N'اختبار',@unit='cm',@type=1,@min=30,@max=180,@choices=NULL,@required=1,@display=1;
+    EXEC dbo.FreshCreateDraftOption @product=@product,@type=1,@name=N'CI preflight size',@ar=N'مقاس اختبار',@hex=NULL,@display=1;
+    ROLLBACK;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK;
+    REVERT;
+    THROW;
+END CATCH;
+REVERT;
+IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions)<>@measureCount OR (SELECT COUNT(*) FROM dbo.ProductOptions)<>@optionCount
+    THROW 52342,'Preflight rollback mismatch',1;
+PRINT 'PASS: catalogue module SET options and restricted principal DML, rolled back';
+SQL
+} > catalogue-config-preflight.sql
+run_file catalogue-config-preflight.sql
+
+
 # HTTPS loopback only; never a live deployment. Keep cleanup within a subshell.
 (
   set -euo pipefail
@@ -79,7 +113,13 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
     sleep 1
   done
   if [[ "$ready" != 1 ]]; then tail -n 35 "$http_work/web.log"; exit 1; fi
-  python3 "$GITHUB_WORKSPACE/tests/fresh-v13/http-smoke.py"
+  if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/http-smoke.py"; then
+    # Emit only SQL error numbers and exception type (not request payloads,
+    # connection strings, customer records, credentials or whole server logs).
+    echo "HTTP acceptance failed; sanitized server diagnostics:"
+    grep -Eo 'Error Number:[[:space:]]*[0-9]+|Microsoft\.Data\.SqlClient\.SqlException|System\.(InvalidOperationException|ArgumentException|FormatException|InvalidCastException)' "$http_work/web.log" | tail -n 20 || true
+    exit 1
+  fi
 )
 
 unset customer_password
