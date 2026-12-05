@@ -118,11 +118,16 @@ race() {
  wait "$follower_pid" || follower_status=$?
  cat "race-$name-1.log" "race-$name-0.log"
  echo "Race $name exits: leader=$leader_status follower=$follower_status"
- [[ "$leader_status" == 0 && "$follower_status" != 0 ]] || { echo "FAIL: $name unexpected exits"; return 1; }
  grep -q CONTENTION_OBSERVED "race-$name-1.log"
  grep -q FOLLOWER_OBSERVED_LEADER "race-$name-0.log"
- grep -Eq "Msg $code([, ]|$)" "race-$name-0.log"
- echo "PASS: $name concurrent rejection"
+ if [[ "$code" == success ]]; then
+   [[ "$leader_status" == 0 && "$follower_status" == 0 ]] || { echo "FAIL: $name unexpected exits"; return 1; }
+   echo "PASS: $name concurrent success"
+ else
+   [[ "$leader_status" == 0 && "$follower_status" != 0 ]] || { echo "FAIL: $name unexpected exits"; return 1; }
+   grep -Eq "Msg $code([, ]|$)" "race-$name-0.log"
+   echo "PASS: $name concurrent rejection"
+ fi
 }
 race payment 51410
 race refund 51411
@@ -138,3 +143,5 @@ PRINT 'PASS: net collection 54.000 KWD, cash 1.000 KWD, outstanding 6.000 KWD, r
 SQL
 run_file concurrent-verify.sql
 echo 'CONCURRENCY CONTRACT SMOKE PASS (reference SQL transactions only)'
+
+source "$GITHUB_WORKSPACE/tests/fresh-v13/financial-safety.sh"
