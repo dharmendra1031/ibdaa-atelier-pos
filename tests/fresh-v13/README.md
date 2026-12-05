@@ -11,3 +11,9 @@ Inspect archive locally with tar -tzf test-input.tar.gz; extract into a separate
 First CI run exposed UTF-8 BOM parsing and the reserved identifier LineNo. All five SQL files are encoded UTF-8 without BOM, and all eight LineNo references are delimited as [LineNo]. No constraints or tests removed. Original V13 archive remains available in the preceding commit.
 
 Second CI run created all 23 tables, then seed DML failed with SQL Server error 1934. The four seed and integrity scripts now explicitly establish all seven required session options for filtered/computed indexes. No index, constraint or test removed.
+
+## V20: accepted index and EF catalogue read integration
+
+A/B CI 47497460372 measured 2393 -> 14 logical reads for channel sales and 2393 -> 376 for date-only sales. The accepted replacement is `accepted-index.sql`. For fresh development installation apply it after baseline creation and before seed. The exact V13 archive is retained as the A/B control. In CI the overlay runs after A/B restoration and is verified before the new EF smoke.
+
+Eight catalogue/country read models in `Data/Fresh` are explicitly isolated from the existing 30-table runtime context. `FreshReadSmoke` exercises actual EF SQL queries against the disposable container using a separate SELECT-only login. No migrations, automatic schema creation, live connection changes, product activation or application write services. Images, options and size chart records used in the test are synthetic CI fixtures, not owner-approved catalogue data. Runtime application integration and other 15 tables remain pending.

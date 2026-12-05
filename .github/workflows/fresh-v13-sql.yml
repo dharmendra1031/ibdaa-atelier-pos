@@ -4,6 +4,8 @@ on:
     branches: [development]
     paths:
       - 'tests/fresh-v13/**'
+      - 'tests/FreshReadSmoke/**'
+      - 'src/IbdaaAtelier.Web/Data/Fresh/**'
       - '.github/workflows/fresh-v13-sql.yml'
   workflow_dispatch:
 
@@ -17,6 +19,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Verify corrected V13 payload and run isolated SQL Server 2022 tests
         shell: bash
         run: |

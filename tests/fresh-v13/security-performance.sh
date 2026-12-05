@@ -7,3 +7,5 @@ run_file performance-ci.sql
 
 { cat concurrent-prefix.sql; cat "$GITHUB_WORKSPACE/tests/fresh-v13/index-ab.sql"; } > index-ab-ci.sql
 run_file index-ab-ci.sql
+
+source "$GITHUB_WORKSPACE/tests/fresh-v13/ef-read.sh"
