@@ -22,7 +22,7 @@
     <ul>@foreach(var m in Model.Fields.Take(200)){<li>@(ar?m.NameAr:m.Name) @m.Unit — @(m.Required?(ar?"مطلوب":"Required"):(ar?"اختياري":"Optional")) — @(m.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</li>}</ul>
     @if(Model.Fields.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 fields")</p>}
     <p>@(ar?"سجلات الصور":"Image records"): @Model.ImageCount</p>
-    <p>@(ar?"قيم جدول المقاسات":"Size chart values"): @Model.ChartCount</p>
+    <p>@(ar?"قيم جدول المقاسات":"Size chart values"): @Model.ChartCount <a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"جدول المقاسات":"Size chart")</a></p>
     <p>@(ar?"دليل القياس":"Size guide"): @(Model.Guide??"—")</p>
     <a asp-action="Index">@(ar?"المنتجات":"Products")</a>
 </section>

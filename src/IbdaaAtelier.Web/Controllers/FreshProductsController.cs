@@ -195,4 +195,27 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid option");}
         return View(form);
     }
+
+    [HttpGet]
+    public async Task<IActionResult> SizeChart(int id,int? sizeId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
+        try{var page=await products.ChartAsync(actor,id,sizeId,ct);return page is null?NotFound():View(page);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest("Invalid size or chart scope.");}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveChart(FreshChartForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest("Invalid chart value.");
+        try{await products.SaveChartAsync(actor,form,ct);return RedirectToAction(nameof(SizeChart),new{id=form.ProductId,sizeId=form.SizeId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return StatusCode(409,"Chart changed. Reload the latest value / أعد تحميل الصفحة");}
+        catch(ArgumentException){return BadRequest("Invalid chart scope or limits / قيمة أو نطاق غير صالح");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){return BadRequest("Invalid chart value.");}
+    }
 }

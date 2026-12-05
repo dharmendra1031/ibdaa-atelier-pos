@@ -397,3 +397,31 @@ for action in ("AddMeasurement","AddOption"):
         s,_,markup=req(client,"/FreshAuth/Workspace")
         check(req(client,"/FreshAuth/Products/"+action,{"__RequestVerificationToken":token(markup)})[0]==403,"Unauthorized config POST")
 print("CATALOGUE CONFIG HTTP PASS: numeric/category field, text/selection product fields, duplicate scope, size/colour, CSRF and role denials.")
+
+# Size chart writes: only numeric fields in the selected product/category and actual size.
+chart_path="/FreshAuth/Products/SizeChart?id="+made_id
+s,_,body=req(owner_browser,chart_path)
+check(s==200 and "CI XL" in body and "CI_CHEST" in body and "CI Blue" not in body and "CI_NOTES" not in body and "CI_STYLE" not in body,"Chart scope mismatch")
+size_ids=re.findall(r'data-size-id="(\d+)"',body)
+measure_ids=re.findall(r'data-measure-id="(\d+)"',body)
+check(len(size_ids)==1 and len(measure_ids)==1,"Chart fixture mapping mismatch")
+chart_form={"ProductId":made_id,"SizeId":size_ids[0],"MeasurementId":measure_ids[0],"ExpectedValue":"","Value":"102.25","__RequestVerificationToken":token(body)}
+for bad in ("0","181","29","100.001"):
+    check(req(owner_browser,"/FreshAuth/Products/SaveChart",dict(chart_form,Value=bad))[0]==400,"Invalid chart value accepted: "+bad)
+check(req(owner_browser,"/FreshAuth/Products/SaveChart",chart_form)[0]==302,"Chart insert failed")
+check(req(owner_browser,"/FreshAuth/Products/SaveChart",chart_form)[0]==409,"Stale chart insert accepted")
+s,_,body=req(owner_browser,chart_path)
+check(s==200 and 'name="ExpectedValue" value="102.25"' in body,"Chart insert not rendered")
+update=dict(chart_form,ExpectedValue="102.25",Value="104.50",__RequestVerificationToken=token(body))
+check(req(owner_browser,"/FreshAuth/Products/SaveChart",update)[0]==302,"Chart update failed")
+check(req(owner_browser,"/FreshAuth/Products/SaveChart",update)[0]==409,"Stale chart update accepted")
+s,_,body=req(owner_browser,chart_path)
+check(s==200 and 'name="ExpectedValue" value="104.50"' in body,"Chart update not rendered")
+check(req(owner_browser,"/FreshAuth/Products/SaveChart",dict(update,ExpectedValue="104.50",__RequestVerificationToken=token(body)))[0]==302,"Chart no-op failed")
+check(req(owner_browser,chart_path+"&sizeId=2147483647")[0]==400,"Foreign chart size GET accepted")
+check(req(owner_browser,"/FreshAuth/Products/SaveChart",{"ProductId":made_id})[0]==400,"Chart CSRF accepted")
+for client in (b,tailor,admin):
+    check(req(client,chart_path)[0]==403,"Unauthorized chart GET")
+    s,_,markup=req(client,"/FreshAuth/Workspace")
+    check(req(client,"/FreshAuth/Products/SaveChart",dict(update,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized chart POST")
+print("SIZE CHART HTTP PASS: numeric size mapping, insert/update/no-op, stale value rejection, limits, precision, CSRF and role denials.")

@@ -40,6 +40,7 @@ SQL
 run_file catalogue-ci.sql
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-draft-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-chart-write.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
@@ -257,3 +258,71 @@ PRINT 'PASS: three inactive measurement fields, two inactive options, five audit
 SQL
 } > catalogue-config-verify.sql
 run_file catalogue-config-verify.sql
+
+{ cat concurrent-prefix.sql; cat <<'SQL'
+DECLARE @product int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-MADE');
+DECLARE @size int=(SELECT OptionId FROM dbo.ProductOptions WHERE ProductId=@product AND OptionType=1 AND Name=N'CI XL');
+DECLARE @field int=(SELECT m.MeasurementId FROM dbo.MeasurementDefinitions m JOIN dbo.Products p ON p.CategoryId=m.CategoryId WHERE p.ProductId=@product AND m.FieldCode='CI_CHEST');
+DECLARE @color int=(SELECT OptionId FROM dbo.ProductOptions WHERE ProductId=@product AND OptionType=2 AND Name=N'CI Blue');
+DECLARE @text int=(SELECT MeasurementId FROM dbo.MeasurementDefinitions WHERE ProductId=@product AND FieldCode='CI_NOTES');
+DECLARE @other int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-READY');
+DECLARE @foreign int=(SELECT TOP(1) MeasurementId FROM dbo.MeasurementDefinitions WHERE ProductId<>@product AND InputType=1);
+IF @size IS NULL OR @field IS NULL OR @color IS NULL OR @text IS NULL OR @other IS NULL OR @foreign IS NULL THROW 52352,'Missing chart fixtures',1;
+IF (SELECT COUNT(*) FROM dbo.SizeChartValues WHERE ProductId=@product)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.SizeChartValues WHERE ProductId=@product AND SizeOptionId=@size AND MeasurementId=@field AND Value=104.50) THROW 52353,'Chart saved value mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=115 AND EntityId=@product AND Remarks=N'Product.SizeChartChange')<>2 THROW 52354,'Chart audit mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE EventType=115 AND EntityId=@product AND TRY_CONVERT(decimal(9,2),JSON_VALUE(ChangesJson,'$.OldValue'))=102.25 AND TRY_CONVERT(decimal(9,2),JSON_VALUE(ChangesJson,'$.NewValue'))=104.50) THROW 52355,'Chart change audit mismatch',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ EXEC(N'UPDATE dbo.SizeChartValues SET Value=1');
+ THROW 52356,'Direct chart update accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshSaveDraftChartValue @product=@product,@size=@color,@measurement=@field,@value=100,@expected=NULL;
+ ROLLBACK;
+ THROW 52357,'Colour accepted as size',1;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ IF ERROR_NUMBER()<>52350 BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshSaveDraftChartValue @product=@product,@size=@size,@measurement=@text,@value=100,@expected=NULL;
+ ROLLBACK;
+ THROW 52358,'Text accepted as numeric',1;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ IF ERROR_NUMBER()<>52350 BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshSaveDraftChartValue @product=@product,@size=@size,@measurement=@foreign,@value=100,@expected=NULL;
+ ROLLBACK;
+ THROW 52359,'Foreign field accepted',1;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ IF ERROR_NUMBER()<>52350 BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshSaveDraftChartValue @product=@other,@size=@size,@measurement=@field,@value=100,@expected=NULL;
+ ROLLBACK;
+ THROW 52360,'Foreign size accepted',1;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ IF ERROR_NUMBER()<>52350 BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+IF EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1) THROW 52361,'Product activated',1;
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 52362,'Table count changed',1;
+PRINT 'PASS: one chart cell, two audits, foreign field/size, colour, text and direct write denied; 23 tables';
+SQL
+} > catalogue-chart-verify.sql
+run_file catalogue-chart-verify.sql
