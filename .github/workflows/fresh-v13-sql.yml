@@ -17,12 +17,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Verify exact V13 payload and run isolated SQL Server 2022 tests
+      - name: Verify corrected V13 payload and run isolated SQL Server 2022 tests
         shell: bash
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/tests/fresh-v13/test-input.tar.gz"
-          printf '%s  %s\n' '91f4e231a5e4504145ecb453ad149bd66f357ab81abada90eb5b8f2e770c7c84' "$archive" | sha256sum -c -
+          printf '%s  %s\n' 'a606462b646a517cb29fff88272f372538a59be6e7cfaf6d8b16c32cbf6f1b24' "$archive" | sha256sum -c -
           work="$(mktemp -d "$RUNNER_TEMP/ibdaa-fresh-v13.XXXXXXXX")"
           trap 'rm -rf "$work"' EXIT
           tar -xzf "$archive" -C "$work" --no-same-owner
