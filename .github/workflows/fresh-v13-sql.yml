@@ -8,6 +8,11 @@ on:
       - 'tests/FreshAuthSmoke/**'
       - 'tests/FreshUserSmoke/**'
       - 'src/IbdaaAtelier.Web/Data/Fresh/**'
+      - 'src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs'
+      - 'src/IbdaaAtelier.Web/Program.cs'
+      - 'src/IbdaaAtelier.Web/Views/Auth/Login.cshtml'
+      - 'src/IbdaaAtelier.Web/Views/Shared/_Layout.cshtml'
+      - 'src/IbdaaAtelier.Web/Views/FreshAuth/**'
       - '.github/workflows/fresh-v13-sql.yml'
   workflow_dispatch:
 

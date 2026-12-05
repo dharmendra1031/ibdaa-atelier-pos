@@ -1,0 +1,83 @@
+import http.cookiejar
+import os
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+BASE = "https://127.0.0.1:5443"
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+class Token(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.token = None
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "input" and a.get("name") == "__RequestVerificationToken":
+            self.token = a.get("value")
+def browser():
+    jar = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(NoRedirect(), urllib.request.HTTPCookieProcessor(jar),
+        urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+def req(b, path, data=None):
+    encoded = urllib.parse.urlencode(data).encode() if data is not None else None
+    try:
+        response = b.open(BASE + path, data=encoded, timeout=30)
+    except urllib.error.HTTPError as e:
+        response = e
+    with response:
+        return response.code, response.headers, response.read().decode("utf-8", errors="replace")
+def check(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+def token(body):
+    p = Token()
+    p.feed(body)
+    check(p.token, "Missing antiforgery token")
+    return p.token
+def login(b, name, password, expected=302):
+    s,h,body = req(b,"/FreshAuth/Login")
+    check(s==200 and 'id="loginForm"' in body and "/FreshAuth/Login" in body,"Existing login view not wired")
+    s,h,body = req(b,"/FreshAuth/Login",{"UserName":name,"Password":password,
+        "ReturnUrl":"https://example.invalid/","__RequestVerificationToken":token(body)})
+    check(s==expected,"Unexpected login status "+str(s))
+    if expected==302:
+        check(h.get("Location")=="/FreshAuth/Workspace","Unsafe redirect")
+        cookies=h.get_all("Set-Cookie") or []
+        fresh=[c.lower() for c in cookies if c.startswith("IbdaaAtelier.Fresh.Session=")]
+        check(any("secure" in c and "httponly" in c and "samesite=lax" in c and "path=/freshauth" in c for c in fresh),"Cookie flags")
+    return body
+anon=browser()
+s,h,_=req(anon,"/FreshAuth/Workspace")
+check(s==302 and h.get("Location","").startswith(BASE+"/FreshAuth/Login"),"Anonymous workspace accepted")
+s,_,_=req(anon,"/FreshAuth/Login",{"UserName":"ci-auth-owner","Password":"wrong"})
+check(s==400,"Missing antiforgery accepted")
+bad=login(browser(),"ci-auth-owner","wrong-password",200)
+check("Invalid username or password." in bad and "wrong-password" not in bad,"Unsafe error response")
+login(browser(),"ci-auth-inactive",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"],200)
+a,b=browser(),browser()
+for client in (a,b):
+    login(client,"ci-auth-cashier",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
+    s,_,body=req(client,"/FreshAuth/Workspace")
+    check(s==200 and 'id="fresh-role">Cashier' in body and 'ci-auth-cashier' in body,"Workspace identity")
+    check("/Pos" not in body and "/Admin" not in body,"Legacy workspace links leaked")
+s,h,_=req(a,"/Pos")
+check(s==302 and "/Auth/Login" in h.get("Location",""),"Fresh session entered legacy POS")
+s,_,_=req(a,"/FreshAuth/Logout",{})
+check(s==400,"Logout missing CSRF accepted")
+s,_,body=req(a,"/FreshAuth/Workspace")
+s,h,_=req(a,"/FreshAuth/SetLanguage",{"culture":"ar-KW","__RequestVerificationToken":token(body)})
+check(s==302,"Language change rejected")
+s,_,body=req(a,"/FreshAuth/Workspace")
+check(s==200 and 'dir="rtl"' in body,"Arabic RTL not applied")
+s,h,_=req(a,"/FreshAuth/Logout",{"__RequestVerificationToken":token(body)})
+check(s==302 and h.get("Location")=="/FreshAuth/Login","Logout redirect")
+for client in (a,b):
+    s,_,_=req(client,"/FreshAuth/Workspace")
+    check(s==302,"Revoked cookie still accepted")
+login(b,"ci-auth-cashier",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
+check(req(b,"/FreshAuth/Workspace")[0]==200,"Fresh login after revocation failed")
+print("FRESH HTTP SMOKE PASS: existing Login UI response, antiforgery, wrong/inactive login, secure cookie, legacy isolation, Arabic RTL, two-session revocation and renewed login.")

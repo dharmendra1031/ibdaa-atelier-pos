@@ -31,7 +31,7 @@ IBDAA_FRESH_AUTH_CONNECTION="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;Use
 IBDAA_USERADMIN_CONNECTION="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_useradmin;Password=$admin_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
 IBDAA_LIFECYCLE_CONNECTION="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
  dotnet "$GITHUB_WORKSPACE/tests/FreshUserSmoke/bin/Release/net10.0/FreshUserSmoke.dll"
-unset admin_password lifecycle_password IBDAA_RESET_FIXTURE_PASSWORD
+unset admin_password IBDAA_RESET_FIXTURE_PASSWORD
 { cat concurrent-prefix.sql; cat <<'SQL'
 IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE EmployeeCode='CI-NEW-C' AND Role=4 AND PermissionMask=40 AND AuthVersion=7 AND IsActive=1 AND FailedLoginCount=0 AND LockedUntilUtc IS NULL) THROW 52110,'User grant mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=103)<>1 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=104)<>2 THROW 52111,'User audit count mismatch',1;
@@ -42,3 +42,7 @@ PRINT 'PASS: user creation, two permission changes, two status changes, password
 SQL
 } > useradmin-verify.sql
 run_file useradmin-verify.sql
+
+# Verify V26 audit counts before the HTTP test adds its own login/logout records.
+source "$GITHUB_WORKSPACE/tests/fresh-v13/http-smoke.sh"
+unset lifecycle_password

@@ -1,0 +1,19 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshAuthIdentity
+@using System.Globalization
+@{
+    var ar = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+    ViewData["Title"] = ar ? "مساحة العمل" : "Workspace";
+    var role = Model.Role.ToString();
+    var roleLabel = ar ? role switch { "Owner"=>"المالك", "Admin"=>"المسؤول", "Cashier"=>"أمين الصندوق", "Tailor"=>"الخياط", _=>"غير متاح" } : role;
+}
+<section class="card border-0 mx-auto my-4" style="max-width: 620px;">
+    <div class="card-body p-4">
+        <h1 class="h3">@(ar ? "تم تسجيل الدخول" : "Signed in")</h1>
+        <p id="fresh-account">@Model.UserName</p>
+        <p id="fresh-role">@roleLabel</p>
+        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. وحدات العمل غير متصلة بعد." : "Development only. Business modules are not connected yet.")</p>
+        <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
+            <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>
+        </form>
+    </div>
+</section>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using IbdaaAtelier.Web.Data;
+using IbdaaAtelier.Web.Data.Fresh;
 using IbdaaAtelier.Web.Models.Security;
 using IbdaaAtelier.Web.Services;
 using Microsoft.AspNetCore.Authentication;
@@ -67,6 +68,19 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             }
         };
     });
+// This is an isolated development feature; production configuration cannot enable it.
+var freshAuthEnabled = builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue<bool>("FreshAuth:Enabled");
+if (freshAuthEnabled)
+{
+    var authConnection = builder.Configuration.GetConnectionString("FreshAuth")
+        ?? throw new InvalidOperationException("FreshAuth connection is required.");
+    var lifecycleConnection = builder.Configuration.GetConnectionString("FreshLifecycle")
+        ?? throw new InvalidOperationException("FreshLifecycle connection is required.");
+    builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
+    builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
+    builder.Services.AddAuthentication().AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
+}
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
@@ -130,9 +144,32 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = context =>
         context.Context.Response.Headers["X-Content-Type-Options"] = "nosniff"
 });
+app.Use(async (context,next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/FreshAuth") && !freshAuthEnabled)
+    {
+        context.Response.StatusCode=StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
 app.UseRouting();
 app.UseRateLimiter();
-app.UseAuthentication();
+// Use the fresh scheme exclusively under its route prefix; never load a legacy principal there.
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/FreshAuth"),
+    branch => branch.UseAuthentication());
+if (freshAuthEnabled)
+{
+    app.Use(async (context,next) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/FreshAuth"))
+        {
+            var result=await context.AuthenticateAsync(FreshHttpSession.Scheme);
+            context.User=result.Principal??new ClaimsPrincipal(new ClaimsIdentity());
+        }
+        await next(context);
+    });
+}
 app.UseAuthorization();
 
 app.MapControllers();
