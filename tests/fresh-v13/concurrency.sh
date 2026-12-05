@@ -45,6 +45,7 @@ run_file concurrent-fixture.sql
 cat > concurrent-barrier.sql <<'SQL'
 IF @leader=1
 BEGIN
+ SET CONTEXT_INFO 0x4942444141434F4E43555252454E54;
  RAISERROR('LOCK_READY',0,1) WITH NOWAIT;
  DECLARE @deadline datetime2=DATEADD(second,10,SYSUTCDATETIME());
  WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_requests WHERE blocking_session_id=@@SPID)
@@ -98,7 +99,7 @@ race() {
  done
  run_file "race-$name-1.sql" > "race-$name-1.log" 2>&1 & leader_pid=$!
  for _ in $(seq 1 100); do
-   if grep -q LOCK_READY "race-$name-1.log"; then ready=1; break; fi
+   if query "SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM sys.dm_exec_sessions WHERE SUBSTRING(context_info,1,15)=0x4942444141434F4E43555252454E54) PRINT 'LOCK_READY';" | grep -q LOCK_READY; then ready=1; break; fi
    kill -0 "$leader_pid" 2>/dev/null || break
    sleep 0.1
  done
