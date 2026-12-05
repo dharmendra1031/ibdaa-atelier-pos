@@ -53,12 +53,21 @@ DECLARE @product int=(SELECT TOP(1) ProductId FROM dbo.Products WHERE IsActive=0
 IF @category IS NULL OR @product IS NULL THROW 52341,'Missing preflight fixture',1;
 DECLARE @measureCount int=(SELECT COUNT(*) FROM dbo.MeasurementDefinitions);
 DECLARE @optionCount int=(SELECT COUNT(*) FROM dbo.ProductOptions);
+-- Existing catalogue may already contain a translated size label. Use unique
+-- bilingual fixture names and keep all writes inside the rollback transaction.
+DECLARE @suffix nvarchar(36)=CONVERT(nvarchar(36),NEWID());
+DECLARE @sizeEn nvarchar(100)=N'CI preflight size '+@suffix;
+DECLARE @sizeAr nvarchar(100)=N'مقاس اختبار '+@suffix;
 EXECUTE AS USER='ibdaa_ci_catalogue';
 BEGIN TRY
     BEGIN TRAN;
     EXEC dbo.FreshCreateDraftMeasurement @scope=@category,@categoryScope=1,@code='CI_PREFLIGHT_NUMERIC',
         @name=N'CI preflight',@ar=N'اختبار',@unit='cm',@type=1,@min=30,@max=180,@choices=NULL,@required=1,@display=1;
-    EXEC dbo.FreshCreateDraftOption @product=@product,@type=1,@name=N'CI preflight size',@ar=N'مقاس اختبار',@hex=NULL,@display=1;
+    EXEC dbo.FreshCreateDraftOption @product=@product,@type=1,@name=@sizeEn,@ar=@sizeAr,@hex=NULL,@display=1;
+    IF NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=@product AND OptionType=1 AND Name=@sizeEn AND NameAr=@sizeAr AND IsActive=0)
+        THROW 52343,'Preflight size not inserted',1;
+    IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE CategoryId=@category AND ProductId IS NULL AND FieldCode='CI_PREFLIGHT_NUMERIC' AND IsActive=0)
+        THROW 52344,'Preflight measurement not inserted',1;
     ROLLBACK;
 END TRY
 BEGIN CATCH
