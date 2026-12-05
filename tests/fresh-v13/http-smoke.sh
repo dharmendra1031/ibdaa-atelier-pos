@@ -39,6 +39,7 @@ SQL
 } > catalogue-ci.sql
 run_file catalogue-ci.sql
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-draft-write.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
 
 # HTTPS loopback only; never a live deployment. Keep cleanup within a subshell.
 (
@@ -138,7 +139,7 @@ IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR EXISTS(SELECT 1 FROM dbo.Products 
 IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='IBD-WEB-001' AND Name=N'CI Edited Djellaba' AND RegularPrice=21.125 AND DiscountPrice=19.500) THROW 52301,'Draft edit not persisted',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=110 AND EntityType=4 AND Remarks=N'Product.DraftUpdate')<>1 THROW 52302,'Draft audit mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE ProductCode='IBD-WEB-001' AND ProductName=N'Al Fursan Djellaba') THROW 52303,'Historical product snapshot changed',1;
-IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions)<>232 THROW 52304,'Measurement definitions changed',1;
+IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions)<>235 THROW 52304,'Measurement definitions changed',1;
 EXECUTE AS USER='ibdaa_ci_catalogue';
 BEGIN TRY
  EXEC(N'UPDATE dbo.Products SET IsActive=1 WHERE ProductCode=''IBD-WEB-001''');
@@ -180,3 +181,30 @@ PRINT 'PASS: 48 inactive products, 8 inactive categories, draft create audits, h
 SQL
 } > catalogue-verify.sql
 run_file catalogue-verify.sql
+
+{ cat concurrent-prefix.sql; cat <<'SQL'
+IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions WHERE FieldCode IN('CI_CHEST','CI_NOTES','CI_STYLE') AND IsActive=0)<>3 THROW 52333,'Measurement draft count',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Categories c ON c.CategoryId=m.CategoryId WHERE c.Name=N'CI Child Category' AND m.FieldCode='CI_CHEST' AND m.Unit='cm' AND m.MinValue=30 AND m.MaxValue=180 AND m.IsRequired=1 AND m.ProductId IS NULL) THROW 52334,'Category measurement mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Products p ON p.ProductId=m.ProductId WHERE p.ProductCode='CI-MADE' AND m.FieldCode='CI_STYLE' AND m.InputType=3 AND JSON_VALUE(m.OptionsJson,'$[0]')='Classic' AND JSON_VALUE(m.OptionsJson,'$[1]')='Modern') THROW 52335,'Selection mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ProductOptions o JOIN dbo.Products p ON p.ProductId=o.ProductId WHERE p.ProductCode='CI-MADE' AND o.IsActive=0 AND ((o.OptionType=1 AND o.Name=N'CI XL' AND o.HexCode IS NULL) OR (o.OptionType=2 AND o.Name=N'CI Blue' AND o.HexCode='#123ABC')))<>2 THROW 52336,'Options mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=113 AND Remarks=N'Measurement.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=114 AND Remarks=N'Option.DraftCreate')<>2 THROW 52337,'Config audit mismatch',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ EXEC(N'UPDATE dbo.MeasurementDefinitions SET IsActive=1 WHERE FieldCode=''CI_CHEST''');
+ THROW 52338,'Measurement activation accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ EXEC(N'UPDATE dbo.ProductOptions SET IsActive=1 WHERE Name=N''CI XL''');
+ THROW 52339,'Option activation accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+PRINT 'PASS: three inactive measurement fields, two inactive options, five audits and activation denials';
+SQL
+} > catalogue-config-verify.sql
+run_file catalogue-config-verify.sql

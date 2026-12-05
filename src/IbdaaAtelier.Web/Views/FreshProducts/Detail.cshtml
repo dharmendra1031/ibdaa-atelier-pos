@@ -11,6 +11,10 @@
     <p>@(ar?"سعر الخصم":"Discount price"): <span dir="ltr">@(Model.Product.Discount?.ToString("0.000",CultureInfo.InvariantCulture)??"—") KWD</span></p>
     <p>@(Model.Product.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</p>
     @if(!Model.Product.Active){<a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"تعديل المسودة":"Edit draft")</a>}
+    @if(!Model.Product.Active){
+        <div class="d-flex gap-2 mt-2"><a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"قياس جديد":"Add measurement")</a>
+        <a asp-action="AddOption" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"مقاس أو لون":"Add size / colour")</a></div>
+    }
     <h2 class="h5 mt-3">@(ar?"المقاسات والألوان":"Sizes and colours")</h2>
     <ul>@foreach(var o in Model.Options.Take(200)){<li>@(o.Type==1?(ar?"مقاس":"Size"):(ar?"لون":"Colour")) — @(ar?o.NameAr:o.Name) — @(o.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</li>}</ul>
     @if(Model.Options.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 options")</p>}

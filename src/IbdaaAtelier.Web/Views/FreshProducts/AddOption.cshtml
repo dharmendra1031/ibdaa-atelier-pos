@@ -1,0 +1,21 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshOptionCreateForm
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ ViewData["Title"]=ar?"خيار جديد":"New size or colour";
+}
+<section class="card p-3">
+ <h1 class="h3">@ViewData["Title"] — #@Model.ProductId</h1>
+ <p>@(ar?"يحفظ كمسودة غير نشطة":"Saved as inactive draft")</p>
+ <form asp-action="AddOption" method="post" asp-antiforgery="true">
+ <input asp-for="ProductId" type="hidden"/>
+ <div asp-validation-summary="All" class="text-danger"></div>
+ <label asp-for="OptionType">@(ar?"النوع":"Type")</label><select asp-for="OptionType" class="form-select"><option value="1">@(ar?"مقاس":"Size")</option><option value="2">@(ar?"لون":"Colour")</option></select>
+ <label asp-for="Name">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control"/>
+ <label asp-for="NameAr">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control"/>
+ <label asp-for="HexCode">@(ar?"رمز اللون اختياري":"Hex colour (optional, colour only)")</label><input asp-for="HexCode" placeholder="#123ABC" class="form-control" dir="ltr"/>
+ <label asp-for="DisplayOrder">@(ar?"الترتيب":"Display order")</label><input asp-for="DisplayOrder" type="number" min="0" class="form-control"/>
+ <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ المسودة":"Save draft")</button>
+ <a asp-action="Detail" asp-route-id="@Model.ProductId" class="btn btn-outline-secondary mt-3">@(ar?"رجوع":"Back")</a>
+ </form>
+</section>

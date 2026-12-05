@@ -20,7 +20,7 @@ public sealed class FreshProductEditForm
 }
 public sealed record FreshProductDetail(FreshProductRow Product,FreshProductEditForm Form,IReadOnlyList<FreshCatalogueOption> Options,IReadOnlyList<FreshCatalogueField> Fields,int ImageCount,int ChartCount,string? Guide);
 public sealed class FreshProductConflictException:Exception { }
-public sealed class FreshProductService
+public sealed partial class FreshProductService
 {
     private readonly string cs;
     public FreshProductService(string connectionString)

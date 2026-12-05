@@ -354,3 +354,46 @@ for denied_client in (b,tailor,admin):
     for action in ("CreateCategory","Create"):
         check(req(denied_client,"/FreshAuth/Products/"+action,{"__RequestVerificationToken":token(markup)})[0]==403,"Unauthorized draft POST")
 print("CATEGORY PRODUCT CREATE HTTP PASS: root and child categories, all three product types, normalized duplicate code, invalid types/prices, CSRF and role denials.")
+
+# Draft measurement and size/colour definitions.
+s,_,body=req(owner_browser,"/FreshAuth/Products/Index?search=CI-MADE")
+matches=re.findall(r'href="([^"]*/Products/Detail\?id=(\d+))"',body)
+check(s==200 and len(matches)==1,"Draft product lookup")
+made_id=matches[0][1]
+def add_measure(scope,category,code,kind,expected=302,**extra):
+    s,_,markup=req(owner_browser,"/FreshAuth/Products/AddMeasurement?id="+str(scope)+"&categoryScope="+str(category).lower())
+    check(s==200,"Measurement form unavailable")
+    form={"ScopeId":str(scope),"CategoryScope":str(category).lower(),"FieldCode":code,"Name":code,"NameAr":"قياس "+code,
+          "InputType":str(kind),"Unit":"cm" if kind==1 else "","DisplayOrder":"1","IsRequired":"true",
+          "__RequestVerificationToken":token(markup)}
+    form.update(extra)
+    s,_,body=req(owner_browser,"/FreshAuth/Products/AddMeasurement",form)
+    check(s==expected,"Measurement response "+str(s)+" for "+code)
+    return body
+add_measure(child,True,"CI_CHEST",1,MinValue="30",MaxValue="180")
+check("Duplicate field code" in add_measure(made_id,False,"ci_chest",1,200),"Inherited duplicate accepted")
+check("Invalid measurement" in add_measure(made_id,False,"CI_INVALID",1,200,MinValue="100",MaxValue="20"),"Invalid numeric limits accepted")
+add_measure(made_id,False,"CI_NOTES",2)
+check("Invalid measurement" in add_measure(made_id,False,"CI_INVALID",3,200,Choices="Classic\nClassic"),"Duplicate choices accepted")
+add_measure(made_id,False,"CI_STYLE",3,Choices="Classic\nModern")
+def add_option(kind,name,ar,hex="",expected=302):
+    s,_,markup=req(owner_browser,"/FreshAuth/Products/AddOption?id="+made_id)
+    check(s==200,"Option form unavailable")
+    form={"ProductId":made_id,"OptionType":str(kind),"Name":name,"NameAr":ar,"HexCode":hex,"DisplayOrder":"1",
+          "__RequestVerificationToken":token(markup)}
+    s,_,body=req(owner_browser,"/FreshAuth/Products/AddOption",form)
+    check(s==expected,"Option response "+str(s)+" for "+name)
+    return body
+check("Invalid option" in add_option(1,"CI Invalid","خطأ","#123ABC",200),"Size with hex accepted")
+add_option(1,"CI XL","كبير جدا")
+add_option(2,"CI Blue","أزرق","#123abc")
+check("Duplicate option" in add_option(1,"CI XL","كبير جدا",expected=200),"Duplicate size accepted")
+s,_,body=req(owner_browser,html.unescape(matches[0][0]))
+check(s==200 and all(x in body for x in ("CI_CHEST","CI_NOTES","CI_STYLE","CI XL","CI Blue")),"Draft configuration detail missing")
+for action in ("AddMeasurement","AddOption"):
+    check(req(owner_browser,"/FreshAuth/Products/"+action,{"ScopeId":made_id})[0]==400,"Config CSRF accepted")
+    for client in (b,tailor,admin):
+        check(req(client,"/FreshAuth/Products/"+action+"?id="+made_id)[0]==403,"Unauthorized config GET")
+        s,_,markup=req(client,"/FreshAuth/Workspace")
+        check(req(client,"/FreshAuth/Products/"+action,{"__RequestVerificationToken":token(markup)})[0]==403,"Unauthorized config POST")
+print("CATALOGUE CONFIG HTTP PASS: numeric/category field, text/selection product fields, duplicate scope, size/colour, CSRF and role denials.")

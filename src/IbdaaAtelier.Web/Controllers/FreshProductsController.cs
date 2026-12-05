@@ -125,4 +125,74 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);
     }
+
+    [HttpGet]
+    public async Task<IActionResult> AddMeasurement(int id,bool categoryScope,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            if(categoryScope)
+            {
+                var row=await products.CategoryAsync(actor,id,ct);
+                if(row is null)return NotFound();
+                if(row.Active)return StatusCode(409);
+            }
+            else
+            {
+                var row=await products.DetailAsync(actor,id,ct);
+                if(row is null)return NotFound();
+                if(row.Product.Active)return StatusCode(409);
+            }
+            return View(new FreshMeasurementCreateForm{ScopeId=id,CategoryScope=categoryScope});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddMeasurement(FreshMeasurementCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try
+        {
+            await products.CreateMeasurementAsync(actor,form,ct);
+            return form.CategoryScope?RedirectToAction(nameof(Categories)):RedirectToAction(nameof(Detail),new{id=form.ScopeId});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate field code / رمز قياس مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid measurement or scope / بيانات القياس غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid measurement");}
+        return View(form);
+    }
+    [HttpGet]
+    public async Task<IActionResult> AddOption(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var row=await products.DetailAsync(actor,id,ct);
+            if(row is null)return NotFound();
+            if(row.Product.Active)return StatusCode(409);
+            return View(new FreshOptionCreateForm{ProductId=id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddOption(FreshOptionCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try{await products.CreateOptionAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate option / خيار مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid option or product / خيار غير صالح");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid option");}
+        return View(form);
+    }
 }
