@@ -56,3 +56,43 @@ foreach(var statement in new[]{"SELECT PasswordHash FROM dbo.Users","UPDATE dbo.
     catch(SqlException ex) when(ex.Number is 229 or 230){}
 }
 Console.WriteLine("USER MASTER SMOKE PASS: zero-permission staff, scoped delegation, eight-plus unauthorized mutations rejected, atomic session version, no-op stability, five SQL denials.");
+
+// Account lifecycle: isolated credential, real SQL transaction and session validation.
+var lifecycle=new FreshAccountLifecycleService(Env("IBDAA_LIFECYCLE_CONNECTION"));
+var nextPassword=Env("IBDAA_RESET_FIXTURE_PASSWORD");
+await Denied(()=>lifecycle.SetActiveAsync(admin,id,false));
+await Denied(()=>lifecycle.SetActiveAsync(owner,owner.UserId,false));
+await Denied(()=>lifecycle.ResetPasswordAsync(admin,id,nextPassword));
+await Denied(()=>lifecycle.ResetPasswordAsync(owner,owner.UserId,nextPassword));
+Require(await lifecycle.SetActiveAsync(owner,id,false),"Disable failed");
+Require(!await auth.ValidateSessionAsync(final),"Disabled session valid");
+Require(await auth.AuthenticateAsync("ci-new-cashier",password)==null,"Disabled login accepted");
+Require(!await lifecycle.SetActiveAsync(owner,id,false),"Repeated disable changed state");
+await lifecycle.ResetPasswordAsync(owner,id,nextPassword);
+Require(await auth.AuthenticateAsync("ci-new-cashier",nextPassword)==null,"Reset activated user");
+Require(await lifecycle.SetActiveAsync(owner,id,true),"Reactivation failed");
+Require(await auth.AuthenticateAsync("ci-new-cashier",password)==null,"Old password valid");
+var current=await auth.AuthenticateAsync("ci-new-cashier",nextPassword)??throw new InvalidOperationException("Reset login failed");
+Require(current.AuthVersion==6 && current.Permissions==final.Permissions,"Lifecycle version/mask mismatch");
+Require(!await auth.ValidateSessionAsync(final),"Reactivation restored stale session");
+var secondSession=await auth.AuthenticateAsync("ci-new-cashier",nextPassword)??throw new InvalidOperationException("Second login failed");
+async Task<bool> Revoke(FreshAuthIdentity session)
+{
+    try {await lifecycle.RevokeAllSessionsAsync(session);return true;}
+    catch(UnauthorizedAccessException){return false;}
+}
+var revoked=await Task.WhenAll(Revoke(current),Revoke(secondSession));
+Require(revoked.Count(x=>x)==1,"Concurrent revocation not serialized");
+Require(!await auth.ValidateSessionAsync(current)&&!await auth.ValidateSessionAsync(secondSession),"Old session valid");
+var renewed=await auth.AuthenticateAsync("ci-new-cashier",nextPassword)??throw new InvalidOperationException("Fresh login failed");
+Require(renewed.AuthVersion==7 && await auth.ValidateSessionAsync(renewed),"Fresh session invalid");
+await Denied(()=>lifecycle.RevokeAllSessionsAsync(current));
+await using var lifecycleConn=new SqlConnection(Env("IBDAA_LIFECYCLE_CONNECTION"));
+await lifecycleConn.OpenAsync();
+foreach(var statement in new[]{"SELECT PasswordHash FROM dbo.Users","UPDATE dbo.Users SET Role=1 WHERE UserId=1","UPDATE dbo.Users SET PermissionMask=0 WHERE UserId=1","DELETE dbo.Users WHERE UserId=1","SELECT Amount FROM dbo.FinancialTransactions"})
+{
+    await using var cmd=new SqlCommand(statement,lifecycleConn);
+    try{await cmd.ExecuteNonQueryAsync();throw new InvalidOperationException("Forbidden lifecycle SQL accepted");}
+    catch(SqlException ex) when(ex.Number is 229 or 230){}
+}
+Console.WriteLine("ACCOUNT LIFECYCLE SMOKE PASS: Owner-only staff status/reset, disabled login and stale sessions rejected, reset does not activate, concurrent all-session revocation, five SQL denials.");
