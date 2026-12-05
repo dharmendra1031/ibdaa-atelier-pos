@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           archive="$GITHUB_WORKSPACE/tests/fresh-v13/test-input.tar.gz"
-          printf '%s  %s\n' 'a606462b646a517cb29fff88272f372538a59be6e7cfaf6d8b16c32cbf6f1b24' "$archive" | sha256sum -c -
+          printf '%s  %s\n' 'e43ef97256d1b3bcd08cfc5d2d3dcaf5ef2fd40eb4d06dd14cff0cbe002b3030' "$archive" | sha256sum -c -
           work="$(mktemp -d "$RUNNER_TEMP/ibdaa-fresh-v13.XXXXXXXX")"
           trap 'rm -rf "$work"' EXIT
           tar -xzf "$archive" -C "$work" --no-same-owner
