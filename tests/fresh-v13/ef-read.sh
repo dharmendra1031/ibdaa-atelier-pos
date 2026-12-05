@@ -26,6 +26,11 @@ GRANT SELECT ON dbo.Customers ([CustomerId],[Name],[NameAr],[Mobile],[AlternateM
 GRANT SELECT ON dbo.Users ([UserId],[EmployeeCode],[UserName],[Name],[NameAr],[Role],[PermissionMask],[GrantablePermissionMask],[DailyWorkMinutes],[WeeklyOffMask],[LeaveJson],[FailedLoginCount],[LockedUntilUtc],[AuthVersion],[IsActive],[CreatedAtUtc],[RowVersion]) TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.ShopSettings ([SettingsId],[StoreCode],[BusinessName],[BusinessNameAr],[Address],[AddressAr],[Mobile],[WhatsApp],[Email],[LogoPath],[WebsiteUrl],[EnableCashRegister],[EnableDiscount],[WorkingDaysMask],[AlertBeforeDays],[SettingsJson],[RowVersion]) TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.PosTerminals ([TerminalId],[TerminalCode],[TerminalName],[PrinterName],[PaperType],[IsActive]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.Orders TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.OrderItems TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.OrderItemMeasurements TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.TransactionRequests ([RequestId],[RequestKey],[RequestType],[UserId],[CreatedAtUtc]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.FinancialTransactions TO ibdaa_ci_ef_reader;
 SQL
 } > ef-reader.sql
 run_file ef-reader.sql

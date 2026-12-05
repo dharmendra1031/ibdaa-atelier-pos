@@ -19,12 +19,18 @@ public sealed class FreshAtelierReadDbContext(DbContextOptions<FreshAtelierReadD
     public DbSet<FreshShopSettings> ShopSettings => Set<FreshShopSettings>();
     public DbSet<FreshPosTerminal> PosTerminals => Set<FreshPosTerminal>();
 
+    public DbSet<FreshOrder> Orders => Set<FreshOrder>();
+    public DbSet<FreshOrderItem> OrderItems => Set<FreshOrderItem>();
+    public DbSet<FreshOrderItemMeasurement> OrderItemMeasurements => Set<FreshOrderItemMeasurement>();
+    public DbSet<FreshTransactionRequest> TransactionRequests => Set<FreshTransactionRequest>();
+    public DbSet<FreshFinancialTransaction> FinancialTransactions => Set<FreshFinancialTransaction>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
-        => throw new NotSupportedException("Fresh catalogue context is read-only.");
+        => throw new NotSupportedException("Fresh database context is read-only.");
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
-        => throw new NotSupportedException("Fresh catalogue context is read-only.");
+        => throw new NotSupportedException("Fresh database context is read-only.");
 }

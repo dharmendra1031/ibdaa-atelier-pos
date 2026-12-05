@@ -18,7 +18,7 @@ void Require(bool condition, string message)
 }
 Require(await db.Database.SqlQueryRaw<string>("SELECT DB_NAME() AS [Value]").SingleAsync()
     == "IbdaaAtelier_Fresh_Dev", "Wrong database");
-Require(db.Model.GetEntityTypes().Count() == 12, "Read model count");
+Require(db.Model.GetEntityTypes().Count() == 17, "Read model count");
 Require(await db.Categories.CountAsync() == 5, "Categories");
 Require(await db.Products.CountAsync() == 45, "Products");
 Require(await db.MeasurementDefinitions.CountAsync() == 232, "Measurements");
@@ -56,7 +56,7 @@ Console.WriteLine("EF CATALOGUE READ PASS: eight tables, bilingual catalogue, ty
 var customer = await db.Customers.SingleAsync(x => x.Mobile == "+96500000000");
 Require(customer.Name == "CI customer" && customer.NameAr is null && customer.AddressJson is null &&
     customer.RowVersion.Length == 8 && customer.CreatedAtUtc.Year >= 2026, "Customer mapping");
-Require(await db.Customers.CountAsync() == 10001, "Customer benchmark count");
+Require(await db.Database.SqlQueryRaw<long>("SELECT COUNT_BIG(CustomerId) AS [Value] FROM dbo.Customers").SingleAsync() == 10001, "Customer benchmark count");
 var customerCountry = await (from c in db.Customers join co in db.Countries on c.CountryId equals co.CountryId
     where c.CustomerId == customer.CustomerId select co.CountryCode).SingleAsync();
 Require(customerCountry == "KW", "Customer country join");
@@ -89,6 +89,8 @@ foreach (var statement in new[] {
     "SELECT Mobile FROM dbo.Users",
     "SELECT ProtectedNationalId FROM dbo.Customers",
     "SELECT TokenHash FROM dbo.PosTerminals",
+    "SELECT Fingerprint FROM dbo.TransactionRequests",
+    "UPDATE dbo.FinancialTransactions SET Amount=1 WHERE TransactionId=1",
     "UPDATE dbo.Products SET IsActive=1 WHERE ProductCode='IBD-WEB-001'"
 })
 {
@@ -97,5 +99,52 @@ foreach (var statement in new[] {
     catch (SqlException ex) when (ex.Number == 229 || ex.Number == 230) { }
 }
 Require(!await db.Products.AnyAsync(p => p.IsActive), "Product activation must remain blocked");
-Console.WriteLine("EF MASTER READ PASS: customer, user metadata, shop settings, terminal; five sensitive access/write denials.");
-Console.WriteLine("EF READ SMOKE PASS: 12 mapped tables; read-only context and SQL permissions verified.");
+Console.WriteLine("EF MASTER READ PASS: customer, user metadata, shop settings, terminal; seven sensitive access/write denials.");
+// Reference fixture plus synthetic benchmark rows are already committed in disposable SQL.
+Require(await db.Orders.LongCountAsync() == 100001, "Order count");
+Require(await db.OrderItems.LongCountAsync() == 300003, "Order item count");
+Require(await db.FinancialTransactions.LongCountAsync() == 100008, "Ledger count");
+Require(await db.Database.SqlQueryRaw<long>("SELECT COUNT_BIG(RequestId) AS [Value] FROM dbo.TransactionRequests").SingleAsync() == 200008, "Request count");
+var order = await db.Orders.SingleAsync(o => o.CustomerId == customer.CustomerId);
+Require(order.CustomerName == customer.Name && order.CountryId == customer.CountryId &&
+    order.SalesChannel == 1 && order.InvoiceNumber.StartsWith("IBD-S-") &&
+    order.GrandTotal == 60.000m && order.Subtotal == 60m && order.DiscountAmount == 0m &&
+    order.ShippingCharge == 0m && !order.IsCOD && order.RowVersion.Length == 8 &&
+    order.DeliveryDate >= DateOnly.FromDateTime(order.CreatedAtUtc), "Order invoice snapshot and date mapping");
+using (var invoiceJson = JsonDocument.Parse(order.InvoiceSnapshotJson))
+    Require(invoiceJson.RootElement.ValueKind == JsonValueKind.Object, "Invoice snapshot JSON");
+var creation = await db.TransactionRequests.SingleAsync(r => r.RequestId == order.CreationRequestId);
+Require(creation.RequestType == 1 && creation.UserId == owner.UserId && creation.RequestKey != Guid.Empty, "Creation request link");
+var items = await db.OrderItems.Where(i => i.OrderId == order.OrderId).OrderBy(i => i.OrderItemId).ToListAsync();
+Require(items.Count == 3 && items.Sum(i => i.LineTotal) == order.Subtotal &&
+    items.All(i => i.Quantity == 1 && i.UnitPrice == 20m && i.RowVersion.Length == 8 &&
+        i.AssignedTailorId == tailor.UserId), "Order line snapshots");
+var measured = items.Single(i => i.SizeOptionId != null);
+Require(measured.SizeOptionId == size.OptionId && measured.ColorOptionId == options.Single(o => o.OptionType == 2).OptionId &&
+    measured.SizeOptionType == 1 && measured.ColorOptionType == 2 &&
+    measured.ProductNameAr == product.NameAr && measured.RequiredWorkMinutes == 120, "Historical garment options");
+var measurement = await db.OrderItemMeasurements.SingleAsync(m => m.OrderItemId == measured.OrderItemId && m.MeasurementId == chest.MeasurementId);
+Require(measurement.MeasurementNameAr == "الصدر" && measurement.NumericValue == 100.00m &&
+    measurement.TextValue is null && measurement.InputType == 1 && measurement.Unit == "cm", "Measurement snapshot and composite key");
+var ledger = await (from t in db.FinancialTransactions
+    join r in db.TransactionRequests on t.RequestId equals r.RequestId
+    where t.OrderId == order.OrderId
+    orderby t.TransactionId
+    select new { Transaction = t, RequestType = r.RequestType, r.RequestKey }).ToListAsync();
+Require(ledger.Count == 7 && ledger.All(x => x.RequestKey != Guid.Empty &&
+    x.Transaction.Amount > 0 && ((x.Transaction.TransactionType == 1 && x.RequestType == 2) ||
+    (x.Transaction.TransactionType == 2 && x.RequestType == 3))), "Ledger and request integrity");
+var net = ledger.Sum(x => x.Transaction.TransactionType == 1 ? x.Transaction.Amount : -x.Transaction.Amount);
+var cashNet = ledger.Where(x => x.Transaction.PaymentMethod == 1)
+    .Sum(x => x.Transaction.TransactionType == 1 ? x.Transaction.Amount : -x.Transaction.Amount);
+Require(net == 57m && order.GrandTotal - net == 3m && cashNet == 4m, "Order payment reconciliation");
+var tender = ledger.Single(x => x.Transaction.TenderedAmount.HasValue).Transaction;
+Require(tender.TenderedAmount == 10m && tender.ChangeAmount == 5m && tender.Amount == 5m &&
+    tender.RegisterSessionId.HasValue && tender.LineNo == 1, "Cash tender/change mapping");
+var replay = await db.TransactionRequests.SingleAsync(r => r.RequestKey == Guid.Parse("f1010000-0000-4000-8000-000000000001"));
+Require(await db.FinancialTransactions.CountAsync(t => t.RequestId == replay.RequestId) == 1, "Duplicate replay ledger");
+var expense = await db.FinancialTransactions.SingleAsync(t => t.TransactionType == 3);
+Require(expense.OrderId is null && expense.RegisterSessionId.HasValue && expense.Amount == 1m, "Nullable expense order");
+Require(!db.ChangeTracker.Entries().Any(), "Unexpected tracked transaction entities");
+Console.WriteLine("EF TRANSACTION READ PASS: 100001 orders, 300003 items, 100008 ledger entries, 200008 requests; original invoice 60.000, net 57.000, outstanding 3.000 KWD.");
+Console.WriteLine("EF READ SMOKE PASS: 17 mapped tables; read-only context and SQL permissions verified.");
