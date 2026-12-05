@@ -1,0 +1,150 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
+
+namespace IbdaaAtelier.Web.Data.Fresh;
+
+// Isolated development services. No HTTP endpoints or runtime DI registration.
+public sealed class FreshUserService
+{
+    private readonly string connectionString;
+    private readonly bool bootstrap;
+    public FreshUserService(string connectionString, bool bootstrap=false)
+    {
+        var cs=new SqlConnectionStringBuilder(connectionString);
+        if(cs.InitialCatalog!="IbdaaAtelier_Fresh_Dev" || cs.IntegratedSecurity ||
+            cs.UserID!=(bootstrap?"ibdaa_ci_bootstrap":"ibdaa_ci_useradmin"))
+            throw new InvalidOperationException("Isolated development credential required.");
+        this.connectionString=connectionString;
+        this.bootstrap=bootstrap;
+    }
+    private static string Field(string value,int max)
+    {
+        value=value.Trim();
+        if(value.Length==0 || value.Length>max) throw new ArgumentException("Invalid user field.");
+        return value;
+    }
+    private static string Hash(string password)
+    {
+        if(password.Length<12 || password.Length>256 || string.IsNullOrWhiteSpace(password))
+            throw new ArgumentException("Password must have 12 to 256 characters.");
+        return new PasswordHasher<object>().HashPassword(new object(),password);
+    }
+    private async Task<SqlConnection> Open(CancellationToken ct)
+    {
+        var conn=new SqlConnection(connectionString);
+        try { await conn.OpenAsync(ct); return conn; }
+        catch { await conn.DisposeAsync(); throw; }
+    }
+    private static async Task<int> Insert(SqlConnection conn,SqlTransaction tx,string code,string name,string display,
+        string hash,FreshRole role,FreshPermission permissions,FreshPermission grantable,CancellationToken ct)
+    {
+        await using var cmd=new SqlCommand("""
+            INSERT dbo.Users(EmployeeCode,UserName,Name,PasswordHash,Role,PermissionMask,GrantablePermissionMask,IsActive)
+            VALUES(@code,@name,@display,@hash,@role,@mask,@grant,1);
+            SELECT CONVERT(int,SCOPE_IDENTITY());
+            """,conn,tx);
+        cmd.Parameters.Add("@code",SqlDbType.VarChar,20).Value=code;
+        cmd.Parameters.Add("@name",SqlDbType.NVarChar,60).Value=name;
+        cmd.Parameters.Add("@display",SqlDbType.NVarChar,120).Value=display;
+        cmd.Parameters.Add("@hash",SqlDbType.NVarChar,512).Value=hash;
+        cmd.Parameters.Add("@role",SqlDbType.TinyInt).Value=(byte)role;
+        cmd.Parameters.Add("@mask",SqlDbType.BigInt).Value=(long)permissions;
+        cmd.Parameters.Add("@grant",SqlDbType.BigInt).Value=(long)grantable;
+        return (int)(await cmd.ExecuteScalarAsync(ct))!;
+    }
+    private static async Task Audit(SqlConnection conn,SqlTransaction tx,int actor,int target,short code,string json,CancellationToken ct)
+    {
+        await using var cmd=new SqlCommand("""
+            INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,ChangesJson)
+            VALUES(@actor,@event,2,@target,@json);
+            """,conn,tx);
+        cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor;
+        cmd.Parameters.Add("@target",SqlDbType.BigInt).Value=target;
+        cmd.Parameters.Add("@event",SqlDbType.SmallInt).Value=code;
+        cmd.Parameters.Add("@json",SqlDbType.NVarChar,-1).Value=json;
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+    public async Task<int> BootstrapOwnerAsync(string code,string userName,string name,string password,CancellationToken ct=default)
+    {
+        if(!bootstrap) throw new UnauthorizedAccessException();
+        code=Field(code,20); userName=Field(userName,60); name=Field(name,120);
+        var hash=Hash(password);
+        await using var conn=await Open(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using(var check=new SqlCommand("SELECT COUNT_BIG(UserId) FROM dbo.Users WITH(TABLOCKX,HOLDLOCK);",conn,tx))
+            if((long)(await check.ExecuteScalarAsync(ct))! != 0) throw new InvalidOperationException("Bootstrap is disabled after any user exists.");
+        var id=await Insert(conn,tx,code,userName,name,hash,FreshRole.Owner,FreshPermission.All,FreshPermission.All,ct);
+        await Audit(conn,tx,id,id,102,JsonSerializer.Serialize(new {Role=1,Permissions=(long)FreshPermission.All}),ct);
+        await tx.CommitAsync(ct);
+        return id;
+    }
+    private static async Task<FreshAuthIdentity> Load(SqlConnection conn,SqlTransaction tx,int id,CancellationToken ct)
+    {
+        await using var cmd=new SqlCommand("""
+            SELECT UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc
+            FROM dbo.Users WITH(UPDLOCK,HOLDLOCK) WHERE UserId=@id;
+            """,conn,tx);
+        cmd.Parameters.Add("@id",SqlDbType.Int).Value=id;
+        await using var r=await cmd.ExecuteReaderAsync(ct);
+        if(!await r.ReadAsync(ct) || !r.GetBoolean(6) || (!r.IsDBNull(7)&&r.GetDateTime(7)>DateTime.UtcNow))
+            throw new UnauthorizedAccessException();
+        var identity=new FreshAuthIdentity(r.GetInt32(0),r.GetString(1),(FreshRole)r.GetByte(2),
+            (FreshPermission)r.GetInt64(3),(FreshPermission)r.GetInt64(4),r.GetInt32(5));
+        if(!FreshAuthorization.Valid(identity)) throw new UnauthorizedAccessException();
+        return identity;
+    }
+    public async Task<int> CreateUserAsync(FreshAuthIdentity session,string code,string userName,string name,string password,
+        FreshRole role,CancellationToken ct=default)
+    {
+        if(bootstrap || role is not (FreshRole.Admin or FreshRole.Cashier or FreshRole.Tailor))
+            throw new UnauthorizedAccessException();
+        code=Field(code,20); userName=Field(userName,60); name=Field(name,120);
+        var hash=Hash(password);
+        await using var conn=await Open(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        var actor=await Load(conn,tx,session.UserId,ct);
+        if(actor!=session || actor.Role!=FreshRole.Owner || !FreshAuthorization.Can(actor,FreshPermission.ManageUsers))
+            throw new UnauthorizedAccessException();
+        // All new staff start with zero permissions. No implicit role-based grant.
+        var id=await Insert(conn,tx,code,userName,name,hash,role,FreshPermission.None,FreshPermission.None,ct);
+        await Audit(conn,tx,actor.UserId,id,103,JsonSerializer.Serialize(new {Role=(byte)role,Permissions=0}),ct);
+        await tx.CommitAsync(ct);
+        return id;
+    }
+    public async Task<bool> ChangePermissionsAsync(FreshAuthIdentity session,int targetId,FreshPermission permissions,
+        FreshPermission grantable,CancellationToken ct=default)
+    {
+        if(bootstrap || targetId==session.UserId) throw new UnauthorizedAccessException();
+        await using var conn=await Open(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        // Lock identities in deterministic key order, and revalidate the authenticated actor.
+        var first=await Load(conn,tx,Math.Min(session.UserId,targetId),ct);
+        var second=await Load(conn,tx,Math.Max(session.UserId,targetId),ct);
+        var actor=first.UserId==session.UserId?first:second;
+        var target=first.UserId==targetId?first:second;
+        if(actor!=session || !FreshAuthorization.CanChangePermissions(actor,target,permissions,grantable))
+            throw new UnauthorizedAccessException();
+        if(target.Permissions==permissions && target.Grantable==grantable)
+        { await tx.CommitAsync(ct); return false; }
+        await using(var cmd=new SqlCommand("""
+            UPDATE dbo.Users SET PermissionMask=@mask,GrantablePermissionMask=@grant,AuthVersion=AuthVersion+1
+            WHERE UserId=@id AND AuthVersion=@version;
+            """,conn,tx))
+        {
+            cmd.Parameters.Add("@mask",SqlDbType.BigInt).Value=(long)permissions;
+            cmd.Parameters.Add("@grant",SqlDbType.BigInt).Value=(long)grantable;
+            cmd.Parameters.Add("@id",SqlDbType.Int).Value=targetId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=target.AuthVersion;
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1) throw new InvalidOperationException("User version changed.");
+        }
+        await Audit(conn,tx,actor.UserId,targetId,104,JsonSerializer.Serialize(new
+        {
+            OldPermissions=(long)target.Permissions,NewPermissions=(long)permissions,
+            OldGrantable=(long)target.Grantable,NewGrantable=(long)grantable
+        }),ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+}

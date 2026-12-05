@@ -6,6 +6,7 @@ on:
       - 'tests/fresh-v13/**'
       - 'tests/FreshReadSmoke/**'
       - 'tests/FreshAuthSmoke/**'
+      - 'tests/FreshUserSmoke/**'
       - 'src/IbdaaAtelier.Web/Data/Fresh/**'
       - '.github/workflows/fresh-v13-sql.yml'
   workflow_dispatch:

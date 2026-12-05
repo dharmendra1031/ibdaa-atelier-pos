@@ -14,6 +14,7 @@ SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 30000;
 IF DB_NAME() COLLATE Latin1_General_100_BIN2 <> 'IbdaaAtelier_Fresh_Dev' THROW 51400,'Wrong database',1;
 SQL
+source "$GITHUB_WORKSPACE/tests/fresh-v13/bootstrap-smoke.sh"
 # Build fixtures from the already accepted positive smoke section. Keep fixture
 # transaction atomic, leave it committed only in the disposable container.
 python3 - <<'PY'

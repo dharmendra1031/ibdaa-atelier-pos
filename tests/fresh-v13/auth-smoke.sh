@@ -35,7 +35,6 @@ run_file fresh-auth-fixture.sql
 rm -f fresh-auth-fixture.sql
 unset fixture_hash
 IBDAA_FRESH_AUTH_CONNECTION="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" dotnet "$dll"
-unset auth_password IBDAA_AUTH_FIXTURE_PASSWORD
 { cat concurrent-prefix.sql; cat <<'SQL'
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=101 AND EntityType=2 AND Remarks=N'User.Login')<>6
  THROW 52000,'Successful login audit count mismatch',1;
@@ -46,3 +45,5 @@ PRINT 'PASS: six successful login audit records; authentication state cleared; 2
 SQL
 } > fresh-auth-verify.sql
 run_file fresh-auth-verify.sql
+source "$GITHUB_WORKSPACE/tests/fresh-v13/useradmin-smoke.sh"
+unset auth_password IBDAA_AUTH_FIXTURE_PASSWORD
