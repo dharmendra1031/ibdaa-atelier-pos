@@ -51,6 +51,8 @@ def login(b, name, password, expected=302):
         check(any("secure" in c and "httponly" in c and "samesite=lax" in c and "path=/freshauth" in c for c in fresh),"Cookie flags")
     return body
 anon=browser()
+s,_,legacy=req(anon,"/Auth/Login")
+check(s==200 and 'action="/Language/Set"' in legacy and 'action="/Auth/Login"' in legacy,"Legacy login routes changed")
 s,h,_=req(anon,"/FreshAuth/Workspace")
 check(s==302 and h.get("Location","").startswith(BASE+"/FreshAuth/Login"),"Anonymous workspace accepted")
 s,_,_=req(anon,"/FreshAuth/Login",{"UserName":"ci-auth-owner","Password":"wrong"})
@@ -81,3 +83,34 @@ for client in (a,b):
 login(b,"ci-auth-cashier",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
 check(req(b,"/FreshAuth/Workspace")[0]==200,"Fresh login after revocation failed")
 print("FRESH HTTP SMOKE PASS: existing Login UI response, antiforgery, wrong/inactive login, secure cookie, legacy isolation, Arabic RTL, two-session revocation and renewed login.")
+
+# Customer master: existing authenticated cashier session, no extra login for permitted actor.
+s,_,body=req(b,"/FreshAuth/Customers/Index")
+check(s==200 and "New customer" in body,"Customer register inaccessible")
+s,_,body=req(b,"/FreshAuth/Customers/Create")
+check(s==200,"Customer create inaccessible")
+form={"Name":"CI New Customer","NameAr":"عميل تجريبي","Mobile":"00965 9876-0001",
+      "Area":"CI Area","__RequestVerificationToken":token(body)}
+s,h,_=req(b,"/FreshAuth/Customers/Create",form)
+check(s==302 and "/FreshAuth/Customers/Index" in h.get("Location",""),"Customer create failed")
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=%2B96598760001")
+check(s==200 and "CI New Customer" in body and "+96598760001" in body,"Customer search failed")
+s,_,body=req(b,"/FreshAuth/Customers/Create")
+form["Mobile"]="٩٨٧٦٠٠٠١"
+form["__RequestVerificationToken"]=token(body)
+s,_,body=req(b,"/FreshAuth/Customers/Create",form)
+check(s==200 and "already exists" in body,"Duplicate mobile not rejected")
+form["Mobile"]="+96698760001"
+s,_,body=req(b,"/FreshAuth/Customers/Create",form)
+check(s==200 and "valid Kuwait" in body,"Unsupported country accepted")
+s,_,_=req(b,"/FreshAuth/Customers/Create",{"Name":"Unauthorized","Mobile":"98760002"})
+check(s==400,"Customer CSRF accepted")
+tailor=browser()
+login(tailor,"ci-auth-tailor",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
+s,_,body=req(tailor,"/FreshAuth/Workspace")
+check(s==200 and "/FreshAuth/Customers/Index" not in body,"Tailor customer link leaked")
+check(req(tailor,"/FreshAuth/Customers/Index")[0]==403,"Tailor contact access accepted")
+check(req(tailor,"/FreshAuth/Customers/Create")[0]==403,"Tailor customer creation accepted")
+check(req(tailor,"/FreshAuth/Customers/Create",{"Name":"Blocked","Mobile":"98760002","__RequestVerificationToken":token(body)})[0]==403,"Tailor direct write accepted")
+check(req(browser(),"/FreshAuth/Customers/Index")[0]==302,"Anonymous customers accepted")
+print("CUSTOMER HTTP SMOKE PASS: Kuwait creation, normalized duplicate rejection, exact search, unsupported country, CSRF and tailor/anonymous isolation.")

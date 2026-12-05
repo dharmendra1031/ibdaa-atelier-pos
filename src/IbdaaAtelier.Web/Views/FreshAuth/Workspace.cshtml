@@ -11,7 +11,11 @@
         <h1 class="h3">@(ar ? "تم تسجيل الدخول" : "Signed in")</h1>
         <p id="fresh-account">@Model.UserName</p>
         <p id="fresh-role">@roleLabel</p>
-        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. وحدات العمل غير متصلة بعد." : "Development only. Business modules are not connected yet.")</p>
+        @if (IbdaaAtelier.Web.Data.Fresh.FreshCustomerService.CanRead(Model))
+        {
+            <a asp-controller="FreshCustomers" asp-action="Index" class="btn btn-primary mb-3">@(ar ? "العملاء" : "Customers")</a>
+        }
+        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. العملاء (الكويت) متاحون؛ الوحدات الأخرى غير متصلة بعد." : "Development only. Customer Master (Kuwait) available; other modules are not connected yet.")</p>
         <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
             <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>
         </form>

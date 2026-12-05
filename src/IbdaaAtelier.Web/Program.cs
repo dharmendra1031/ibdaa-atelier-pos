@@ -79,6 +79,9 @@ if (freshAuthEnabled)
         ?? throw new InvalidOperationException("FreshLifecycle connection is required.");
     builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
     builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
+    var customerConnection = builder.Configuration.GetConnectionString("FreshCustomers")
+        ?? throw new InvalidOperationException("FreshCustomers connection is required.");
+    builder.Services.AddSingleton(new FreshCustomerService(customerConnection));
     builder.Services.AddAuthentication().AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
 }
 builder.Services.AddAuthorization();

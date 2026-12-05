@@ -15,7 +15,9 @@ const registerJs = read("src/IbdaaAtelier.Web/wwwroot/js/register.js");
 
 test("login offers a visible language switch and an accessible password toggle", () => {
     assert.match(login, /class="login-language-switch"/);
-    assert.match(login, /asp-controller="Language" asp-action="Set"/);
+    assert.match(login, /var fresh = ViewContext.RouteData.Values\["controller"\]\?\.ToString\(\) == "FreshAuth"/);
+    assert.match(login, /asp-controller="@\(fresh \? "FreshAuth" : "Language"\)" asp-action="@\(fresh \? "SetLanguage" : "Set"\)"/);
+    assert.match(login, /asp-controller="@\(fresh \? "FreshAuth" : "Auth"\)" asp-action="Login"/);
     assert.match(login, /name="returnUrl"/);
     assert.match(login, /id="toggleLoginPassword" type="button"/);
     assert.match(login, /aria-controls="Password"/);

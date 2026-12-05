@@ -1,3 +1,19 @@
+customer_password="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(18))')aA1"
+echo "::add-mask::$customer_password"
+query "CREATE LOGIN ibdaa_ci_customer WITH PASSWORD='$customer_password';"
+{ cat concurrent-prefix.sql; cat <<'SQL'
+CREATE USER ibdaa_ci_customer FOR LOGIN ibdaa_ci_customer;
+ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_ci_customer;
+GRANT SELECT ON dbo.Users ([UserId],[UserName],[Role],[PermissionMask],[GrantablePermissionMask],[AuthVersion],[IsActive],[LockedUntilUtc]) TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.Countries ([CountryId],[CountryCode],[IsActive]) TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.Customers ([CustomerId],[Name],[NameAr],[Mobile]) TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.Customers ([CountryId]) TO ibdaa_ci_customer;
+GRANT INSERT ON dbo.Customers TO ibdaa_ci_customer;
+GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_customer;
+SQL
+} > customer-ci.sql
+run_file customer-ci.sql
+
 # HTTPS loopback only; never a live deployment. Keep cleanup within a subshell.
 (
   set -euo pipefail
@@ -22,6 +38,7 @@
     FreshAuth__Enabled=true \
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshLifecycle="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
+    ConnectionStrings__FreshCustomers="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_customer;Password=$customer_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     dotnet bin/Release/net10.0/IbdaaAtelier.Web.dll >"$http_work/web.log" 2>&1 &
   web_pid=$!
   ready=0
@@ -33,3 +50,16 @@
   if [[ "$ready" != 1 ]]; then tail -n 35 "$http_work/web.log"; exit 1; fi
   python3 "$GITHUB_WORKSPACE/tests/fresh-v13/http-smoke.py"
 )
+
+unset customer_password
+{ cat concurrent-prefix.sql; cat <<'SQL'
+IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760001')<>1
+ THROW 52201,'Duplicate/customer count mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.Mobile='+96598760001' AND k.CountryCode='KW' AND c.Name=N'CI New Customer' AND c.NameAr=N'عميل تجريبي' AND JSON_VALUE(c.AddressJson,'$.area')=N'CI Area' AND c.ProtectedNationalId IS NULL)
+ THROW 52202,'Customer data mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=108 AND EntityType=3 AND Remarks=N'Customer.Create')<>1
+ THROW 52203,'Customer audit mismatch',1;
+PRINT 'PASS: one Kuwait customer and one audit; no duplicate posting';
+SQL
+} > customer-verify.sql
+run_file customer-verify.sql
