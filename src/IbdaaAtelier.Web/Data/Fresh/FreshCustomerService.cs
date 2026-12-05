@@ -5,7 +5,7 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-public sealed class FreshCustomerForm
+public class FreshCustomerForm
 {
     [Required,StringLength(120)] public string Name {get;set;}="";
     [StringLength(120)] public string? NameAr {get;set;}
@@ -19,6 +19,12 @@ public sealed class FreshCustomerForm
     [StringLength(250)] public string? AddressNotes {get;set;}
     [StringLength(500)] public string? Notes {get;set;}
 }
+public sealed class FreshCustomerEditForm : FreshCustomerForm
+{
+    [Range(1,long.MaxValue)] public long CustomerId {get;set;}
+    [Required,StringLength(24)] public string Version {get;set;}="";
+}
+public sealed class FreshCustomerConflictException : Exception { }
 public sealed record FreshCustomerRow(long Id,string Name,string? NameAr,string Mobile,string CountryCode);
 public sealed record FreshCustomerPage(string Search,IReadOnlyList<FreshCustomerRow> Rows,long? NextBefore);
 public sealed class FreshCustomerDuplicateException : Exception { }
@@ -143,6 +149,114 @@ public sealed class FreshCustomerService
             await audit.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);
             return id;
+        }
+        catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
+    }
+
+    // Editing is limited to Kuwait until the other country policies are implemented.
+    // Reuse the create permission ceiling. No country or national ID writes.
+    private sealed record Editable(FreshCustomerEditForm Form, string? AddressJson);
+    private static async Task<Editable?> ReadEditable(SqlConnection conn,SqlTransaction tx,long id,bool locking,CancellationToken ct)
+    {
+        var hint=locking?"WITH(UPDLOCK,HOLDLOCK)":"";
+        await using var cmd=new SqlCommand($"""
+            SELECT c.CustomerId,c.Name,c.NameAr,c.Mobile,c.AlternateMobile,c.AddressJson,c.Notes,c.RowVersion
+            FROM dbo.Customers c {hint} JOIN dbo.Countries k ON k.CountryId=c.CountryId
+            WHERE c.CustomerId=@id AND k.CountryCode='KW' AND k.IsActive=1;
+            """,conn,tx);
+        cmd.Parameters.Add("@id",SqlDbType.BigInt).Value=id;
+        await using var rd=await cmd.ExecuteReaderAsync(ct);
+        if(!await rd.ReadAsync(ct)) return null;
+        string? Get(int n)=>rd.IsDBNull(n)?null:rd.GetString(n);
+        var json=Get(5);
+        var address=json is null?new System.Text.Json.Nodes.JsonObject():
+            System.Text.Json.Nodes.JsonNode.Parse(json) as System.Text.Json.Nodes.JsonObject
+                ??throw new InvalidOperationException("Invalid existing address.");
+        string? Part(string key)=>address[key] is System.Text.Json.Nodes.JsonValue j && j.TryGetValue<string>(out var value)?value:null;
+        return new(new FreshCustomerEditForm{
+            CustomerId=rd.GetInt64(0),Name=rd.GetString(1),NameAr=Get(2),Mobile=rd.GetString(3),
+            AlternateMobile=Get(4),Notes=Get(6),Version=Convert.ToBase64String((byte[])rd.GetValue(7)),
+            Area=Part("area"),Block=Part("block"),Street=Part("street"),House=Part("house"),
+            Apartment=Part("apartment"),AddressNotes=Part("notes")
+        },json);
+    }
+    public async Task<FreshCustomerEditForm?> GetEditAsync(FreshAuthIdentity actor,long id,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,true,ct);
+        var existing=await ReadEditable(conn,tx,id,false,ct);
+        await tx.CommitAsync(ct);
+        return existing?.Form;
+    }
+    public async Task<bool> UpdateKuwaitAsync(FreshAuthIdentity actor,FreshCustomerEditForm f,CancellationToken ct)
+    {
+        Validator.ValidateObject(f,new ValidationContext(f),true);
+        byte[] version;
+        try{version=Convert.FromBase64String(f.Version);}catch(FormatException){throw new ArgumentException("Invalid customer version.");}
+        if(version.Length!=8) throw new ArgumentException("Invalid customer version.");
+        var name=Clean(f.Name)??throw new ArgumentException("Name is required.");
+        var mobile=NormalizeKuwaitMobile(f.Mobile);
+        var alt=Clean(f.AlternateMobile) is string a?NormalizeKuwaitMobile(a):null;
+        if(alt==mobile) throw new ArgumentException("Alternate number must differ.");
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,true,ct);
+        var existing=await ReadEditable(conn,tx,f.CustomerId,true,ct);
+        if(existing is null) return false;
+        if(!version.SequenceEqual(Convert.FromBase64String(existing.Form.Version))) throw new FreshCustomerConflictException();
+        // Preserve any existing JSON properties outside the six editable address fields.
+        var address=existing.AddressJson is null?new System.Text.Json.Nodes.JsonObject():
+            (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(existing.AddressJson)!;
+        var parts=new Dictionary<string,string?> {["area"]=Clean(f.Area),["block"]=Clean(f.Block),
+            ["street"]=Clean(f.Street),["house"]=Clean(f.House),["apartment"]=Clean(f.Apartment),["notes"]=Clean(f.AddressNotes)};
+        foreach(var part in parts)
+        {
+            if(part.Value is null) address.Remove(part.Key);
+            else address[part.Key]=part.Value;
+        }
+        var json=address.Count==0?null:address.ToJsonString();
+        if(json?.Length>4000) throw new ArgumentException("Address too long.");
+        var changed=new List<string>();
+        void Changed(string field,string? old,string? next){if(old!=next) changed.Add(field);}
+        Changed("Name",existing.Form.Name,name);
+        Changed("NameAr",existing.Form.NameAr,Clean(f.NameAr));
+        Changed("Mobile",existing.Form.Mobile,mobile);
+        Changed("AlternateMobile",existing.Form.AlternateMobile,alt);
+        Changed("Notes",existing.Form.Notes,Clean(f.Notes));
+        if(!System.Text.Json.Nodes.JsonNode.DeepEquals(
+            existing.AddressJson is null?new System.Text.Json.Nodes.JsonObject():System.Text.Json.Nodes.JsonNode.Parse(existing.AddressJson),
+            json is null?new System.Text.Json.Nodes.JsonObject():System.Text.Json.Nodes.JsonNode.Parse(json))) changed.Add("Address");
+        if(changed.Count==0){await tx.CommitAsync(ct);return true;}
+        try
+        {
+            await using var cmd=new SqlCommand("""
+                UPDATE dbo.Customers SET Name=@name,NameAr=@nameAr,Mobile=@mobile,
+                    AlternateMobile=@alternate,AddressJson=@address,Notes=@notes
+                WHERE CustomerId=@id AND RowVersion=@version;
+                """,conn,tx);
+            cmd.Parameters.Add("@id",SqlDbType.BigInt).Value=f.CustomerId;
+            cmd.Parameters.Add("@version",SqlDbType.Timestamp,8).Value=version;
+            Param(cmd,"@name",SqlDbType.NVarChar,120,name);
+            Param(cmd,"@nameAr",SqlDbType.NVarChar,120,Clean(f.NameAr));
+            Param(cmd,"@mobile",SqlDbType.VarChar,16,mobile);
+            Param(cmd,"@alternate",SqlDbType.VarChar,16,alt);
+            Param(cmd,"@address",SqlDbType.NVarChar,4000,json);
+            Param(cmd,"@notes",SqlDbType.NVarChar,500,Clean(f.Notes));
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1) throw new FreshCustomerConflictException();
+            await using var audit=new SqlCommand("""
+                INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+                VALUES(@actor,109,3,@id,N'Customer.Update',@changes);
+                """,conn,tx);
+            audit.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            audit.Parameters.Add("@id",SqlDbType.BigInt).Value=f.CustomerId;
+            // Field names only; avoid copying contact/address data to an audit log.
+            Param(audit,"@changes",SqlDbType.NVarChar,4000,JsonSerializer.Serialize(new {Fields=changed}));
+            await audit.ExecuteNonQueryAsync(ct);
+            await tx.CommitAsync(ct);
+            return true;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
     }

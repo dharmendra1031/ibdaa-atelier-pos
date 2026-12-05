@@ -124,3 +124,47 @@ check(req(tailor,"/FreshAuth/Customers/Create")[0]==403,"Tailor customer creatio
 check(req(tailor,"/FreshAuth/Customers/Create",{"Name":"Blocked","Mobile":"98760002","__RequestVerificationToken":token(body)})[0]==403,"Tailor direct write accepted")
 check(req(browser(),"/FreshAuth/Customers/Index")[0]==302,"Anonymous customers accepted")
 print("CUSTOMER HTTP SMOKE PASS: Kuwait creation, normalized duplicate rejection, exact search, unsupported country, CSRF and tailor/anonymous isolation.")
+
+# Reuse the actual customer row and two form snapshots to verify optimistic concurrency.
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=98760001")
+row=next(row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI New Customer" in row)
+edit_path=html.unescape(re.search(r'href="([^"]*/Edit\?id=\d+)"',row).group(1))
+class Inputs(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.fields={}
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=="input" and a.get("name") in ("CustomerId","Version","Name","NameAr","Mobile","AlternateMobile","Area","Block","Street","House","Apartment","AddressNotes","Notes","__RequestVerificationToken"):
+            self.fields[a["name"]]=a.get("value","")
+def edit_form():
+    status,_,markup=req(b,edit_path)
+    check(status==200,"Edit page inaccessible")
+    parser=Inputs()
+    parser.feed(markup)
+    check(parser.fields.get("Version") and parser.fields.get("CustomerId"),"Missing edit version")
+    return parser.fields
+first,stale=edit_form(),edit_form()
+check(first["Name"]=="CI New Customer" and first["Area"]=="CI Area","Edit form not prefilled")
+first["Name"]="CI Edited Customer"
+first["Area"]="CI Edited Area"
+s,h,_=req(b,"/FreshAuth/Customers/Edit",first)
+check(s==302 and "/FreshAuth/Customers/Index" in h.get("Location",""),"Edit save failed")
+stale["Name"]="CI Stale Edit"
+s,_,body=req(b,"/FreshAuth/Customers/Edit",stale)
+check(s==409 and "Reload before editing" in body,"Stale edit not rejected")
+current=edit_form()
+check(current["Name"]=="CI Edited Customer" and current["Area"]=="CI Edited Area" and current["Version"]!=first["Version"],"Edited values or version mismatch")
+s,_,body=req(b,"/FreshAuth/Customers/Create")
+second={"Name":"CI Second Customer","Mobile":"98760002","__RequestVerificationToken":token(body)}
+check(req(b,"/FreshAuth/Customers/Create",second)[0]==302,"Second customer fixture failed")
+current["Mobile"]="٩٨٧٦٠٠٠٢"
+s,_,body=req(b,"/FreshAuth/Customers/Edit",current)
+check(s==200 and "already exists" in body,"Duplicate edit accepted")
+check(edit_form()["Mobile"]=="+96598760001","Duplicate changed stored phone")
+check(req(b,"/FreshAuth/Customers/Edit",{"CustomerId":first["CustomerId"]})[0]==400,"Edit missing CSRF accepted")
+check(req(tailor,edit_path)[0]==403,"Tailor edit view accepted")
+s,_,body=req(tailor,"/FreshAuth/Workspace")
+current["__RequestVerificationToken"]=token(body)
+check(req(tailor,"/FreshAuth/Customers/Edit",current)[0]==403,"Tailor edit POST accepted")
+print("CUSTOMER EDIT HTTP PASS: prefilled edit, atomic save, stale version conflict, duplicate rejection and permission checks.")

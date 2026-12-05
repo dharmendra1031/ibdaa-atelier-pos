@@ -53,3 +53,7 @@ V27 fresh SQL/HTTPS passed, legacy source validation failed on a fixed language-
 ## V29: acceptance corrections
 
 V28 passed through customer creation but search response assertion failed; raw HTML can encode the plus sign. Check the decoded visible table row, HTTP status and row count; add local mobile and name prefix checks. SQL postconditions remain required. Three legacy source assertions now verify both explicit route branches. Customer edit and non-Kuwait validation remain pending acceptance.
+
+## V30: Kuwait customer edit
+
+V29 CI 47506871068 and 47506870988 passed. Reuse the Kuwait create form and authorization ceiling for editing, revalidate actor in transaction, lock target and require the original eight-byte RowVersion. Duplicate mobile remains protected by unique constraint. No country/National ID writes or customer deletion. Preserve unknown JSON address properties. Audit field names only (no duplicated contact values); audit and update atomic. CI tests prefill, stale submission, duplicate edit, CSRF and Tailor denial, and checks final customer/audit and order counts. Full history presentation and other GCC validation remain pending. No additional tables or production changes.

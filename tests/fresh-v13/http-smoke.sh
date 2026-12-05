@@ -8,6 +8,8 @@ GRANT SELECT ON dbo.Users ([UserId],[UserName],[Role],[PermissionMask],[Grantabl
 GRANT SELECT ON dbo.Countries ([CountryId],[CountryCode],[IsActive]) TO ibdaa_ci_customer;
 GRANT SELECT ON dbo.Customers ([CustomerId],[Name],[NameAr],[Mobile]) TO ibdaa_ci_customer;
 GRANT SELECT ON dbo.Customers ([CountryId]) TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.Customers ([AlternateMobile],[AddressJson],[Notes],[RowVersion]) TO ibdaa_ci_customer;
+GRANT UPDATE ON dbo.Customers ([Name],[NameAr],[Mobile],[AlternateMobile],[AddressJson],[Notes]) TO ibdaa_ci_customer;
 GRANT INSERT ON dbo.Customers TO ibdaa_ci_customer;
 GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_customer;
 SQL
@@ -55,11 +57,17 @@ unset customer_password
 { cat concurrent-prefix.sql; cat <<'SQL'
 IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760001')<>1
  THROW 52201,'Duplicate/customer count mismatch',1;
-IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.Mobile='+96598760001' AND k.CountryCode='KW' AND c.Name=N'CI New Customer' AND c.NameAr=N'عميل تجريبي' AND JSON_VALUE(c.AddressJson,'$.area')=N'CI Area' AND c.ProtectedNationalId IS NULL)
+IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.Mobile='+96598760001' AND k.CountryCode='KW' AND c.Name=N'CI Edited Customer' AND c.NameAr=N'عميل تجريبي' AND JSON_VALUE(c.AddressJson,'$.area')=N'CI Edited Area' AND c.ProtectedNationalId IS NULL)
  THROW 52202,'Customer data mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=108 AND EntityType=3 AND Remarks=N'Customer.Create')<>1
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=108 AND EntityType=3 AND Remarks=N'Customer.Create')<>2
  THROW 52203,'Customer audit mismatch',1;
-PRINT 'PASS: one Kuwait customer and one audit; no duplicate posting';
+IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760002')<>1
+ THROW 52204,'Second customer fixture mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=109 AND EntityType=3 AND Remarks=N'Customer.Update')<>1
+ THROW 52205,'Customer edit audit mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.Orders)<>100001 OR (SELECT COUNT(*) FROM dbo.OrderItems)<>300003
+ THROW 52206,'Existing order history counts changed',1;
+PRINT 'PASS: two Kuwait customers, two create audits, one edit audit, existing order counts unchanged';
 SQL
 } > customer-verify.sql
 run_file customer-verify.sql

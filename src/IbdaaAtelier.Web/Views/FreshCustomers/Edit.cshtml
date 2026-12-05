@@ -1,0 +1,74 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshCustomerEditForm
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"تعديل العميل":"Edit customer";
+}
+<section class="card p-3">
+    <h1 class="h3">@(ar?"تعديل العميل":"Edit customer")</h1>
+    <p>@(ar?"الكويت فقط في هذه المرحلة":"Kuwait only in this development batch")</p>
+    <form method="post" asp-action="Edit" asp-antiforgery="true">
+        <input asp-for="CustomerId" type="hidden"/>
+        <input asp-for="Version" type="hidden"/>
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label asp-for="Name" class="form-label">@(ar?"الاسم بالإنجليزية":"English name")</label>
+                <input asp-for="Name" class="form-control"/>
+                <span asp-validation-for="Name" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="NameAr" class="form-label">@(ar?"الاسم بالعربية":"Arabic name")</label>
+                <input asp-for="NameAr" class="form-control"/>
+                <span asp-validation-for="NameAr" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="Mobile" class="form-label">@(ar?"الهاتف":"Mobile (+965)")</label>
+                <input asp-for="Mobile" class="form-control" dir="ltr" inputmode="tel"/>
+                <span asp-validation-for="Mobile" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="AlternateMobile" class="form-label">@(ar?"هاتف بديل":"Alternate mobile")</label>
+                <input asp-for="AlternateMobile" class="form-control" dir="ltr" inputmode="tel"/>
+                <span asp-validation-for="AlternateMobile" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="Area" class="form-label">@(ar?"المنطقة":"Area")</label>
+                <input asp-for="Area" class="form-control"/>
+                <span asp-validation-for="Area" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="Block" class="form-label">@(ar?"القطعة":"Block")</label>
+                <input asp-for="Block" class="form-control"/>
+                <span asp-validation-for="Block" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="Street" class="form-label">@(ar?"الشارع":"Street")</label>
+                <input asp-for="Street" class="form-control"/>
+                <span asp-validation-for="Street" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="House" class="form-label">@(ar?"المنزل":"House / building")</label>
+                <input asp-for="House" class="form-control"/>
+                <span asp-validation-for="House" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="Apartment" class="form-label">@(ar?"الشقة":"Apartment")</label>
+                <input asp-for="Apartment" class="form-control"/>
+                <span asp-validation-for="Apartment" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="AddressNotes" class="form-label">@(ar?"ملاحظات العنوان":"Address notes")</label>
+                <input asp-for="AddressNotes" class="form-control"/>
+                <span asp-validation-for="AddressNotes" class="text-danger"></span>
+            </div>
+            <div class="col-md-6">
+                <label asp-for="Notes" class="form-label">@(ar?"ملاحظات العميل":"Customer notes")</label>
+                <input asp-for="Notes" class="form-control"/>
+                <span asp-validation-for="Notes" class="text-danger"></span>
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ":"Save")</button>
+        <a asp-action="Index" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+    </form>
+</section>

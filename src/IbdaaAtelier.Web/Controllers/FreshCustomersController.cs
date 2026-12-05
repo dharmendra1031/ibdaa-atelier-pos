@@ -42,4 +42,41 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid customer details");}
         return View(form);
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Edit(long id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null || !FreshCustomerService.CanCreate(actor)) return StatusCode(403);
+        if(!ModelState.IsValid || id<=0) return BadRequest();
+        try
+        {
+            var form=await customers.GetEditAsync(actor,id,ct);
+            return form is null?NotFound():View(form);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(FreshCustomerEditForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null || !FreshCustomerService.CanCreate(actor)) return StatusCode(403);
+        if(!ModelState.IsValid) return View(form);
+        try
+        {
+            if(!await customers.UpdateKuwaitAsync(actor,form,ct)) return NotFound();
+            return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeKuwaitMobile(form.Mobile)});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCustomerConflictException)
+        {
+            Response.StatusCode=409;
+            ModelState.AddModelError("","Customer changed. Reload before editing / تم تعديل العميل، أعد تحميل الصفحة");
+        }
+        catch(FreshCustomerDuplicateException){ModelState.AddModelError(nameof(form.Mobile),"This mobile number already exists / رقم الهاتف موجود مسبقاً");}
+        catch(ArgumentException){ModelState.AddModelError(nameof(form.Mobile),"Enter valid Kuwait mobile details / أدخل رقم هاتف كويتي صحيح");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid customer details");}
+        return View(form);
+    }
 }
