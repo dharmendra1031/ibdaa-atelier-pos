@@ -1,0 +1,24 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshProductDetail
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"تفاصيل المنتج":"Product details";
+}
+<section class="card p-3">
+    <h1 class="h3">@Model.Product.Code — @(ar?Model.Product.NameAr:Model.Product.Name)</h1>
+    <p>@Model.Product.Name / @Model.Product.NameAr</p>
+    <p>@(ar?"السعر":"Regular price"): <span dir="ltr">@Model.Product.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></p>
+    <p>@(ar?"سعر الخصم":"Discount price"): <span dir="ltr">@(Model.Product.Discount?.ToString("0.000",CultureInfo.InvariantCulture)??"—") KWD</span></p>
+    <p>@(Model.Product.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</p>
+    @if(!Model.Product.Active){<a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"تعديل المسودة":"Edit draft")</a>}
+    <h2 class="h5 mt-3">@(ar?"المقاسات والألوان":"Sizes and colours")</h2>
+    <ul>@foreach(var o in Model.Options.Take(200)){<li>@(o.Type==1?(ar?"مقاس":"Size"):(ar?"لون":"Colour")) — @(ar?o.NameAr:o.Name) — @(o.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</li>}</ul>
+    @if(Model.Options.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 options")</p>}
+    <h2 class="h5">@(ar?"القياسات":"Measurement definitions")</h2>
+    <ul>@foreach(var m in Model.Fields.Take(200)){<li>@(ar?m.NameAr:m.Name) @m.Unit — @(m.Required?(ar?"مطلوب":"Required"):(ar?"اختياري":"Optional")) — @(m.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</li>}</ul>
+    @if(Model.Fields.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 fields")</p>}
+    <p>@(ar?"سجلات الصور":"Image records"): @Model.ImageCount</p>
+    <p>@(ar?"قيم جدول المقاسات":"Size chart values"): @Model.ChartCount</p>
+    <p>@(ar?"دليل القياس":"Size guide"): @(Model.Guide??"—")</p>
+    <a asp-action="Index">@(ar?"المنتجات":"Products")</a>
+</section>

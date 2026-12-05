@@ -84,6 +84,9 @@ if (freshAuthEnabled)
     var nationalIdKey=builder.Configuration["FreshAuth:NationalIdKey"]
         ?? throw new InvalidOperationException("Fresh National ID development key required.");
     builder.Services.AddSingleton(new FreshCustomerService(customerConnection,new FreshNationalIdProtector(nationalIdKey)));
+    var catalogueConnection=builder.Configuration.GetConnectionString("FreshCatalogue")
+        ?? throw new InvalidOperationException("FreshCatalogue connection is required.");
+    builder.Services.AddSingleton(new FreshProductService(catalogueConnection));
     builder.Services.AddAuthentication().AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
 }
 builder.Services.AddAuthorization();

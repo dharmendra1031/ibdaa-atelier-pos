@@ -19,6 +19,26 @@ SQL
 } > customer-ci.sql
 run_file customer-ci.sql
 
+catalogue_password="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(18))')aA1"
+echo "::add-mask::$catalogue_password"
+query "CREATE LOGIN ibdaa_ci_catalogue WITH PASSWORD='$catalogue_password';"
+{ cat concurrent-prefix.sql; cat <<'SQL'
+CREATE USER ibdaa_ci_catalogue FOR LOGIN ibdaa_ci_catalogue;
+ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.Users ([UserId],[UserName],[Role],[PermissionMask],[GrantablePermissionMask],[AuthVersion],[IsActive],[LockedUntilUtc]) TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.Categories TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.Products TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.ProductImages TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.ProductOptions TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.MeasurementDefinitions TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.SizeGuides TO ibdaa_ci_catalogue;
+GRANT SELECT ON dbo.SizeChartValues TO ibdaa_ci_catalogue;
+GRANT UPDATE ON dbo.Products ([Name],[NameAr],[RegularPrice],[DiscountPrice]) TO ibdaa_ci_catalogue;
+GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_catalogue;
+SQL
+} > catalogue-ci.sql
+run_file catalogue-ci.sql
+
 # HTTPS loopback only; never a live deployment. Keep cleanup within a subshell.
 (
   set -euo pipefail
@@ -47,6 +67,7 @@ run_file customer-ci.sql
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshLifecycle="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshCustomers="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_customer;Password=$customer_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
+    ConnectionStrings__FreshCatalogue="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_catalogue;Password=$catalogue_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     dotnet bin/Release/net10.0/IbdaaAtelier.Web.dll >"$http_work/web.log" 2>&1 &
   web_pid=$!
   ready=0
@@ -109,3 +130,31 @@ PRINT 'PASS: seven customer creates, six edits, protected Oman ID and denied ID 
 SQL
 } > customer-verify.sql
 run_file customer-verify.sql
+
+unset catalogue_password
+{ cat concurrent-prefix.sql; cat <<'SQL'
+IF (SELECT COUNT(*) FROM dbo.Products)<>45 OR EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1) THROW 52300,'Catalogue activation or count changed',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='IBD-WEB-001' AND Name=N'CI Edited Djellaba' AND RegularPrice=21.125 AND DiscountPrice=19.500) THROW 52301,'Draft edit not persisted',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=110 AND EntityType=4 AND Remarks=N'Product.DraftUpdate')<>1 THROW 52302,'Draft audit mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE ProductCode='IBD-WEB-001' AND ProductName=N'Al Fursan Djellaba') THROW 52303,'Historical product snapshot changed',1;
+IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions)<>232 THROW 52304,'Measurement definitions changed',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ EXEC(N'UPDATE dbo.Products SET IsActive=1 WHERE ProductCode=''IBD-WEB-001''');
+ THROW 52305,'Activation permission accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ EXEC(N'SELECT TOP(1) Mobile FROM dbo.Customers');
+ THROW 52306,'Customer contact read accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+PRINT 'PASS: all 45 products inactive, one draft edit/audit, original history retained, activation and customer data denied';
+SQL
+} > catalogue-verify.sql
+run_file catalogue-verify.sql

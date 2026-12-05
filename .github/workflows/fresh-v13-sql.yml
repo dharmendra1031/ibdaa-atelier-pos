@@ -10,6 +10,8 @@ on:
       - 'src/IbdaaAtelier.Web/Data/Fresh/**'
       - 'src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs'
       - 'src/IbdaaAtelier.Web/Controllers/FreshCustomersController.cs'
+      - 'src/IbdaaAtelier.Web/Controllers/FreshProductsController.cs'
+      - 'src/IbdaaAtelier.Web/Views/FreshProducts/**'
       - 'src/IbdaaAtelier.Web/Views/FreshCustomers/**'
       - 'src/IbdaaAtelier.Web/Program.cs'
       - 'src/IbdaaAtelier.Web/Views/Auth/Login.cshtml'

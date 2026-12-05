@@ -15,7 +15,11 @@
         {
             <a asp-controller="FreshCustomers" asp-action="Index" class="btn btn-primary mb-3">@(ar ? "العملاء" : "Customers")</a>
         }
-        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. العملاء (دول الخليج) متاحون؛ الوحدات الأخرى غير متصلة بعد." : "Development only. Customer Master (GCC) available; other modules are not connected yet.")</p>
+        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManage(Model))
+        {
+            <a asp-controller="FreshProducts" asp-action="Index" class="btn btn-primary mb-3">@(ar ? "المنتجات" : "Product Master")</a>
+        }
+        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. العملاء ومراجعة الكتالوج متاحان؛ نقطة البيع غير متصلة بعد." : "Development only. Customer Master and catalogue review available; POS not connected yet.")</p>
         <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
             <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>
         </form>

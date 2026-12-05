@@ -1,0 +1,23 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshProductEditForm
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"تعديل المسودة":"Edit draft";
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <p>@(ar?"يبقى المنتج غير نشط":"Product remains inactive")</p>
+    <form method="post" asp-action="Edit" asp-antiforgery="true">
+        <input asp-for="ProductId" type="hidden"/>
+        <input asp-for="Version" type="hidden"/>
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div class="row g-3">
+            <div class="col-md-6"><label asp-for="Name">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control"/></div>
+            <div class="col-md-6"><label asp-for="NameAr">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control"/></div>
+            <div class="col-md-6"><label asp-for="RegularPrice">@(ar?"السعر":"Regular price") KWD</label><input asp-for="RegularPrice" type="number" step="0.001" min="0.001" class="form-control" dir="ltr"/></div>
+            <div class="col-md-6"><label asp-for="DiscountPrice">@(ar?"سعر الخصم":"Discount price") KWD</label><input asp-for="DiscountPrice" type="number" step="0.001" min="0.001" class="form-control" dir="ltr"/></div>
+        </div>
+        <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ":"Save")</button>
+        <a asp-action="Detail" asp-route-id="@Model.ProductId" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+    </form>
+</section>

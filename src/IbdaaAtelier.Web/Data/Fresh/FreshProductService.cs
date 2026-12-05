@@ -1,0 +1,162 @@
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+
+namespace IbdaaAtelier.Web.Data.Fresh;
+
+public sealed record FreshProductRow(int Id,string Code,string Name,string NameAr,string Category,byte Type,decimal Price,decimal? Discount,bool Active);
+public sealed record FreshProductPage(string Search,IReadOnlyList<FreshProductRow> Rows,int? Before);
+public sealed record FreshCatalogueField(string Name,string NameAr,string? Unit,byte InputType,bool Required,bool Active);
+public sealed record FreshCatalogueOption(byte Type,string Name,string NameAr,bool Active);
+public sealed class FreshProductEditForm
+{
+    [Range(1,int.MaxValue)] public int ProductId {get;set;}
+    [Required,StringLength(24)] public string Version {get;set;}="";
+    [Required,StringLength(150)] public string Name {get;set;}="";
+    [Required,StringLength(150)] public string NameAr {get;set;}="";
+    [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal RegularPrice {get;set;}
+    [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal? DiscountPrice {get;set;}
+}
+public sealed record FreshProductDetail(FreshProductRow Product,FreshProductEditForm Form,IReadOnlyList<FreshCatalogueOption> Options,IReadOnlyList<FreshCatalogueField> Fields,int ImageCount,int ChartCount,string? Guide);
+public sealed class FreshProductConflictException:Exception { }
+public sealed class FreshProductService
+{
+    private readonly string cs;
+    public FreshProductService(string connectionString)
+    {
+        var b=new SqlConnectionStringBuilder(connectionString);
+        if(b.InitialCatalog!="IbdaaAtelier_Fresh_Dev" || b.IntegratedSecurity || b.UserID!="ibdaa_ci_catalogue")
+            throw new InvalidOperationException("Isolated catalogue connection required.");
+        cs=connectionString;
+    }
+    public static bool CanManage(FreshAuthIdentity a)=>
+        (a.Role is FreshRole.Owner or FreshRole.Admin) && FreshAuthorization.Can(a,FreshPermission.ManageCatalog);
+    private static async Task Check(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,CancellationToken ct)
+    {
+        if(!CanManage(actor))throw new UnauthorizedAccessException();
+        await using var cmd=new SqlCommand("""
+            SELECT UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc
+            FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@id;
+            """,conn,tx);
+        cmd.Parameters.Add("@id",SqlDbType.Int).Value=actor.UserId;
+        await using var rd=await cmd.ExecuteReaderAsync(ct);
+        if(!await rd.ReadAsync(ct)||!rd.GetBoolean(5)||(!rd.IsDBNull(6)&&rd.GetDateTime(6)>DateTime.UtcNow)||
+            new FreshAuthIdentity(actor.UserId,rd.GetString(0),(FreshRole)rd.GetByte(1),(FreshPermission)rd.GetInt64(2),
+                (FreshPermission)rd.GetInt64(3),rd.GetInt32(4))!=actor)throw new UnauthorizedAccessException();
+    }
+    private static FreshProductRow Row(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),
+        rd.GetString(4),rd.GetByte(5),rd.GetDecimal(6),rd.IsDBNull(7)?null:rd.GetDecimal(7),rd.GetBoolean(8));
+    private static void Id(SqlCommand cmd,string name,int? id)=>cmd.Parameters.Add(name,SqlDbType.Int).Value=(object?)id??DBNull.Value;
+    public async Task<FreshProductPage> SearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct)
+    {
+        search=search?.Trim()??"";
+        if(search.Length>100||before is <=0)throw new ArgumentException("Invalid search.");
+        var pattern=search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        await using var cmd=new SqlCommand("""
+            SELECT TOP(26) p.ProductId,p.ProductCode,p.Name,p.NameAr,c.Name,p.ProductType,p.RegularPrice,p.DiscountPrice,p.IsActive
+            FROM dbo.Products p JOIN dbo.Categories c ON p.CategoryId=c.CategoryId AND p.CategoryType=c.CategoryType
+            WHERE (@before IS NULL OR p.ProductId<@before) AND
+                (p.ProductCode LIKE @pattern ESCAPE '~' OR p.Name LIKE @pattern ESCAPE '~' OR p.NameAr LIKE @pattern ESCAPE '~')
+            ORDER BY p.ProductId DESC;
+            """,conn,tx);
+        Id(cmd,"@before",before);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,201).Value=pattern;
+        var rows=new List<FreshProductRow>();
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))rows.Add(Row(rd));
+        await tx.CommitAsync(ct);
+        var page=rows.Take(25).ToList();
+        return new(search,page,rows.Count>25?page[^1].Id:null);
+    }
+    public async Task<FreshProductDetail?> DetailAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        FreshProductRow row;FreshProductEditForm form;int category;string? guide;
+        await using(var cmd=new SqlCommand("""
+            SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,c.Name,p.ProductType,p.RegularPrice,p.DiscountPrice,p.IsActive,
+                p.RowVersion,p.CategoryId,g.Name
+            FROM dbo.Products p JOIN dbo.Categories c ON p.CategoryId=c.CategoryId AND p.CategoryType=c.CategoryType
+            LEFT JOIN dbo.SizeGuides g ON g.SizeGuideId=p.SizeGuideId WHERE p.ProductId=@id;
+            """,conn,tx))
+        {
+            Id(cmd,"@id",id);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            if(!await rd.ReadAsync(ct))return null;
+            row=Row(rd);category=rd.GetInt32(10);guide=rd.IsDBNull(11)?null:rd.GetString(11);
+            form=new(){ProductId=id,Name=row.Name,NameAr=row.NameAr,RegularPrice=row.Price,DiscountPrice=row.Discount,Version=Convert.ToBase64String((byte[])rd.GetValue(9))};
+        }
+        var options=new List<FreshCatalogueOption>();var fields=new List<FreshCatalogueField>();
+        await using(var cmd=new SqlCommand("""
+            SELECT TOP(201) OptionType,Name,NameAr,IsActive FROM dbo.ProductOptions
+            WHERE ProductId=@id ORDER BY OptionType,DisplayOrder,OptionId;
+            """,conn,tx))
+        {
+            Id(cmd,"@id",id);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            while(await rd.ReadAsync(ct))options.Add(new(rd.GetByte(0),rd.GetString(1),rd.GetString(2),rd.GetBoolean(3)));
+        }
+        await using(var cmd=new SqlCommand("""
+            SELECT TOP(201) Name,NameAr,Unit,InputType,IsRequired,IsActive FROM dbo.MeasurementDefinitions
+            WHERE ProductId=@id OR (ProductId IS NULL AND CategoryId=@category)
+            ORDER BY DisplayOrder,MeasurementId;
+            """,conn,tx))
+        {
+            Id(cmd,"@id",id);Id(cmd,"@category",category);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            while(await rd.ReadAsync(ct))fields.Add(new(rd.GetString(0),rd.GetString(1),rd.IsDBNull(2)?null:rd.GetString(2),rd.GetByte(3),rd.GetBoolean(4),rd.GetBoolean(5)));
+        }
+        int images,charts;
+        await using(var cmd=new SqlCommand("""
+            SELECT (SELECT COUNT(*) FROM dbo.ProductImages WHERE ProductId=@id),
+                   (SELECT COUNT(*) FROM dbo.SizeChartValues WHERE ProductId=@id);
+            """,conn,tx))
+        {
+            Id(cmd,"@id",id);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            await rd.ReadAsync(ct);images=rd.GetInt32(0);charts=rd.GetInt32(1);
+        }
+        await tx.CommitAsync(ct);
+        return new(row,form,options,fields,images,charts,guide);
+    }
+    public async Task<bool> UpdateDraftAsync(FreshAuthIdentity actor,FreshProductEditForm form,CancellationToken ct)
+    {
+        Validator.ValidateObject(form,new ValidationContext(form),true);
+        byte[] version;
+        try{version=Convert.FromBase64String(form.Version);}catch(FormatException){throw new ArgumentException("Invalid version.");}
+        if(version.Length!=8)throw new ArgumentException("Invalid version.");
+        var name=form.Name.Trim();var nameAr=form.NameAr.Trim();
+        if(name.Length==0||nameAr.Length==0||form.RegularPrice<=0||decimal.Round(form.RegularPrice,3)!=form.RegularPrice||
+            (form.DiscountPrice is decimal discount && (discount<=0||discount>=form.RegularPrice||decimal.Round(discount,3)!=discount)))
+            throw new ArgumentException("Use valid names and KWD prices with at most three decimal places; discount must be lower than regular price.");
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        await using var cmd=new SqlCommand("""
+            UPDATE dbo.Products SET Name=@name,NameAr=@ar,RegularPrice=@price,DiscountPrice=@discount
+            WHERE ProductId=@id AND IsActive=0 AND RowVersion=@version;
+            """,conn,tx);
+        Id(cmd,"@id",form.ProductId);
+        cmd.Parameters.Add("@name",SqlDbType.NVarChar,150).Value=name;
+        cmd.Parameters.Add("@ar",SqlDbType.NVarChar,150).Value=nameAr;
+        cmd.Parameters.Add("@version",SqlDbType.Binary,8).Value=version;
+        var price=cmd.Parameters.Add("@price",SqlDbType.Decimal);price.Precision=18;price.Scale=3;price.Value=form.RegularPrice;
+        var sale=cmd.Parameters.Add("@discount",SqlDbType.Decimal);sale.Precision=18;sale.Scale=3;sale.Value=(object?)form.DiscountPrice??DBNull.Value;
+        if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new FreshProductConflictException();
+        await using var audit=new SqlCommand("""
+            INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+            VALUES(@actor,110,4,@id,N'Product.DraftUpdate',@changes);
+            """,conn,tx);
+        Id(audit,"@actor",actor.UserId);audit.Parameters.Add("@id",SqlDbType.BigInt).Value=form.ProductId;
+        audit.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=JsonSerializer.Serialize(new {Name=name,NameAr=nameAr,form.RegularPrice,form.DiscountPrice});
+        await audit.ExecuteNonQueryAsync(ct);
+        await tx.CommitAsync(ct);return true;
+    }
+}

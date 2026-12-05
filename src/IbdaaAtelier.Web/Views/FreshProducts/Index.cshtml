@@ -1,0 +1,22 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshProductPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"المنتجات":"Product Master";
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <p>@(ar?"مراجعة الكتالوج قبل التفعيل":"Review imported catalogue before activation")</p>
+    <form method="get" asp-action="Index" class="d-flex gap-2 my-3">
+        <input name="search" value="@Model.Search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" placeholder="@(ar?"الاسم أو الرمز":"Name or product code")"/>
+        <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
+    </form>
+    <div class="table-responsive"><table class="table">
+    <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th></tr></thead>
+    <tbody>@foreach(var p in Model.Rows){
+        <tr><td><a asp-action="Detail" asp-route-id="@p.Id">@p.Code</a></td><td>@(ar?p.NameAr:p.Name)</td><td>@p.Category</td>
+        <td dir="ltr">@p.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td>@(p.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</td></tr>
+    }</tbody></table></div>
+    @if(Model.Before.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-before="@Model.Before">@(ar?"التالي":"Next")</a>}
+    <a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"رجوع":"Back")</a>
+</section>
