@@ -184,3 +184,5 @@ PRINT 'PASS: duplicate replay, conflict rejection, late expense rejection, atomi
 SQL
 run_file finance-verify.sql
 echo 'FINANCIAL SAFETY CONTRACT SMOKE PASS (reference SQL transactions only)'
+
+source "$GITHUB_WORKSPACE/tests/fresh-v13/security-performance.sh"
