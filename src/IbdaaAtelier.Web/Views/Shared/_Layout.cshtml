@@ -3,7 +3,7 @@
     var isArabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
     var authenticated = User.Identity?.IsAuthenticated == true;
     var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
-    var fresh = controller is "FreshAuth" or "FreshCustomers" or "FreshProducts";
+    var fresh = controller is "FreshAuth" or "FreshCustomers" or "FreshProducts" or "FreshPos";
     var currentUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
     var areaLabel = controller switch
     {

@@ -42,6 +42,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-draft-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-chart-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-measure-edit.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-activate.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
@@ -192,11 +193,11 @@ run_file customer-verify.sql
 
 unset catalogue_password
 { cat concurrent-prefix.sql; cat <<'SQL'
-IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1) THROW 52300,'Catalogue activation or count changed',1;
+IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR (SELECT COUNT(*) FROM dbo.Products WHERE IsActive=1)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND IsActive=1) THROW 52300,'Catalogue activation or count changed',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='IBD-WEB-001' AND Name=N'CI Edited Djellaba' AND RegularPrice=21.125 AND DiscountPrice=19.500) THROW 52301,'Draft edit not persisted',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=110 AND EntityType=4 AND Remarks=N'Product.DraftUpdate')<>1 THROW 52302,'Draft audit mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE ProductCode='IBD-WEB-001' AND ProductName=N'Al Fursan Djellaba') THROW 52303,'Historical product snapshot changed',1;
-IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions)<>235 THROW 52304,'Measurement definitions changed',1;
+IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions)<>236 THROW 52304,'Measurement definitions changed',1;
 EXECUTE AS USER='ibdaa_ci_catalogue';
 BEGIN TRY
  EXEC(N'UPDATE dbo.Products SET IsActive=1 WHERE ProductCode=''IBD-WEB-001''');
@@ -213,9 +214,9 @@ BEGIN CATCH
  IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
 END CATCH;
 REVERT;
-IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR EXISTS(SELECT 1 FROM dbo.Categories WHERE IsActive=1) THROW 52307,'Category count/activation mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR (SELECT COUNT(*) FROM dbo.Categories WHERE IsActive=1)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Categories c JOIN dbo.Products p ON p.CategoryId=c.CategoryId WHERE p.ProductCode='CI-SERVICE' AND c.IsActive=1) THROW 52307,'Category count/activation mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Categories c JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId WHERE c.Name=N'CI Child Category' AND p.Name=N'CI Product Category' AND c.CategoryType=p.CategoryType) THROW 52308,'Parent category mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.Products WHERE ProductCode IN('CI-READY','CI-MADE','CI-SERVICE') AND IsActive=0)<>3 THROW 52309,'Draft creation mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.Products WHERE ProductCode IN('CI-READY','CI-MADE') AND IsActive=0)<>2 THROW 52309,'Draft creation mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND ProductType=3 AND CategoryType=2 AND EstimatedMinutes=30 AND RegularPrice=5.125) THROW 52310,'Service type or price mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=111 AND EntityType=5 AND Remarks=N'Category.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=112 AND EntityType=4 AND Remarks=N'Product.DraftCreate')<>3 THROW 52311,'Draft create audit mismatch',1;
 EXECUTE AS USER='ibdaa_ci_catalogue';
@@ -234,7 +235,7 @@ BEGIN CATCH
  IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
 END CATCH;
 REVERT;
-PRINT 'PASS: 48 inactive products, 8 inactive categories, draft create audits, historical snapshots, direct insert and activation denied';
+PRINT 'PASS: 48 products, only CI-SERVICE active, draft create audits, historical snapshots, direct insert and activation denied';
 SQL
 } > catalogue-verify.sql
 run_file catalogue-verify.sql
@@ -244,7 +245,7 @@ IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions WHERE FieldCode IN('CI_CHEST
 IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Categories c ON c.CategoryId=m.CategoryId WHERE c.Name=N'CI Child Category' AND m.FieldCode='CI_CHEST' AND m.Unit='cm' AND m.MinValue=40 AND m.MaxValue=170 AND m.IsRequired=1 AND m.ProductId IS NULL) THROW 52334,'Category measurement mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Products p ON p.ProductId=m.ProductId WHERE p.ProductCode='CI-MADE' AND m.FieldCode='CI_STYLE' AND m.InputType=3 AND JSON_VALUE(m.OptionsJson,'$[0]')='Classic' AND JSON_VALUE(m.OptionsJson,'$[1]')='Modern') THROW 52335,'Selection mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ProductOptions o JOIN dbo.Products p ON p.ProductId=o.ProductId WHERE p.ProductCode='CI-MADE' AND o.IsActive=0 AND ((o.OptionType=1 AND o.Name=N'CI XL' AND o.HexCode IS NULL) OR (o.OptionType=2 AND o.Name=N'CI Blue' AND o.HexCode='#123ABC')))<>2 THROW 52336,'Options mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=113 AND Remarks=N'Measurement.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=114 AND Remarks=N'Option.DraftCreate')<>2 THROW 52337,'Config audit mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=113 AND Remarks=N'Measurement.DraftCreate')<>4 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=114 AND Remarks=N'Option.DraftCreate')<>2 THROW 52337,'Config audit mismatch',1;
 EXECUTE AS USER='ibdaa_ci_catalogue';
 BEGIN TRY
  EXEC(N'UPDATE dbo.MeasurementDefinitions SET IsActive=1 WHERE FieldCode=''CI_CHEST''');
@@ -327,7 +328,7 @@ BEGIN CATCH
  IF ERROR_NUMBER()<>52350 BEGIN REVERT; THROW; END;
 END CATCH;
 REVERT;
-IF EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1) THROW 52361,'Product activated',1;
+IF (SELECT COUNT(*) FROM dbo.Products WHERE IsActive=1)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND IsActive=1) THROW 52361,'Product activated',1;
 IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 52362,'Table count changed',1;
 PRINT 'PASS: one chart cell, two audits, foreign field/size, colour, text and direct write denied; 23 tables';
 SQL
@@ -368,16 +369,29 @@ SQL
 run_file catalogue-measure-edit-verify.sql
 
 { cat concurrent-prefix.sql; cat <<'SQL'
-IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1)
+IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR (SELECT COUNT(*) FROM dbo.Products WHERE IsActive=1)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND IsActive=1)
     THROW 52380,'Activation review changed product state',1;
-IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR EXISTS(SELECT 1 FROM dbo.Categories WHERE IsActive=1)
+IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR (SELECT COUNT(*) FROM dbo.Categories WHERE IsActive=1)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Categories c JOIN dbo.Products p ON p.CategoryId=c.CategoryId WHERE p.ProductCode='CI-SERVICE' AND c.IsActive=1)
     THROW 52381,'Activation review changed category state',1;
 IF EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE FieldCode IN('CI_CHEST','CI_NOTES','CI_STYLE') AND IsActive=1)
     THROW 52382,'Activation review changed field state',1;
 IF EXISTS(SELECT 1 FROM dbo.ProductOptions o JOIN dbo.Products p ON p.ProductId=o.ProductId WHERE p.ProductCode='CI-MADE' AND o.IsActive=1)
     THROW 52383,'Activation review changed option state',1;
 IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 52384,'Table count changed',1;
-PRINT 'PASS: activation review kept 48 products and 8 categories inactive; draft fields/options unchanged; 23 tables';
+PRINT 'PASS: only CI-SERVICE and its category active; other draft fields/options unchanged; 23 tables';
 SQL
 } > catalogue-activation-review-verify.sql
 run_file catalogue-activation-review-verify.sql
+
+{ cat concurrent-prefix.sql; cat <<'SQL'
+DECLARE @product int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-SERVICE');
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=117 AND EntityId=@product AND Remarks=N'Product.Activate')<>1
+    THROW 52413,'Activation audit mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE ProductId=@product AND FieldCode='CI_SERVICE_LENGTH' AND IsActive=1)
+    THROW 52414,'Service measurement not active',1;
+IF EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode LIKE 'IBD-WEB-%' AND IsActive=1)
+    THROW 52415,'Unreviewed imported product activated',1;
+PRINT 'PASS: atomic service activation, one audit, active measurement, all 45 imported products remain inactive';
+SQL
+} > catalogue-activate-verify.sql
+run_file catalogue-activate-verify.sql

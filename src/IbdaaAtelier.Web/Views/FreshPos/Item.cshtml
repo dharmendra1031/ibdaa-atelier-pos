@@ -1,0 +1,33 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshPosItem
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";
+    string Num(decimal? n)=>n?.ToString("0.00",CultureInfo.InvariantCulture)??"";
+}
+<section class="card p-3">
+<h1 class="h3">@(ar?Model.Product.NameAr:Model.Product.Name)</h1>
+<p dir="ltr">@Model.Product.Code — @Model.Product.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</p>
+@if(Model.Options.Any(o=>o.Type==1)){
+<form method="get" asp-action="Item" class="d-flex gap-2">
+<input type="hidden" name="id" value="@Model.Product.Id"/>
+<label for="size">@(ar?"المقاس":"Size")</label>
+<select id="size" name="sizeId" class="form-select"><option value="">@(ar?"بدون مقاس":"No size")</option>
+@foreach(var o in Model.Options.Where(o=>o.Type==1)){<option value="@o.Id" selected="@(o.Id==Model.SizeId)">@(ar?o.NameAr:o.Name)</option>}
+</select><button class="btn btn-outline-primary">@(ar?"تحميل القياسات":"Load size measurements")</button>
+</form>}
+@if(Model.Options.Any(o=>o.Type==2)){
+<label for="colour">@(ar?"اللون":"Colour")</label>
+<select id="colour" class="form-select"><option value="">@(ar?"اختيار اللون":"Select colour")</option>
+@foreach(var o in Model.Options.Where(o=>o.Type==2)){<option value="@o.Id">@(ar?o.NameAr:o.Name)</option>}</select>}
+<div class="row g-3 mt-2">
+@foreach(var m in Model.Fields){
+<div class="col-md-6" data-field-id="@m.Id">
+<label for="m-@m.Id">@(ar?m.NameAr:m.Name) @m.Unit @(m.Required?"*":"")</label>
+@if(m.Type==1){<input id="m-@m.Id" class="form-control" type="number" step="0.01" min="@Num(m.Min)" max="@Num(m.Max)" value="@Num(m.Suggested)" required="@m.Required" dir="ltr"/>}
+else if(m.Type==2){<input id="m-@m.Id" class="form-control" maxlength="500" required="@m.Required"/>}
+else{<select id="m-@m.Id" class="form-select" required="@m.Required"><option value="">—</option>@foreach(var choice in m.Choices){<option>@choice</option>}</select>}
+</div>}
+</div>
+<p class="alert alert-info mt-3">@(ar?"اختيار المنتج والقياسات متاح؛ حفظ الطلب والدفع لم يتم ربطهما بعد.":"Product and measurement selection available; order posting and payment are not connected yet.")</p>
+<a asp-action="Index" class="btn btn-outline-secondary">@(ar?"المنتجات":"Products")</a>
+</section>

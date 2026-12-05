@@ -464,7 +464,7 @@ def activation_id(code):
 def review(code):
     path="/FreshAuth/Products/ActivationReview?id="+activation_id(code)
     s,_,markup=req(owner_browser,path)
-    check(s==200 and "Activation disabled" in markup and "Inactive" in markup,"Activation review response")
+    check(s==200 and "Activation requires confirmation" in markup and "Inactive" in markup,"Activation review response")
     results=dict(re.findall(r'data-check="([^"]+)" data-result="([^"]+)"',markup))
     check(len(results)==14,"Incomplete activation checklist")
     return path,results
@@ -529,3 +529,29 @@ for client in (b,tailor,admin):
 check(req(browser(),gallery_path)[0]==302,"Anonymous gallery")
 check(req(owner_browser,"/FreshAuth/Products/GalleryImage?id="+original_id+"&imageId=2147483647")[0]==404,"Unknown image exposed")
 print("GALLERY HTTP PASS: catalogue access restrictions and missing-image protection.")
+
+# Actual scoped activation and POS read/binding, no order posting yet.
+service_id=activation_id("CI-SERVICE")
+add_measure(service_id,False,"CI_SERVICE_LENGTH",1,MinValue="10",MaxValue="150")
+pos_path="/FreshAuth/Pos/Index"
+check(req(b,pos_path)[0]==200,"Cashier POS denied")
+check("CI-SERVICE" not in req(b,pos_path)[2],"Draft service visible")
+s,_,markup=req(owner_browser,"/FreshAuth/Products/ActivationReview?id="+service_id)
+activation={"id":service_id,"confirmed":"true","__RequestVerificationToken":token(markup)}
+check(req(owner_browser,"/FreshAuth/Products/Activate",dict(activation,confirmed="false"))[0]==400,"Unconfirmed activation accepted")
+check(req(owner_browser,"/FreshAuth/Products/Activate",{"id":service_id,"confirmed":"true"})[0]==400,"Activation CSRF accepted")
+check(req(owner_browser,"/FreshAuth/Products/Activate",dict(activation,id=made_id))[0]==400,"Garment without originals activated")
+for client in (b,tailor,admin):
+    s,_,markup=req(client,"/FreshAuth/Workspace")
+    check(req(client,"/FreshAuth/Products/Activate",dict(activation,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized activation")
+check(req(owner_browser,"/FreshAuth/Products/Activate",activation)[0]==302,"Service activation failed")
+check(req(owner_browser,"/FreshAuth/Products/Activate",activation)[0]==302,"Activation replay failed")
+s,_,markup=req(b,pos_path)
+check(s==200 and "CI-SERVICE" in markup and "5.125" in markup and "CI-MADE" not in markup and "IBD-WEB-001" not in markup,"Active POS catalogue mismatch")
+s,_,markup=req(b,"/FreshAuth/Pos/Item?id="+service_id)
+check(s==200 and "CI_SERVICE_LENGTH" in markup and 'min="10.00"' in markup and 'max="150.00"' in markup,"Dynamic POS field not bound")
+check(req(b,"/FreshAuth/Pos/Item?id="+made_id)[0]==404,"Draft POS item exposed")
+check(req(b,"/FreshAuth/Pos/Item?id="+service_id+"&sizeId="+size_ids[0])[0]==400,"Foreign size accepted")
+check(req(tailor,pos_path)[0]==403,"Tailor POS access")
+check(req(browser(),pos_path)[0]==302,"Anonymous POS access")
+print("ACTUAL ACTIVATION AND POS HTTP PASS: one approved service activated, cashier active catalogue and numeric fields, replay and permission safeguards.")

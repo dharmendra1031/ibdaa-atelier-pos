@@ -292,4 +292,16 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Activate(int id,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||!confirmed)return BadRequest("Explicit catalogue confirmation required.");
+        try{await products.ActivateAsync(actor,id,confirmed,configuration["FreshAuth:ImageDirectory"],ct);return RedirectToAction(nameof(Detail),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest("Catalogue or local originals not ready / بيانات المنتج غير جاهزة");}
+        catch(IOException){return BadRequest("Local image unavailable.");}
+    }
 }

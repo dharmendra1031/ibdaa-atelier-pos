@@ -1,0 +1,16 @@
+@model IReadOnlyList<IbdaaAtelier.Web.Data.Fresh.FreshPosProduct>
+@using System.Globalization
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
+<section class="card p-3">
+<h1 class="h3">@(ar?"نقطة البيع — اختيار المنتج":"POS — Select product")</h1>
+<form method="get" asp-action="Index" class="d-flex gap-2">
+<input name="search" value="@ViewData["Search"]" class="form-control" placeholder="@(ar?"بحث عن المنتج":"Search code or product name")"/>
+<button class="btn btn-primary">@(ar?"بحث":"Search")</button>
+</form>
+<div class="table-responsive"><table class="table"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>KWD</th><th></th></tr></thead><tbody>
+@foreach(var p in Model){<tr><td>@p.Code — @(ar?p.NameAr:p.Name)</td><td dir="ltr">@p.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td><a asp-action="Item" asp-route-id="@p.Id" class="btn btn-outline-primary">@(ar?"اختيار":"Select")</a></td></tr>}
+</tbody></table></div>
+@if(Model.Count==25){<a asp-action="Index" asp-route-search="@ViewData["Search"]" asp-route-before="@Model[^1].Id">@(ar?"التالي":"Next")</a>}
+@if(Model.Count==0){<p>@(ar?"لا توجد منتجات نشطة":"No active products")</p>}
+<a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"رجوع":"Workspace")</a>
+</section>
