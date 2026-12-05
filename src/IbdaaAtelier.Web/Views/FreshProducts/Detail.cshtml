@@ -10,6 +10,7 @@
     <p>@(ar?"السعر":"Regular price"): <span dir="ltr">@Model.Product.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></p>
     <p>@(ar?"سعر الخصم":"Discount price"): <span dir="ltr">@(Model.Product.Discount?.ToString("0.000",CultureInfo.InvariantCulture)??"—") KWD</span></p>
     <p>@(Model.Product.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</p>
+    <a asp-action="ActivationReview" asp-route-id="@Model.Product.Id" class="btn btn-outline-secondary">@(ar?"مراجعة الجاهزية":"Activation review")</a>
     @if(!Model.Product.Active){<a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"تعديل المسودة":"Edit draft")</a>}
     @if(!Model.Product.Active){
         <div class="d-flex gap-2 mt-2"><a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"قياس جديد":"Add measurement")</a>

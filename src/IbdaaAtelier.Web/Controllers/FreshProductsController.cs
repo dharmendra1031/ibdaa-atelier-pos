@@ -248,4 +248,18 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(ArgumentException){return BadRequest("Invalid limits, active or historical measurement / بيانات القياس غير صالحة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){return BadRequest("Invalid measurement details.");}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> ActivationReview(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var page=await products.ActivationReviewAsync(actor,id,ct);
+            return page is null?NotFound():View(page);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
 }

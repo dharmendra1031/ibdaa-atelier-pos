@@ -454,3 +454,32 @@ for client in (b,tailor,admin):
     s,_,markup=req(client,"/FreshAuth/Workspace")
     check(req(client,edit_measure_post,dict(edit_form,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized measurement edit POST")
 print("MEASUREMENT EDIT HTTP PASS: category field, stale/no-op, chart limits and preserved chart, CSRF and role denials.")
+
+# Read-only activation review: draft validity is distinct from publication readiness.
+def activation_id(code):
+    s,_,markup=req(owner_browser,"/FreshAuth/Products/Index?search="+code)
+    ids=re.findall(r'href="[^"]*/Products/Detail\?id=(\d+)"',markup)
+    check(s==200 and len(ids)==1,"Activation product lookup: "+code)
+    return ids[0]
+def review(code):
+    path="/FreshAuth/Products/ActivationReview?id="+activation_id(code)
+    s,_,markup=req(owner_browser,path)
+    check(s==200 and "Activation disabled" in markup and "Inactive" in markup,"Activation review response")
+    results=dict(re.findall(r'data-check="([^"]+)" data-result="([^"]+)"',markup))
+    check(len(results)==14,"Incomplete activation checklist")
+    return path,results
+made_review,checks=review("CI-MADE")
+for key in ("identity","category","price","duration","measurement-required","measurement-valid","options","chart","guide"):
+    check(checks.get(key)=="pass","Valid draft check failed: "+key)
+for key in ("category-active","configuration-active","image-record","manual-review","release"):
+    check(checks.get(key)=="blocked","Premature publication allowed: "+key)
+_,ready=review("CI-READY")
+check(ready["measurement-required"]=="pass" and ready["image-record"]=="blocked","Ready-made rules mismatch")
+_,service=review("CI-SERVICE")
+check(service["measurement-required"]=="pass" and service["image-record"]=="pass" and service["duration"]=="pass","Service rules mismatch")
+check(service["release"]=="blocked","Service release enabled")
+check(req(owner_browser,"/FreshAuth/Products/ActivationReview?id=2147483647")[0]==404,"Missing product review accepted")
+check(req(browser(),made_review)[0]==302,"Anonymous activation review accepted")
+for client in (b,tailor,admin):
+    check(req(client,made_review)[0]==403,"Unauthorized activation review")
+print("ACTIVATION REVIEW HTTP PASS: all three product types, draft checks, inactive dependencies, publication blocked and role denials.")

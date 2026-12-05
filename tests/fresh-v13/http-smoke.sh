@@ -360,3 +360,18 @@ PRINT 'PASS: draft measurement edit and old/new audit, unchanged chart, direct a
 SQL
 } > catalogue-measure-edit-verify.sql
 run_file catalogue-measure-edit-verify.sql
+
+{ cat concurrent-prefix.sql; cat <<'SQL'
+IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1)
+    THROW 52380,'Activation review changed product state',1;
+IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR EXISTS(SELECT 1 FROM dbo.Categories WHERE IsActive=1)
+    THROW 52381,'Activation review changed category state',1;
+IF EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE FieldCode IN('CI_CHEST','CI_NOTES','CI_STYLE') AND IsActive=1)
+    THROW 52382,'Activation review changed field state',1;
+IF EXISTS(SELECT 1 FROM dbo.ProductOptions o JOIN dbo.Products p ON p.ProductId=o.ProductId WHERE p.ProductCode='CI-MADE' AND o.IsActive=1)
+    THROW 52383,'Activation review changed option state',1;
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 52384,'Table count changed',1;
+PRINT 'PASS: activation review kept 48 products and 8 categories inactive; draft fields/options unchanged; 23 tables';
+SQL
+} > catalogue-activation-review-verify.sql
+run_file catalogue-activation-review-verify.sql
