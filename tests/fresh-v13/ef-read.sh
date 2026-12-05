@@ -9,6 +9,8 @@ PRINT 'PASS: accepted index verified';
 SQL
 } > ef-fixture.sql
 run_file ef-fixture.sql
+{ cat concurrent-prefix.sql; cat "$GITHUB_WORKSPACE/tests/fresh-v13/ef-operations-fixture.sql"; } > ef-operations-fixture-ci.sql
+run_file ef-operations-fixture-ci.sql
 reader_password="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(18))')aA1"
 echo "::add-mask::$reader_password"
 query "CREATE LOGIN ibdaa_ci_ef_reader WITH PASSWORD='$reader_password';"
@@ -31,6 +33,12 @@ GRANT SELECT ON dbo.OrderItems TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.OrderItemMeasurements TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.TransactionRequests ([RequestId],[RequestKey],[RequestType],[UserId],[CreatedAtUtc]) TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.FinancialTransactions TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.CashRegisterSessions ([SessionId],[TerminalId],[OpenedByUserId],[OpeningCash],[ExpectedCash],[CountedCash],[OpenedAtUtc],[ClosedAtUtc],[ClosedByUserId],[ApprovedByUserId],[ApprovedAtUtc]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.TailorSkills ([TailorId],[CategoryId],[MinutesPerPiece],[IsActive]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.ProductionReservations ([ReservationId],[OrderItemId],[TailorId],[WorkDate],[ReservedMinutes],[Status],[CreatedAtUtc]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.Shipments ([ShipmentId],[OrderId],[CountryId],[CourierReference],[TrackingNumber],[Weight],[Pieces],[ShippingCost],[CODAmount],[Status],[WaybillPath],[CreatedAtUtc],[ShippedAtUtc],[DeliveredAtUtc],[LastSyncAtUtc],[RowVersion]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.ActivityLogs ([LogId],[UserId],[EventType],[EntityType],[EntityId],[OrderId],[OrderItemId],[OldStatus],[NewStatus],[CreatedAtUtc]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.BackgroundJobs ([JobId],[JobType],[OrderId],[OrderItemId],[TerminalId],[Status],[Attempts],[NextAttemptAtUtc],[LeaseUntilUtc],[ExternalReference],[CreatedAtUtc],[CompletedAtUtc]) TO ibdaa_ci_ef_reader;
 SQL
 } > ef-reader.sql
 run_file ef-reader.sql

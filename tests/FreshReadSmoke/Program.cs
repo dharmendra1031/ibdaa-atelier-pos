@@ -18,7 +18,7 @@ void Require(bool condition, string message)
 }
 Require(await db.Database.SqlQueryRaw<string>("SELECT DB_NAME() AS [Value]").SingleAsync()
     == "IbdaaAtelier_Fresh_Dev", "Wrong database");
-Require(db.Model.GetEntityTypes().Count() == 17, "Read model count");
+Require(db.Model.GetEntityTypes().Count() == 23, "Read model count");
 Require(await db.Categories.CountAsync() == 5, "Categories");
 Require(await db.Products.CountAsync() == 45, "Products");
 Require(await db.MeasurementDefinitions.CountAsync() == 232, "Measurements");
@@ -90,6 +90,14 @@ foreach (var statement in new[] {
     "SELECT ProtectedNationalId FROM dbo.Customers",
     "SELECT TokenHash FROM dbo.PosTerminals",
     "SELECT Fingerprint FROM dbo.TransactionRequests",
+    "SELECT ShipmentRequestKey FROM dbo.Shipments",
+    "SELECT AddressSnapshotJson FROM dbo.Shipments",
+    "SELECT ChangesJson FROM dbo.ActivityLogs",
+    "SELECT Remarks FROM dbo.ActivityLogs",
+    "SELECT RequestKey FROM dbo.BackgroundJobs",
+    "SELECT PayloadJson FROM dbo.BackgroundJobs",
+    "SELECT ClaimToken FROM dbo.BackgroundJobs",
+    "SELECT ErrorMessage FROM dbo.BackgroundJobs",
     "UPDATE dbo.FinancialTransactions SET Amount=1 WHERE TransactionId=1",
     "UPDATE dbo.Products SET IsActive=1 WHERE ProductCode='IBD-WEB-001'"
 })
@@ -99,7 +107,7 @@ foreach (var statement in new[] {
     catch (SqlException ex) when (ex.Number == 229 || ex.Number == 230) { }
 }
 Require(!await db.Products.AnyAsync(p => p.IsActive), "Product activation must remain blocked");
-Console.WriteLine("EF MASTER READ PASS: customer, user metadata, shop settings, terminal; seven sensitive access/write denials.");
+Console.WriteLine("EF MASTER READ PASS: customer, user metadata, shop settings, terminal; 15 sensitive access/write denials.");
 // Reference fixture plus synthetic benchmark rows are already committed in disposable SQL.
 Require(await db.Orders.LongCountAsync() == 100001, "Order count");
 Require(await db.OrderItems.LongCountAsync() == 300003, "Order item count");
@@ -147,4 +155,50 @@ var expense = await db.FinancialTransactions.SingleAsync(t => t.TransactionType 
 Require(expense.OrderId is null && expense.RegisterSessionId.HasValue && expense.Amount == 1m, "Nullable expense order");
 Require(!db.ChangeTracker.Entries().Any(), "Unexpected tracked transaction entities");
 Console.WriteLine("EF TRANSACTION READ PASS: 100001 orders, 300003 items, 100008 ledger entries, 200008 requests; original invoice 60.000, net 57.000, outstanding 3.000 KWD.");
-Console.WriteLine("EF READ SMOKE PASS: 17 mapped tables; read-only context and SQL permissions verified.");
+// Operational read acceptance: reference ledger + explicitly synthetic shipping/job fixtures.
+var registers = await db.CashRegisterSessions.OrderBy(s => s.SessionId).ToListAsync();
+Require(registers.Count == 3 && registers.Select(s => s.ExpectedCash).SequenceEqual(new decimal?[] {13m,7m,3m}) &&
+    registers.All(s => s.ExpectedCash == s.CountedCash && s.ClosedAtUtc >= s.OpenedAtUtc &&
+        s.ClosedByUserId == owner.UserId && s.OpenedByUserId == owner.UserId &&
+        s.TerminalId == terminal.TerminalId && s.ApprovedAtUtc is null && s.ApprovedByUserId is null), "Register closures");
+foreach (var register in registers)
+{
+    var movements = await db.FinancialTransactions.Where(t => t.RegisterSessionId == register.SessionId && t.PaymentMethod == 1).ToListAsync();
+    var expected = register.OpeningCash + movements.Sum(t => t.TransactionType is 1 or 4 or 5 ? t.Amount : -t.Amount);
+    Require(expected == register.ExpectedCash, "Register ledger reconciliation");
+}
+var skill = await db.TailorSkills.SingleAsync(s => s.TailorId == tailor.UserId && s.CategoryId == product.CategoryId);
+Require(skill.MinutesPerPiece == 120 && skill.IsActive, "Tailor skill composite key");
+var reservations = await (from r in db.ProductionReservations join i in db.OrderItems on r.OrderItemId equals i.OrderItemId
+    where i.OrderId == order.OrderId select r).ToListAsync();
+Require(reservations.Count == 2 && reservations.Sum(r => r.ReservedMinutes) == 360 &&
+    reservations.All(r => r.TailorId == tailor.UserId && r.Status == 1) &&
+    reservations.Select(r => r.WorkDate).Distinct().Count() == 1 &&
+    reservations.Sum(r => r.ReservedMinutes) <= tailor.DailyWorkMinutes, "Tailor original order capacity");
+Require(await db.Database.SqlQueryRaw<long>("SELECT COUNT_BIG(ReservationId) AS [Value] FROM dbo.ProductionReservations").SingleAsync() == 367, "Reservation benchmark count");
+var shipment = await db.Shipments.SingleAsync();
+var shippedOrder = await db.Orders.SingleAsync(o => o.OrderId == shipment.OrderId);
+Require(shipment.CountryId == shippedOrder.CountryId && shippedOrder.FulfillmentType == 2 && shippedOrder.IsCOD &&
+    shipment.Weight == 1.250m && shipment.Pieces == 3 && shipment.CODAmount == 20m &&
+    shipment.ShippingCost == 0m && shipment.Status == 1 && shipment.RowVersion.Length == 8 &&
+    shipment.TrackingNumber is null && shipment.CourierReference is null && shipment.ShippedAtUtc is null &&
+    shipment.DeliveredAtUtc is null && shipment.LastSyncAtUtc is null, "Synthetic shipment mapping");
+var audit = await db.ActivityLogs.SingleAsync(a => a.OrderId == order.OrderId && a.OrderItemId == measured.OrderItemId);
+Require(audit.UserId == owner.UserId && audit.EntityId == measured.OrderItemId &&
+    audit.OldStatus == 1 && audit.NewStatus == 2 && audit.EventType == 1, "Audit metadata mapping");
+var jobs = await db.BackgroundJobs.Where(j => j.OrderId == order.OrderId).OrderBy(j => j.JobType).ToListAsync();
+Require(jobs.Count == 3, "Job count");
+var receiptJob = jobs.Single(j => j.JobType == 1);
+var cardJob = jobs.Single(j => j.JobType == 2);
+var notificationJob = jobs.Single(j => j.JobType == 3);
+Require(receiptJob.Status == 1 && receiptJob.Attempts == 0 && receiptJob.TerminalId == terminal.TerminalId &&
+    receiptJob.OrderItemId is null && receiptJob.LeaseUntilUtc is null, "Pending receipt metadata");
+Require(cardJob.Status == 2 && cardJob.Attempts == 1 && cardJob.TerminalId == terminal.TerminalId &&
+    cardJob.OrderItemId == measured.OrderItemId && cardJob.LeaseUntilUtc.HasValue &&
+    cardJob.CompletedAtUtc is null, "Claimed job metadata");
+Require(notificationJob.Status == 3 && notificationJob.Attempts == 1 && notificationJob.TerminalId is null &&
+    notificationJob.CompletedAtUtc.HasValue && notificationJob.LeaseUntilUtc is null &&
+    notificationJob.ExternalReference == "CI-NOT-SENT", "Synthetic completed job metadata");
+Require(!db.ChangeTracker.Entries().Any(), "Unexpected tracked operational entities");
+Console.WriteLine("EF OPERATIONS READ PASS: three reconciled registers, tailor skills and capacity, synthetic draft shipment, audit metadata and three job states.");
+Console.WriteLine("EF READ SMOKE PASS: 23 mapped tables; read-only context and SQL permissions verified.");

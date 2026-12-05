@@ -25,6 +25,13 @@ public sealed class FreshAtelierReadDbContext(DbContextOptions<FreshAtelierReadD
     public DbSet<FreshTransactionRequest> TransactionRequests => Set<FreshTransactionRequest>();
     public DbSet<FreshFinancialTransaction> FinancialTransactions => Set<FreshFinancialTransaction>();
 
+    public DbSet<FreshCashRegisterSession> CashRegisterSessions => Set<FreshCashRegisterSession>();
+    public DbSet<FreshTailorSkill> TailorSkills => Set<FreshTailorSkill>();
+    public DbSet<FreshProductionReservation> ProductionReservations => Set<FreshProductionReservation>();
+    public DbSet<FreshShipment> Shipments => Set<FreshShipment>();
+    public DbSet<FreshActivityLog> ActivityLogs => Set<FreshActivityLog>();
+    public DbSet<FreshBackgroundJob> BackgroundJobs => Set<FreshBackgroundJob>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 

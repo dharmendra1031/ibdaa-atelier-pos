@@ -25,3 +25,7 @@ The V20 CI failed before EF execution with SQL error 1934. The accepted index ov
 ## V22: transaction read mapping and restricted aggregate correction
 
 V21 CI 47498152855 passed the accepted index and eight catalogue models, then failed on EF COUNT(*) against Customers (SQL error 230). Count now uses COUNT_BIG(CustomerId), keeping the national ID restriction intact. Five more read models cover Orders, OrderItems, OrderItemMeasurements, TransactionRequests and FinancialTransactions. The request fingerprint remains inaccessible to the CI reader. Tests reconcile the original 60 KWD order, 57 KWD net receipts and 3 KWD outstanding, validate decimal/date/nullable/composite-key materialization, and check replay identity and synthetic data row counts. No runtime role authorization or write service is implied by these read-only tests. Six tables remain unmapped.
+
+## V23: operational read projections
+
+V22 CI 47498431122 passed all 17 mapped tables and seven restricted SQL access checks. Six operational projections complete the 23-table read model. Cash register closure and capacity assertions reuse the reference concurrency fixtures. Shipment, audit and additional job states are synthetic and never invoke courier/print/WhatsApp services. Eight additional column denials protect shipping request keys/address snapshots, audit details, and background job request keys/payloads/claim tokens/error text. Read mapping does not establish production authorization, full entity write mapping or external integration. No schema expansion or runtime switchover.
