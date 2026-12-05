@@ -26,4 +26,6 @@ jobs:
           work="$(mktemp -d "$RUNNER_TEMP/ibdaa-fresh-v13.XXXXXXXX")"
           trap 'rm -rf "$work"' EXIT
           tar -xzf "$archive" -C "$work" --no-same-owner
+          printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"\n' >> "$work/run_sql_smoke.sh"
+          bash -n "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"
           bash "$work/run_sql_smoke.sh"
