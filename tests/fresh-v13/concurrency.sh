@@ -11,7 +11,7 @@ SET ARITHABORT ON;
 SET NUMERIC_ROUNDABORT OFF;
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
-SET LOCK_TIMEOUT 15000;
+SET LOCK_TIMEOUT 30000;
 IF DB_NAME() COLLATE Latin1_General_100_BIN2 <> 'IbdaaAtelier_Fresh_Dev' THROW 51400,'Wrong database',1;
 SQL
 # Build fixtures from the already accepted positive smoke section. Keep fixture
@@ -47,8 +47,8 @@ IF @leader=1
 BEGIN
  SET CONTEXT_INFO 0x4942444141434F4E43555252454E54;
  RAISERROR('LOCK_READY',0,1) WITH NOWAIT;
- DECLARE @deadline datetime2=DATEADD(second,10,SYSUTCDATETIME());
- WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_requests WHERE blocking_session_id=@@SPID)
+ DECLARE @deadline datetime2=DATEADD(second,20,SYSUTCDATETIME());
+ WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_requests r JOIN sys.dm_exec_sessions s ON s.session_id=r.session_id WHERE r.blocking_session_id=@@SPID AND SUBSTRING(s.context_info,1,13)=0x4942444141464F4C4C4F574552)
  BEGIN
   IF SYSUTCDATETIME()>@deadline THROW 51401,'No concurrent lock contention observed',1;
   WAITFOR DELAY '00:00:00.100';
@@ -92,27 +92,33 @@ IF @reserved+240>@capacity THROW 51412,'Tailor capacity exceeded',1;
 INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes) VALUES(@item,@tailor,@workdate,240);
 COMMIT;
 SQL
+cat > concurrent-follower.sql <<'SQL'
+IF @leader=0
+BEGIN
+ SET CONTEXT_INFO 0x4942444141464F4C4C4F574552;
+ DECLARE @readyDeadline datetime2=DATEADD(second,20,SYSUTCDATETIME());
+ WHILE NOT EXISTS(SELECT 1 FROM sys.dm_exec_sessions WHERE SUBSTRING(context_info,1,15)=0x4942444141434F4E43555252454E54)
+ BEGIN
+  IF SYSUTCDATETIME()>@readyDeadline THROW 51402,'Leader did not report lock readiness',1;
+  WAITFOR DELAY '00:00:00.100';
+ END;
+ PRINT 'FOLLOWER_OBSERVED_LEADER';
+END;
+SQL
 race() {
- local name="$1" code="$2" leader_pid follower_pid leader_status=0 follower_status=0 ready=0
+ local name="$1" code="$2" leader_pid follower_pid leader_status=0 follower_status=0
  for flag in 1 0; do
-   { cat concurrent-prefix.sql; echo "DECLARE @leader bit=$flag;"; sed '/^-- BARRIER$/r concurrent-barrier.sql' "concurrent-$name.sql"; } > "race-$name-$flag.sql"
+   { cat concurrent-prefix.sql; echo "DECLARE @leader bit=$flag;"; cat concurrent-follower.sql; sed '/^-- BARRIER$/r concurrent-barrier.sql' "concurrent-$name.sql"; } > "race-$name-$flag.sql"
  done
  run_file "race-$name-1.sql" > "race-$name-1.log" 2>&1 & leader_pid=$!
- for _ in $(seq 1 100); do
-   if query "SET NOCOUNT ON; IF EXISTS(SELECT 1 FROM sys.dm_exec_sessions WHERE SUBSTRING(context_info,1,15)=0x4942444141434F4E43555252454E54) PRINT 'LOCK_READY';" | grep -q LOCK_READY; then ready=1; break; fi
-   kill -0 "$leader_pid" 2>/dev/null || break
-   sleep 0.1
- done
- if [[ "$ready" != 1 ]]; then
-   wait "$leader_pid" || true
-   cat "race-$name-1.log"; echo "FAIL: $name lock not ready"; return 1
- fi
  run_file "race-$name-0.sql" > "race-$name-0.log" 2>&1 & follower_pid=$!
  wait "$leader_pid" || leader_status=$?
  wait "$follower_pid" || follower_status=$?
  cat "race-$name-1.log" "race-$name-0.log"
+ echo "Race $name exits: leader=$leader_status follower=$follower_status"
  [[ "$leader_status" == 0 && "$follower_status" != 0 ]] || { echo "FAIL: $name unexpected exits"; return 1; }
  grep -q CONTENTION_OBSERVED "race-$name-1.log"
+ grep -q FOLLOWER_OBSERVED_LEADER "race-$name-0.log"
  grep -Eq "Msg $code([, ]|$)" "race-$name-0.log"
  echo "PASS: $name concurrent rejection"
 }
