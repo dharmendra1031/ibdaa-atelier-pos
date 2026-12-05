@@ -47,3 +47,5 @@ ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}
 IBDAA_FRESH_CI_CONNECTION="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_ef_reader;Password=$reader_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
  dotnet run --project "$GITHUB_WORKSPACE/tests/FreshReadSmoke/FreshReadSmoke.csproj" --configuration Release
 unset reader_password
+
+source "$GITHUB_WORKSPACE/tests/fresh-v13/auth-smoke.sh"
