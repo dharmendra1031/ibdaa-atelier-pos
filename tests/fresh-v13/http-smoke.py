@@ -299,3 +299,58 @@ for unauthorized in (b,tailor,admin):
     check(req(unauthorized,"/FreshAuth/Products/Edit",denied)[0]==403,"Unpermitted edit POST")
 check(req(browser(),product_path)[0]==302,"Anonymous catalogue detail accepted")
 print("PRODUCT MASTER HTTP PASS: 45 draft catalogue records, paging, details, draft price/name update, stale edit, CSRF and role denials.")
+
+# Category and product draft creation: all three product types, parent constraints and atomic audits.
+def cat_create(name,ar,kind,parent=None,expected=302):
+    path="/FreshAuth/Products/CreateCategory"+("?parentId="+str(parent) if parent else "")
+    status,_,markup=req(owner_browser,path)
+    check(status==200,"Category form unavailable")
+    form={"Name":name,"NameAr":ar,"CategoryType":str(kind),"__RequestVerificationToken":token(markup)}
+    if parent: form["ParentId"]=str(parent)
+    status,_,markup=req(owner_browser,"/FreshAuth/Products/CreateCategory",form)
+    check(status==expected,"Category create status "+str(status))
+    return markup
+def category_id(name):
+    status,_,markup=req(owner_browser,"/FreshAuth/Products/Categories")
+    check(status==200,"Category register unavailable")
+    rows=[row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",markup,re.S) if name+" /" in html.unescape(row)]
+    check(len(rows)==1,"Category row missing or duplicate: "+name)
+    match=re.search(r"/FreshAuth/Products/Create\?categoryId=(\d+)",rows[0])
+    check(match is not None,"Product creation category link missing")
+    return int(match.group(1))
+cat_create("CI Product Category","فئة منتج تجريبية",1)
+root=category_id("CI Product Category")
+check("Duplicate category" in cat_create("CI Product Category","فئة منتج تجريبية",1,expected=200),"Duplicate category accepted")
+check("Invalid category" in cat_create("CI Wrong Child","فئة خاطئة",2,root,200),"Mismatched parent category accepted")
+cat_create("CI Child Category","فئة فرعية تجريبية",1,root)
+child=category_id("CI Child Category")
+cat_create("CI Service Category","فئة خدمة تجريبية",2)
+service_category=category_id("CI Service Category")
+def draft_create(category,kind,code,expected=302,price="5.125",discount="",minutes="30"):
+    status,_,markup=req(owner_browser,"/FreshAuth/Products/Create?categoryId="+str(category))
+    check(status==200,"Product creation form unavailable")
+    form={"CategoryId":str(category),"ProductType":str(kind),"ProductCode":code,"Name":"CI "+code,
+          "NameAr":"منتج تجريبي "+code,"RegularPrice":price,"DiscountPrice":discount,
+          "EstimatedMinutes":minutes,"__RequestVerificationToken":token(markup)}
+    status,headers,markup=req(owner_browser,"/FreshAuth/Products/Create",form)
+    check(status==expected,"New product response "+str(status)+" for "+code)
+    if expected==302:
+        status,_,detail=req(owner_browser,headers.get("Location",""))
+        check(status==200 and code.upper() in detail and "Inactive" in detail,"Created product detail mismatch")
+    return markup
+check("Invalid product" in draft_create(root,3,"CI-WRONG",200),"Service in merchandise category accepted")
+check("Invalid product" in draft_create(service_category,1,"CI-WRONG",200),"Garment in service category accepted")
+check("Invalid product" in draft_create(root,1,"CI-PRICE",200,discount="6.000"),"Invalid price accepted")
+draft_create(root,1,"CI-READY")
+draft_create(child,2,"CI-MADE")
+draft_create(service_category,3,"CI-SERVICE")
+check("Duplicate product code" in draft_create(root,1,"ci-ready",200),"Duplicate normalized code accepted")
+check(req(owner_browser,"/FreshAuth/Products/Create",{"CategoryId":root})[0]==400,"Product create CSRF accepted")
+check(req(owner_browser,"/FreshAuth/Products/CreateCategory",{"CategoryType":1})[0]==400,"Category create CSRF accepted")
+for denied_client in (b,tailor,admin):
+    check(req(denied_client,"/FreshAuth/Products/Categories")[0]==403,"Unauthorized categories")
+    check(req(denied_client,"/FreshAuth/Products/Create?categoryId="+str(root))[0]==403,"Unauthorized product form")
+    status,_,markup=req(denied_client,"/FreshAuth/Workspace")
+    for action in ("CreateCategory","Create"):
+        check(req(denied_client,"/FreshAuth/Products/"+action,{"__RequestVerificationToken":token(markup)})[0]==403,"Unauthorized draft POST")
+print("CATEGORY PRODUCT CREATE HTTP PASS: root and child categories, all three product types, normalized duplicate code, invalid types/prices, CSRF and role denials.")

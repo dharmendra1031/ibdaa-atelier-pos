@@ -159,4 +159,122 @@ public sealed class FreshProductService
         await audit.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);return true;
     }
+
+    private static FreshCategoryRow CategoryRow(SqlDataReader rd)=>new(rd.GetInt32(0),rd.IsDBNull(1)?null:rd.GetInt32(1),rd.GetByte(2),
+        rd.GetString(3),rd.GetString(4),rd.IsDBNull(5)?null:rd.GetString(5),rd.GetBoolean(6));
+    public async Task<FreshCategoryPage> CategoriesAsync(FreshAuthIdentity actor,int? before,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        await using var cmd=new SqlCommand("""
+            SELECT TOP(26) c.CategoryId,c.ParentCategoryId,c.CategoryType,c.Name,c.NameAr,p.Name,c.IsActive
+            FROM dbo.Categories c LEFT JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId
+            WHERE @before IS NULL OR c.CategoryId<@before ORDER BY c.CategoryId DESC;
+            """,conn,tx);
+        Id(cmd,"@before",before);
+        var rows=new List<FreshCategoryRow>();
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))rows.Add(CategoryRow(rd));
+        await tx.CommitAsync(ct);
+        var page=rows.Take(25).ToList();
+        return new(page,rows.Count>25?page[^1].Id:null);
+    }
+    public async Task<FreshCategoryRow?> CategoryAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        await using var cmd=new SqlCommand("""
+            SELECT c.CategoryId,c.ParentCategoryId,c.CategoryType,c.Name,c.NameAr,p.Name,c.IsActive
+            FROM dbo.Categories c LEFT JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId
+            WHERE c.CategoryId=@id;
+            """,conn,tx);
+        Id(cmd,"@id",id);
+        FreshCategoryRow? row=null;
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            if(await rd.ReadAsync(ct))row=CategoryRow(rd);
+        await tx.CommitAsync(ct);
+        return row;
+    }
+    private static string RequiredName(string name)
+    {
+        name=name.Trim();
+        return name.Length>0?name:throw new ArgumentException("Name is required.");
+    }
+    private static void DecimalParam(SqlCommand cmd,string name,decimal? value)
+    {
+        var p=cmd.Parameters.Add(name,SqlDbType.Decimal);p.Precision=18;p.Scale=3;p.Value=(object?)value??DBNull.Value;
+    }
+    private static async Task AuditCreate(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int id,short ev,byte entity,string remark,string json,CancellationToken ct)
+    {
+        await using var cmd=new SqlCommand("""
+            INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+            VALUES(@actor,@event,@entity,@id,@remarks,@changes);
+            """,conn,tx);
+        Id(cmd,"@actor",actor.UserId);
+        cmd.Parameters.Add("@event",SqlDbType.SmallInt).Value=ev;
+        cmd.Parameters.Add("@entity",SqlDbType.TinyInt).Value=entity;
+        cmd.Parameters.Add("@id",SqlDbType.BigInt).Value=id;
+        cmd.Parameters.Add("@remarks",SqlDbType.NVarChar,100).Value=remark;
+        cmd.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=json;
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+    public async Task<int> CreateCategoryAsync(FreshAuthIdentity actor,FreshCategoryCreateForm form,CancellationToken ct)
+    {
+        Validator.ValidateObject(form,new ValidationContext(form),true);
+        var name=RequiredName(form.Name);var ar=RequiredName(form.NameAr);
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshCreateDraftCategory",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@parent",form.ParentId);
+            cmd.Parameters.Add("@type",SqlDbType.TinyInt).Value=form.CategoryType;
+            cmd.Parameters.Add("@name",SqlDbType.NVarChar,100).Value=name;
+            cmd.Parameters.Add("@ar",SqlDbType.NVarChar,100).Value=ar;
+            var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
+            await AuditCreate(conn,tx,actor,id,111,5,"Category.DraftCreate",JsonSerializer.Serialize(new {Name=name,NameAr=ar,form.ParentId,form.CategoryType}),ct);
+            await tx.CommitAsync(ct);
+            return id;
+        }
+        catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
+        catch(SqlException ex) when(ex.Number==52320){throw new ArgumentException("Parent category is invalid or has a different type.");}
+    }
+    public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct)
+    {
+        Validator.ValidateObject(form,new ValidationContext(form),true);
+        var code=form.ProductCode.Trim().ToUpperInvariant();
+        if(!System.Text.RegularExpressions.Regex.IsMatch(code,@"\A[A-Z0-9][A-Z0-9_-]{0,19}\z"))
+            throw new ArgumentException("Invalid product code.");
+        var name=RequiredName(form.Name);var ar=RequiredName(form.NameAr);
+        if(form.RegularPrice<=0||decimal.Round(form.RegularPrice,3)!=form.RegularPrice||
+            (form.DiscountPrice is decimal discount&&(discount<=0||discount>=form.RegularPrice||decimal.Round(discount,3)!=discount)))
+            throw new ArgumentException("Invalid KWD prices.");
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshCreateDraftProduct",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@category",form.CategoryId);
+            cmd.Parameters.Add("@type",SqlDbType.TinyInt).Value=form.ProductType;
+            cmd.Parameters.Add("@code",SqlDbType.VarChar,20).Value=code;
+            cmd.Parameters.Add("@name",SqlDbType.NVarChar,150).Value=name;
+            cmd.Parameters.Add("@ar",SqlDbType.NVarChar,150).Value=ar;
+            DecimalParam(cmd,"@price",form.RegularPrice);DecimalParam(cmd,"@discount",form.DiscountPrice);
+            cmd.Parameters.Add("@minutes",SqlDbType.SmallInt).Value=(object?)form.EstimatedMinutes??DBNull.Value;
+            var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
+            await AuditCreate(conn,tx,actor,id,112,4,"Product.DraftCreate",JsonSerializer.Serialize(new {Code=code,Name=name,NameAr=ar,form.CategoryId,form.ProductType,form.RegularPrice,form.DiscountPrice,form.EstimatedMinutes}),ct);
+            await tx.CommitAsync(ct);
+            return id;
+        }
+        catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
+        catch(SqlException ex) when(ex.Number==52321){throw new ArgumentException("Product type does not match the selected category.");}
+    }
 }

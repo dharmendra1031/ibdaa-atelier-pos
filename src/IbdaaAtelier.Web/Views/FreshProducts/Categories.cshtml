@@ -1,0 +1,20 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshCategoryPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"الفئات":"Category Master";
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <a asp-action="CreateCategory" class="btn btn-primary align-self-start mb-3">@(ar?"فئة جديدة":"New category")</a>
+    <div class="table-responsive"><table class="table">
+    <thead><tr><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الفئة الأصلية":"Parent")</th><th>@(ar?"النوع":"Type")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
+    <tbody>@foreach(var row in Model.Rows){
+        <tr><td>@row.Name / @row.NameAr</td><td>@row.ParentName</td><td>@(row.Type==1?(ar?"منتج":"Product"):(ar?"خدمة":"Service"))</td>
+        <td>@(row.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</td>
+        <td><a asp-action="CreateCategory" asp-route-parentId="@row.Id" class="btn btn-sm btn-outline-secondary">@(ar?"فئة فرعية":"Add child")</a>
+        <a asp-action="Create" asp-route-categoryId="@row.Id" class="btn btn-sm btn-outline-primary">@(ar?"منتج جديد":"New product")</a></td></tr>
+    }</tbody></table></div>
+    @if(Model.Before.HasValue){<a asp-action="Categories" asp-route-before="@Model.Before">@(ar?"التالي":"Next")</a>}
+    <a asp-action="Index">@(ar?"المنتجات":"Products")</a>
+</section>

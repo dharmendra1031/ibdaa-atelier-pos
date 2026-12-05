@@ -38,6 +38,7 @@ GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_catalogue;
 SQL
 } > catalogue-ci.sql
 run_file catalogue-ci.sql
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-draft-write.sql"
 
 # HTTPS loopback only; never a live deployment. Keep cleanup within a subshell.
 (
@@ -133,7 +134,7 @@ run_file customer-verify.sql
 
 unset catalogue_password
 { cat concurrent-prefix.sql; cat <<'SQL'
-IF (SELECT COUNT(*) FROM dbo.Products)<>45 OR EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1) THROW 52300,'Catalogue activation or count changed',1;
+IF (SELECT COUNT(*) FROM dbo.Products)<>48 OR EXISTS(SELECT 1 FROM dbo.Products WHERE IsActive=1) THROW 52300,'Catalogue activation or count changed',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='IBD-WEB-001' AND Name=N'CI Edited Djellaba' AND RegularPrice=21.125 AND DiscountPrice=19.500) THROW 52301,'Draft edit not persisted',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=110 AND EntityType=4 AND Remarks=N'Product.DraftUpdate')<>1 THROW 52302,'Draft audit mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE ProductCode='IBD-WEB-001' AND ProductName=N'Al Fursan Djellaba') THROW 52303,'Historical product snapshot changed',1;
@@ -154,7 +155,28 @@ BEGIN CATCH
  IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
 END CATCH;
 REVERT;
-PRINT 'PASS: all 45 products inactive, one draft edit/audit, original history retained, activation and customer data denied';
+IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR EXISTS(SELECT 1 FROM dbo.Categories WHERE IsActive=1) THROW 52307,'Category count/activation mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Categories c JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId WHERE c.Name=N'CI Child Category' AND p.Name=N'CI Product Category' AND c.CategoryType=p.CategoryType) THROW 52308,'Parent category mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.Products WHERE ProductCode IN('CI-READY','CI-MADE','CI-SERVICE') AND IsActive=0)<>3 THROW 52309,'Draft creation mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND ProductType=3 AND CategoryType=2 AND EstimatedMinutes=30 AND RegularPrice=5.125) THROW 52310,'Service type or price mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=111 AND EntityType=5 AND Remarks=N'Category.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=112 AND EntityType=4 AND Remarks=N'Product.DraftCreate')<>3 THROW 52311,'Draft create audit mismatch',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ EXEC(N'INSERT dbo.Categories(CategoryType,Name,NameAr,IsActive) VALUES(1,N''CI unsafe'',N''CI unsafe'',1)');
+ THROW 52312,'Direct category insert accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ EXEC(N'INSERT dbo.Products(CategoryId,CategoryType,ProductCode,ProductType,Name,NameAr,RegularPrice,IsActive) SELECT TOP(1) CategoryId,1,''CI-UNSAFE'',1,N''Unsafe'',N''Unsafe'',1,1 FROM dbo.Categories WHERE CategoryType=1');
+ THROW 52313,'Direct product insert accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+PRINT 'PASS: 48 inactive products, 8 inactive categories, draft create audits, historical snapshots, direct insert and activation denied';
 SQL
 } > catalogue-verify.sql
 run_file catalogue-verify.sql

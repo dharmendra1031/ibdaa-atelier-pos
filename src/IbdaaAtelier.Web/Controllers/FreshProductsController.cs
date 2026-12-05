@@ -50,4 +50,79 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Categories(int? before,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||before is <=0)return BadRequest();
+        try{return View(await products.CategoriesAsync(actor,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> CreateCategory(int? parentId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||parentId is <=0)return BadRequest();
+        try
+        {
+            var form=new FreshCategoryCreateForm{ParentId=parentId};
+            if(parentId is int id)
+            {
+                var parent=await products.CategoryAsync(actor,id,ct);
+                if(parent is null)return NotFound();
+                form.CategoryType=parent.Type;
+                ViewData["ParentName"]=parent.Name;
+            }
+            return View(form);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateCategory(FreshCategoryCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try{await products.CreateCategoryAsync(actor,form,ct);return RedirectToAction(nameof(Categories));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate category / فئة مكررة");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid category or parent type / الفئة غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid category details");}
+        return View(form);
+    }
+    [HttpGet]
+    public async Task<IActionResult> Create(int categoryId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||categoryId<=0)return BadRequest();
+        try
+        {
+            var category=await products.CategoryAsync(actor,categoryId,ct);
+            if(category is null)return NotFound();
+            ViewData["CategoryName"]=category.Name;
+            return View(new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:(byte)1});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(FreshProductCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try
+        {
+            var id=await products.CreateProductAsync(actor,form,ct);
+            return RedirectToAction(nameof(Detail),new{id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate product code / رمز المنتج مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid product code, category type or price / بيانات المنتج غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
+        return View(form);
+    }
 }

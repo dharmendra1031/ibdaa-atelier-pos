@@ -1,0 +1,27 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshProductCreateForm
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"منتج جديد":"New product";
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <p>@(ar?"الفئة":"Category"): @ViewData["CategoryName"] (#@Model.CategoryId)</p>
+    <p>@(ar?"المنتج غير نشط حتى اكتمال المراجعة":"Product stays inactive until reviewed")</p>
+    <form asp-action="Create" method="post" asp-antiforgery="true">
+        <input asp-for="CategoryId" type="hidden"/>
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <div class="row g-3">
+            <div class="col-md-6"><label asp-for="ProductType">@(ar?"النوع":"Product type")</label>
+            <select asp-for="ProductType" class="form-select"><option value="1">@(ar?"جاهز":"Ready-made")</option><option value="2">@(ar?"تفصيل":"Made-to-measure")</option><option value="3">@(ar?"خدمة":"Service")</option></select></div>
+            <div class="col-md-6"><label asp-for="ProductCode">@(ar?"الرمز":"Product code")</label><input asp-for="ProductCode" class="form-control" dir="ltr"/></div>
+            <div class="col-md-6"><label asp-for="Name">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control"/></div>
+            <div class="col-md-6"><label asp-for="NameAr">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control"/></div>
+            <div class="col-md-6"><label asp-for="RegularPrice">@(ar?"السعر":"Regular price") KWD</label><input asp-for="RegularPrice" type="number" min="0.001" step="0.001" class="form-control" dir="ltr"/></div>
+            <div class="col-md-6"><label asp-for="DiscountPrice">@(ar?"سعر الخصم":"Discount price") KWD</label><input asp-for="DiscountPrice" type="number" min="0.001" step="0.001" class="form-control" dir="ltr"/></div>
+            <div class="col-md-6"><label asp-for="EstimatedMinutes">@(ar?"الوقت المتوقع بالدقائق":"Estimated minutes (optional)")</label><input asp-for="EstimatedMinutes" type="number" min="1" max="32767" class="form-control"/></div>
+        </div>
+        <button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ":"Save draft")</button>
+        <a asp-action="Categories" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+    </form>
+</section>

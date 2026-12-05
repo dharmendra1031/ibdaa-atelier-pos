@@ -1,0 +1,36 @@
+-- Install only in the isolated accepted fresh development database.
+-- Both procedures deliberately omit any activation argument.
+IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52319,'Development database only',1;
+GO
+CREATE OR ALTER PROCEDURE dbo.FreshCreateDraftCategory
+    @parent int,@type tinyint,@name nvarchar(100),@ar nvarchar(100)
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 THROW 52320,'Outer transaction required',1;
+ IF @type NOT IN(1,2) OR (@parent IS NOT NULL AND NOT EXISTS(
+    SELECT 1 FROM dbo.Categories WITH(HOLDLOCK) WHERE CategoryId=@parent AND CategoryType=@type))
+    THROW 52320,'Invalid parent category/type',1;
+ INSERT dbo.Categories(ParentCategoryId,CategoryType,Name,NameAr,IsActive)
+ OUTPUT INSERTED.CategoryId VALUES(@parent,@type,@name,@ar,0);
+END;
+GO
+CREATE OR ALTER PROCEDURE dbo.FreshCreateDraftProduct
+    @category int,@type tinyint,@code varchar(20),@name nvarchar(150),@ar nvarchar(150),
+    @price decimal(18,3),@discount decimal(18,3),@minutes smallint
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 THROW 52321,'Outer transaction required',1;
+ DECLARE @categoryType tinyint;
+ SELECT @categoryType=CategoryType FROM dbo.Categories WITH(HOLDLOCK) WHERE CategoryId=@category;
+ IF @categoryType IS NULL OR NOT ((@type IN(1,2) AND @categoryType=1) OR (@type=3 AND @categoryType=2))
+    THROW 52321,'Invalid product/category type',1;
+ IF @price<=0 OR (@discount IS NOT NULL AND (@discount<=0 OR @discount>=@price))
+    THROW 52321,'Invalid price',1;
+ INSERT dbo.Products(CategoryId,CategoryType,ProductCode,ProductType,Name,NameAr,RegularPrice,DiscountPrice,EstimatedMinutes,IsActive)
+ OUTPUT INSERTED.ProductId VALUES(@category,@categoryType,@code,@type,@name,@ar,@price,@discount,@minutes,0);
+END;
+GO
+GRANT EXECUTE ON dbo.FreshCreateDraftCategory TO ibdaa_ci_catalogue;
+GRANT EXECUTE ON dbo.FreshCreateDraftProduct TO ibdaa_ci_catalogue;
