@@ -1,0 +1,27 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshGalleryPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"صور المنتج":"Product gallery";
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"] — @(ar?Model.NameAr:Model.Name)</h1>
+    <p>@(ar?"مراجعة الصور الأصلية قبل النشر":"Original photograph review before publication")</p>
+    @if(Model.Images.Count==0){<p>@(ar?"لا توجد صور":"No image records")</p>}
+    <div class="row g-3">
+    @foreach(var image in Model.Images){
+        <div class="col-6 col-md-4 col-lg-3" data-image-id="@image.Id">
+            <div class="border rounded p-2 h-100">
+                @if(image.LocalName is not null){
+                    <img src="@Url.Action("GalleryImage",new{id=Model.ProductId,imageId=image.Id})" alt="@(ar?Model.NameAr:Model.Name)" loading="lazy" class="img-fluid rounded" style="width:100%;height:220px;object-fit:contain"/>
+                }else{
+                    <p>@(ar?"الملف المحلي غير متاح":"Local original unavailable")</p>
+                }
+                <p class="small mb-0">@(image.Primary?(ar?"رئيسية":"Primary candidate"):(ar?"صورة":"Gallery image")) · @(image.Active?(ar?"نشطة":"Active"):(ar?"مسودة":"Draft"))</p>
+            </div>
+        </div>
+    }
+    </div>
+    @if(Model.NextOffset.HasValue){<a asp-action="Gallery" asp-route-id="@Model.ProductId" asp-route-offset="@Model.NextOffset">@(ar?"التالي":"Next")</a>}
+    <a asp-action="Detail" asp-route-id="@Model.ProductId">@(ar?"تفاصيل المنتج":"Product details")</a>
+</section>

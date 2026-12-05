@@ -483,3 +483,49 @@ check(req(browser(),made_review)[0]==302,"Anonymous activation review accepted")
 for client in (b,tailor,admin):
     check(req(client,made_review)[0]==403,"Unauthorized activation review")
 print("ACTIVATION REVIEW HTTP PASS: all three product types, draft checks, inactive dependencies, publication blocked and role denials.")
+
+# Gallery is authenticated, reads original bytes from local storage, never the website.
+original_id=activation_id("IBD-WEB-001")
+gallery_path="/FreshAuth/Products/Gallery?id="+original_id
+s,_,body=req(owner_browser,gallery_path)
+check(s==200 and "Product gallery" in body and "Local original unavailable" in body,"Gallery fixture missing")
+if os.environ.get("IBDAA_ORIGINAL_PACKAGE"):
+    import hashlib,json
+    from pathlib import Path
+    report=json.loads((Path(os.environ["IBDAA_ORIGINAL_PACKAGE"])/"report.json").read_text())
+    groups={}
+    for image in report["records"]:
+        if image["product_code"]:
+            groups.setdefault(image["product_code"],[]).append(image)
+    verified=0
+    first_path=None
+    for code,images in groups.items():
+        pid=activation_id(code)
+        s,_,markup=req(owner_browser,"/FreshAuth/Products/Gallery?id="+pid)
+        check(s==200,"Original gallery page: "+code)
+        urls=[html.unescape(url) for url in re.findall(r'src="([^"]*/Products/GalleryImage\?[^"]+)"',markup)]
+        check(len(urls)==len(images),"Gallery mapping count: "+code)
+        expected=[x["sha256"] for x in sorted(images,key=lambda x:x["display_order"])]
+        actual=[]
+        for url in urls:
+            with owner_browser.open(BASE+url,timeout=30) as response:
+                check(response.status==200 and response.headers.get_content_type()=="image/webp","Image response")
+                actual.append(hashlib.sha256(response.read()).hexdigest())
+            first_path=first_path or url
+            verified+=1
+        check(actual==expected,"Original image bytes or order mismatch: "+code)
+    check(verified==191 and len(groups)==45,"Original gallery total mismatch")
+    query=urllib.parse.parse_qs(urllib.parse.urlparse(first_path).query)
+    query["id"]=[made_id]
+    check(req(owner_browser,"/FreshAuth/Products/GalleryImage?"+urllib.parse.urlencode(query,doseq=True))[0]==404,"Foreign image exposed")
+    for client in (b,tailor,admin):
+        check(req(client,first_path)[0]==403,"Unauthorized original image")
+    check(req(browser(),first_path)[0]==302,"Anonymous original image")
+    print("ORIGINAL GALLERY HTTP PASS: 45 product galleries, 191 original WebP byte hashes/order, cross-product and role denial.")
+else:
+    check("GalleryImage?" not in body,"Unexpected original fixture")
+for client in (b,tailor,admin):
+    check(req(client,gallery_path)[0]==403,"Unauthorized gallery")
+check(req(browser(),gallery_path)[0]==302,"Anonymous gallery")
+check(req(owner_browser,"/FreshAuth/Products/GalleryImage?id="+original_id+"&imageId=2147483647")[0]==404,"Unknown image exposed")
+print("GALLERY HTTP PASS: catalogue access restrictions and missing-image protection.")

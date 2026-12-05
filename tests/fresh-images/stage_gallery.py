@@ -1,0 +1,67 @@
+"""Stage the complete verified V41 package in an isolated development test."""
+import argparse
+import json
+import shutil
+from pathlib import Path
+from verify_originals import manifest, decode, MANIFEST_HASH
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--package", type=Path, required=True)
+    parser.add_argument("--destination", type=Path, required=True)
+    parser.add_argument("--sql", type=Path, required=True)
+    args = parser.parse_args()
+    expected = manifest()
+    report = json.loads((args.package/"report.json").read_text())
+    assert report["manifest_sha256"] == MANIFEST_HASH and report["expected"] == 192 and report["verified"] == 192 and report["failed"] == 0
+    rows = {r["filename"]: r for r in report["records"]}
+    assert len(report["records"]) == len(rows) == len(expected)
+    files = args.package/"originals"
+    assert {p.name for p in files.iterdir()} == set(rows)
+    values = []
+    for item in expected:
+        row = rows[item["filename"]]
+        assert row["status"] == "verified_decode" and all(row.get(k) == v for k,v in item.items())
+        file = files/item["filename"]
+        assert file.is_file() and not file.is_symlink()
+        data = file.read_bytes()
+        assert all(row[k] == v for k,v in decode(data,item["format"]).items())
+        if item["product_code"]:
+            values.append((item["product_code"],"uploads/ibdaa-seed/"+item["filename"],item["display_order"],int(item["primary_candidate"])))
+    assert len(values)==191
+    args.destination.mkdir(parents=True,exist_ok=False)
+    for item in expected:
+        shutil.copyfile(files/item["filename"],args.destination/item["filename"])
+    sql = """SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
+SET XACT_ABORT ON;
+IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52400,'Development database only',1;
+BEGIN TRAN;
+DECLARE @images TABLE(ProductCode varchar(20),ImagePath nvarchar(260) PRIMARY KEY,DisplayOrder smallint,IsPrimary bit);
+INSERT @images VALUES
+"""
+    sql += ",\n".join(f"('{code}',N'{path}',{order},{primary})" for code,path,order,primary in values)
+    sql += """;
+IF (SELECT COUNT(DISTINCT i.ProductCode) FROM @images i JOIN dbo.Products p WITH(UPDLOCK,HOLDLOCK) ON p.ProductCode=i.ProductCode WHERE p.IsActive=0)<>45
+    THROW 52401,'Missing or active catalogue product',1;
+IF EXISTS(SELECT 1 FROM dbo.ProductImages x WHERE x.ImagePath LIKE N'uploads/ibdaa-seed/%' AND NOT EXISTS(
+    SELECT 1 FROM @images i JOIN dbo.Products p ON p.ProductCode=i.ProductCode WHERE x.ProductId=p.ProductId AND x.ImagePath=i.ImagePath
+    AND x.DisplayOrder=i.DisplayOrder AND x.IsPrimary=i.IsPrimary AND x.IsActive=0))
+    THROW 52402,'Existing image mapping conflict',1;
+INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)
+SELECT p.ProductId,i.ImagePath,i.DisplayOrder,i.IsPrimary,0 FROM @images i JOIN dbo.Products p ON p.ProductCode=i.ProductCode
+WHERE NOT EXISTS(SELECT 1 FROM dbo.ProductImages x WITH(UPDLOCK,HOLDLOCK) WHERE x.ImagePath=i.ImagePath);
+IF (SELECT COUNT(*) FROM dbo.ProductImages WHERE ImagePath LIKE N'uploads/ibdaa-seed/%')<>191
+    THROW 52403,'Original image count mismatch',1;
+COMMIT;
+PRINT 'PASS: 191 original image paths, inactive, mapped to 45 products';
+"""
+    args.sql.write_text(sql,encoding="utf-8")
+    print("PASS: staged 192 original files after independent byte-hash and decode verification; prepared 191 inactive image rows")
+if __name__=="__main__":
+    main()

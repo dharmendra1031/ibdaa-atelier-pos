@@ -1,0 +1,48 @@
+name: Original image gallery integration
+on:
+  push:
+    branches: [development]
+    paths:
+      - 'tests/fresh-images/stage_gallery.py'
+      - '.github/workflows/original-gallery.yml'
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful original image verification run ID
+        required: true
+        default: '47513183878'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  gallery:
+    if: github.ref == 'refs/heads/development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ibdaa-original-image-package
+          path: ${{ runner.temp }}/original-package
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ inputs.source_run_id || '47513183878' }}
+      - run: python -m pip install 'Pillow>=11.3,<13'
+      - name: Stage and test actual original gallery with isolated SQL and HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          export IBDAA_ORIGINAL_PACKAGE="$RUNNER_TEMP/original-package"
+          archive="$GITHUB_WORKSPACE/tests/fresh-v13/test-input.tar.gz"
+          printf '%s  %s\n' 'e43ef97256d1b3bcd08cfc5d2d3dcaf5ef2fd40eb4d06dd14cff0cbe002b3030' "$archive" | sha256sum -c -
+          work="$(mktemp -d "$RUNNER_TEMP/ibdaa-gallery.XXXXXXXX")"
+          trap 'rm -rf "$work"' EXIT
+          tar -xzf "$archive" -C "$work" --no-same-owner
+          printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"\n' >> "$work/run_sql_smoke.sh"
+          bash "$work/run_sql_smoke.sh"

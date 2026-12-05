@@ -102,6 +102,11 @@ run_file catalogue-config-preflight.sql
   national_id_key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
   echo "::add-mask::$national_id_key"
   dotnet dev-certs https -ep "$http_work/dev.pfx" -p "$cert_password"
+  if [[ -n "${IBDAA_ORIGINAL_PACKAGE:-}" ]]; then
+    python3 "$GITHUB_WORKSPACE/tests/fresh-images/stage_gallery.py" --package "$IBDAA_ORIGINAL_PACKAGE" --destination "$http_work/originals" --sql "$http_work/gallery.sql"
+    run_file "$http_work/gallery.sql"
+    run_file "$http_work/gallery.sql"
+  fi
   web="$GITHUB_WORKSPACE/src/IbdaaAtelier.Web"
   cd "$web"
   # User smoke built the referenced web project in Release.
@@ -110,6 +115,7 @@ run_file catalogue-config-preflight.sql
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
     ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
     FreshAuth__Enabled=true \
+    FreshAuth__ImageDirectory="$http_work/originals" \
     FreshAuth__NationalIdKey="$national_id_key" \
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshLifecycle="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \

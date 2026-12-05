@@ -22,7 +22,7 @@
     <h2 class="h5">@(ar?"القياسات":"Measurement definitions")</h2>
     <ul>@foreach(var m in Model.Fields.Take(200)){<li>@(ar?m.NameAr:m.Name) @m.Unit — @(m.Required?(ar?"مطلوب":"Required"):(ar?"اختياري":"Optional")) — @(m.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive")) @if(!Model.Product.Active&&!m.Active){<a asp-action="EditMeasurement" asp-route-id="@Model.Product.Id" asp-route-measurementId="@m.Id" class="btn btn-sm btn-outline-secondary">@(ar?"تعديل":"Edit measurement")</a>}</li>}</ul>
     @if(Model.Fields.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 fields")</p>}
-    <p>@(ar?"سجلات الصور":"Image records"): @Model.ImageCount</p>
+    <p>@(ar?"سجلات الصور":"Image records"): @Model.ImageCount <a asp-action="Gallery" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"صور المنتج":"Product gallery")</a></p>
     <p>@(ar?"قيم جدول المقاسات":"Size chart values"): @Model.ChartCount <a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"جدول المقاسات":"Size chart")</a></p>
     <p>@(ar?"دليل القياس":"Size guide"): @(Model.Guide??"—")</p>
     <a asp-action="Index">@(ar?"المنتجات":"Products")</a>

@@ -262,4 +262,34 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Gallery(int id,int offset,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||offset<0||offset>10000)return BadRequest();
+        try{var page=await products.GalleryAsync(actor,id,offset,ct);return page is null?NotFound():View(page);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> GalleryImage(int id,int imageId,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||imageId<=0)return BadRequest();
+        try
+        {
+            var image=await products.GalleryImageAsync(actor,id,imageId,ct);
+            var root=configuration["FreshAuth:ImageDirectory"];
+            if(image?.LocalName is not string name||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))
+                return NotFound();
+            var path=System.IO.Path.Combine(root,name);
+            var file=new FileInfo(path);
+            if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
+            Response.Headers["X-Content-Type-Options"]="nosniff";
+            return PhysicalFile(path,"image/webp");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
 }
