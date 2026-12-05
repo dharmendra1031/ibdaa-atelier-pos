@@ -14,6 +14,11 @@ public sealed class FreshAtelierReadDbContext(DbContextOptions<FreshAtelierReadD
     public DbSet<FreshSizeChartValue> SizeChartValues => Set<FreshSizeChartValue>();
     public DbSet<FreshCountry> Countries => Set<FreshCountry>();
 
+    public DbSet<FreshCustomer> Customers => Set<FreshCustomer>();
+    public DbSet<FreshUser> Users => Set<FreshUser>();
+    public DbSet<FreshShopSettings> ShopSettings => Set<FreshShopSettings>();
+    public DbSet<FreshPosTerminal> PosTerminals => Set<FreshPosTerminal>();
+
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         => optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 

@@ -22,6 +22,10 @@ GRANT SELECT ON dbo.MeasurementDefinitions TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.SizeGuides TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.SizeChartValues TO ibdaa_ci_ef_reader;
 GRANT SELECT ON dbo.Countries TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.Customers ([CustomerId],[Name],[NameAr],[Mobile],[AlternateMobile],[CountryId],[AddressJson],[Notes],[CreatedAtUtc],[RowVersion]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.Users ([UserId],[EmployeeCode],[UserName],[Name],[NameAr],[Role],[PermissionMask],[GrantablePermissionMask],[DailyWorkMinutes],[WeeklyOffMask],[LeaveJson],[FailedLoginCount],[LockedUntilUtc],[AuthVersion],[IsActive],[CreatedAtUtc],[RowVersion]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.ShopSettings ([SettingsId],[StoreCode],[BusinessName],[BusinessNameAr],[Address],[AddressAr],[Mobile],[WhatsApp],[Email],[LogoPath],[WebsiteUrl],[EnableCashRegister],[EnableDiscount],[WorkingDaysMask],[AlertBeforeDays],[SettingsJson],[RowVersion]) TO ibdaa_ci_ef_reader;
+GRANT SELECT ON dbo.PosTerminals ([TerminalId],[TerminalCode],[TerminalName],[PrinterName],[PaperType],[IsActive]) TO ibdaa_ci_ef_reader;
 SQL
 } > ef-reader.sql
 run_file ef-reader.sql
