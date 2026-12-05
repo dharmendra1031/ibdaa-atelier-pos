@@ -556,3 +556,11 @@ check(req(b,"/FreshAuth/Pos/Item?id="+service_id+"&sizeId="+size_ids[0])[0]==400
 check(req(tailor,pos_path)[0]==403,"Tailor POS access")
 check(req(browser(),pos_path)[0]==302,"Anonymous POS access")
 print("ACTUAL ACTIVATION AND POS HTTP PASS: one approved service activated, cashier active catalogue and numeric fields, replay and permission safeguards.")
+
+# Save the already authenticated synthetic cashier session only for the next CI process.
+if os.environ.get("IBDAA_BOOKING_COOKIE_FILE"):
+    jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"])
+    for handler in b.handlers:
+        if isinstance(handler,urllib.request.HTTPCookieProcessor):
+            for cookie in handler.cookiejar: jar.set_cookie(cookie)
+    jar.save(ignore_discard=True,ignore_expires=True)

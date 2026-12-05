@@ -27,4 +27,53 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
+
+    [HttpGet]
+    public IActionResult Booking()
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        return View(Guid.NewGuid());
+    }
+    [HttpGet]
+    public async Task<IActionResult> BookingCustomers(string? search,[FromServices] FreshCustomerService customers,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        if(!ModelState.IsValid||string.IsNullOrWhiteSpace(search)||search.Length>100)return BadRequest();
+        try{return Json((await customers.SearchAsync(actor,search,null,ct)).Rows.Where(x=>x.CountryCode=="KW").ToList());}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpGet]
+    public async Task<IActionResult> BookingProducts(string? search,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{return Json(await products.PosSearchAsync(actor,search,null,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpGet]
+    public async Task<IActionResult> BookingItem(int id,int? sizeId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
+        try{var item=await products.PosItemAsync(actor,id,sizeId,ct);return item is null?NotFound():Json(item);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost,ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
+    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest("Invalid booking.");
+        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,configuration["FreshAuth:PosTerminalCode"],payload,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
 }

@@ -1,0 +1,80 @@
+import http.cookiejar
+import html
+import re
+import os
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+
+BASE = "https://127.0.0.1:5443"
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+class Token(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.token = None
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == "input" and a.get("name") == "__RequestVerificationToken":
+            self.token = a.get("value")
+def browser():
+    jar = http.cookiejar.CookieJar()
+    return urllib.request.build_opener(NoRedirect(), urllib.request.HTTPCookieProcessor(jar),
+        urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+def req(b, path, data=None):
+    encoded = urllib.parse.urlencode(data).encode() if data is not None else None
+    try:
+        response = b.open(BASE + path, data=encoded, timeout=30)
+    except urllib.error.HTTPError as e:
+        response = e
+    with response:
+        return response.code, response.headers, response.read().decode("utf-8", errors="replace")
+def check(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+def token(body):
+    p = Token()
+    p.feed(body)
+    check(p.token, "Missing antiforgery token")
+    return p.token
+def login(b, name, password, expected=302):
+    s,h,body = req(b,"/FreshAuth/Login")
+    check(s==200 and 'id="loginForm"' in body and "/FreshAuth/Login" in body,"Existing login view not wired")
+    s,h,body = req(b,"/FreshAuth/Login",{"UserName":name,"Password":password,
+        "ReturnUrl":"https://example.invalid/","__RequestVerificationToken":token(body)})
+    check(s==expected,"Unexpected login status "+str(s))
+    if expected==302:
+        check(h.get("Location")=="/FreshAuth/Workspace","Unsafe redirect")
+        cookies=h.get_all("Set-Cookie") or []
+        fresh=[c.lower() for c in cookies if c.startswith("IbdaaAtelier.Fresh.Session=")]
+        check(any("secure" in c and "httponly" in c and "samesite=lax" in c and "path=/freshauth" in c for c in fresh),"Cookie flags")
+    return body
+
+import json,uuid
+jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]);jar.load(ignore_discard=True,ignore_expires=True)
+b=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(jar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+s,_,page=req(b,"/FreshAuth/Pos/Booking")
+check(s==200 and "Book unpaid order" in page,"Booking screen")
+s,_,body=req(b,"/FreshAuth/Pos/BookingCustomers?search=96598760001")
+check(s==200,"Booking customer search")
+customers=json.loads(body);check(len(customers)==1 and customers[0]["name"]=="CI Edited Customer","Customer mapping")
+s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?search=CI-SERVICE")
+check(s==200,"Booking product search");p=json.loads(body)[0]
+s,_,body=req(b,"/FreshAuth/Pos/BookingItem?id="+str(p["id"]))
+check(s==200,"Booking item");item=json.loads(body);m=item["fields"][0]["id"]
+line={"productId":p["id"],"quantity":6,"sizeId":None,"colourId":None,"quotedPrice":p["price"],"measurements":[{"id":m,"value":"100.25"}]}
+form={"requestKey":str(uuid.uuid4()),"customerId":customers[0]["id"],"payload":json.dumps([line,line]),"__RequestVerificationToken":token(page)}
+path="/FreshAuth/Pos/Book"
+check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[])])))[0]==400,"Missing measurement accepted")
+check(req(b,path,dict(form,payload=json.dumps([dict(line,quotedPrice=1)])))[0]==400,"Tampered price accepted")
+check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"value":"200"}])])))[0]==400,"Out of range accepted")
+check(req(b,path,{"requestKey":form["requestKey"]})[0]==400,"Booking CSRF")
+s,_,body=req(b,path,form);check(s==200,"Booking failed: "+body[:200]);order=json.loads(body)
+check(order["invoiceNumber"].startswith("IBD-S-") and order["grandTotal"]==61.5 and not order["replayed"],"Booking result")
+s,_,body=req(b,path,form);check(s==200 and json.loads(body)["id"]==order["id"] and json.loads(body)["replayed"],"Replay duplicate")
+check(req(b,path,dict(form,payload=json.dumps([line])))[0]==409,"Changed replay accepted")
+check(req(browser(),"/FreshAuth/Pos/Booking")[0]==302,"Anonymous booking")
+print("POS BOOKING HTTP PASS: actual two lines, customer, required measurements, server price, invoice, capacity date and idempotency.")

@@ -1,0 +1,12 @@
+IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52521,'Development only',1;
+DECLARE @order bigint=(SELECT OrderId FROM dbo.ActivityLogs WHERE EventType=118 AND Remarks=N'Order.WalkInBooked'),@tailor int=(SELECT UserId FROM dbo.Users WHERE UserName='ci-auth-tailor');
+IF @order IS NULL OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=118)<>1 THROW 52522,'Booking audit mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order AND CustomerMobile='+96598760001' AND GrandTotal=61.500 AND SalesChannel=1 AND FulfillmentType=1 AND InvoiceNumber LIKE 'IBD-S-%' AND ISJSON(InvoiceSnapshotJson)=1) THROW 52523,'Order mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.OrderItems WHERE OrderId=@order AND Quantity=6 AND UnitPrice=5.125 AND RequiredWorkMinutes=180 AND AssignedTailorId=@tailor)<>2 THROW 52524,'Items mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId WHERE i.OrderId=@order AND m.NumericValue=100.25 AND m.Unit='cm')<>2 THROW 52525,'Measurements mismatch',1;
+IF (SELECT SUM(CONVERT(int,r.ReservedMinutes)) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order)<>360 THROW 52526,'Reservation total mismatch',1;
+IF EXISTS(SELECT WorkDate FROM dbo.ProductionReservations WHERE TailorId=@tailor AND Status IN(1,2) GROUP BY WorkDate HAVING SUM(CONVERT(int,ReservedMinutes))>30) THROW 52527,'Capacity oversold',1;
+IF EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId CROSS JOIN dbo.ShopSettings s WHERE i.OrderId=@order AND (EXISTS(SELECT 1 FROM OPENJSON(JSON_QUERY(s.SettingsJson,'$.holidays')) WHERE TRY_CONVERT(date,[value],23)=r.WorkDate) OR EXISTS(SELECT 1 FROM OPENJSON((SELECT LeaveJson FROM dbo.Users WHERE UserId=@tailor)) WHERE TRY_CONVERT(date,[value],23)=r.WorkDate))) THROW 52528,'Holiday or leave reserved',1;
+IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE OrderId=@order) THROW 52529,'Unpaid order incorrectly collected',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Orders o WHERE o.OrderId=@order AND o.DeliveryDate=(SELECT MAX(DeliveryDate) FROM dbo.OrderItems WHERE OrderId=@order) AND o.DeliveryDate>=DATEADD(day,14,CONVERT(date,DATEADD(hour,3,o.CreatedAtUtc)))) THROW 52530,'Capacity did not extend baseline',1;
+PRINT 'PASS: persisted order, two measurement snapshots, 360 reserved minutes, no holiday/leave/capacity violation, no payment; one audit';

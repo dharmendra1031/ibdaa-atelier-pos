@@ -3,6 +3,7 @@
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
 <section class="card p-3">
 <h1 class="h3">@(ar?"نقطة البيع — اختيار المنتج":"POS — Select product")</h1>
+<a asp-action="Booking" class="btn btn-success mb-3">@(ar?"طلب جديد":"New order")</a>
 <form method="get" asp-action="Index" class="d-flex gap-2">
 <input name="search" value="@ViewData["Search"]" class="form-control" placeholder="@(ar?"بحث عن المنتج":"Search code or product name")"/>
 <button class="btn btn-primary">@(ar?"بحث":"Search")</button>

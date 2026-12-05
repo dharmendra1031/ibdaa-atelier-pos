@@ -1,0 +1,35 @@
+@model Guid
+@using System.Globalization
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
+<section class="card p-3" id="fresh-booking" data-ar="@(ar?"true":"false")"
+ data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
+<h1 class="h3">@(ar?"طلب جديد — استلام من المحل":"New order — Kuwait shop pickup")</h1>
+<div class="row g-3">
+<div class="col-lg-5">
+<label for="customer-search">@(ar?"بحث عن العميل":"Customer search")</label>
+<div class="input-group"><input id="customer-search" class="form-control" maxlength="100"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
+<select id="customer-list" class="form-select mt-2" aria-label="Customer"></select>
+<a asp-controller="FreshCustomers" asp-action="Index">@(ar?"إدارة العملاء":"Customer Master")</a>
+<label for="product-search" class="d-block mt-3">@(ar?"بحث عن المنتج":"Product search")</label>
+<div class="input-group"><input id="product-search" class="form-control" maxlength="100"/><button type="button" id="find-product" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
+<select id="product-list" class="form-select mt-2" aria-label="Product"></select>
+<form id="item-form" class="mt-3">
+<div id="item-fields"></div>
+<button id="add-line" class="btn btn-primary mt-2" disabled>@(ar?"إضافة للسلة":"Add to cart")</button>
+</form>
+</div>
+<div class="col-lg-7">
+<h2 class="h5">@(ar?"السلة":"Order cart")</h2>
+<div class="table-responsive"><table class="table"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
+<p><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
+<p>@(ar?"يحدد النظام موعد التسليم حسب التقويم والطاقة الإنتاجية عند الحفظ. لا يتم تحصيل دفعة هنا.":"Delivery is calculated from calendar and production capacity on save. No payment is collected here.")</p>
+<form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
+<input type="hidden" name="requestKey" value="@Model"/>
+<button class="btn btn-success" id="book-submit" disabled>@(ar?"حفظ الطلب غير المدفوع":"Book unpaid order")</button>
+</form>
+<div id="booking-result" role="status" class="mt-3" style="white-space:pre-wrap"></div>
+<a asp-action="Index">@(ar?"قائمة المنتجات":"Product list")</a>
+</div>
+</div>
+</section>
+<script src="~/js/fresh-booking.js" asp-append-version="true"></script>

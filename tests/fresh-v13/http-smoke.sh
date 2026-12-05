@@ -43,6 +43,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-chart-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-measure-edit.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-activate.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
@@ -116,6 +117,7 @@ run_file catalogue-config-preflight.sql
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
     ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
     FreshAuth__Enabled=true \
+    FreshAuth__PosTerminalCode=CI-POS \
     FreshAuth__ImageDirectory="$http_work/originals" \
     FreshAuth__NationalIdKey="$national_id_key" \
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
@@ -131,6 +133,7 @@ run_file catalogue-config-preflight.sql
     sleep 1
   done
   if [[ "$ready" != 1 ]]; then tail -n 35 "$http_work/web.log"; exit 1; fi
+  export IBDAA_BOOKING_COOKIE_FILE="$http_work/booking.cookies"
   if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/http-smoke.py"; then
     # Emit only SQL error numbers and exception type (not request payloads,
     # connection strings, customer records, credentials or whole server logs).
@@ -138,6 +141,8 @@ run_file catalogue-config-preflight.sql
     grep -Eo 'Error Number:[[:space:]]*[0-9]+|Microsoft\.Data\.SqlClient\.SqlException|System\.(InvalidOperationException|ArgumentException|FormatException|InvalidCastException)' "$http_work/web.log" | tail -n 20 || true
     exit 1
   fi
+  run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-fixture.sql"
+  python3 "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-http.py"
 )
 
 unset customer_password
@@ -152,7 +157,7 @@ IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760002')<>1
  THROW 52204,'Second customer fixture mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=109 AND EntityType=3 AND Remarks=N'Customer.Update')<>6
  THROW 52205,'Customer edit audit mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.Orders)<>100001 OR (SELECT COUNT(*) FROM dbo.OrderItems)<>300003
+IF (SELECT COUNT(*) FROM dbo.Orders)<>100002 OR (SELECT COUNT(*) FROM dbo.OrderItems)<>300005
  THROW 52206,'Existing order history counts changed',1;
 IF (SELECT COUNT(*) FROM dbo.Customers WHERE Name LIKE N'CI GCC Edited %')<>5 THROW 52207,'GCC edit count mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE k.CountryCode='OM' AND c.Mobile='+96891234001' AND DATALENGTH(c.ProtectedNationalId)=37 AND SUBSTRING(c.ProtectedNationalId,1,1)=0x01 AND c.ProtectedNationalId<>CONVERT(varbinary(512),'12345678') AND (c.AddressJson IS NULL OR c.AddressJson NOT LIKE '%12345678%')) THROW 52208,'Oman protected ID mismatch',1;
@@ -395,3 +400,5 @@ PRINT 'PASS: atomic service activation, one audit, active measurement, all 45 im
 SQL
 } > catalogue-activate-verify.sql
 run_file catalogue-activate-verify.sql
+
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-verify.sql"
