@@ -1,0 +1,17 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshHistoryOrderPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"تفاصيل الطلب":"Order details";
+}
+<section class="card p-3">
+    <h1 class="h3">@Model.Order.Invoice</h1>
+    <div class="table-responsive"><table class="table">
+    <thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Quantity")</th><th>@(ar?"المقاس":"Size")</th><th>@(ar?"اللون":"Color")</th><th></th></tr></thead>
+    <tbody>@foreach(var item in Model.Items){
+        <tr><td>@(ar?item.ProductAr:item.Product)</td><td>@item.Quantity</td><td>@item.Size</td><td>@item.Color</td>
+        <td><a asp-action="Measurements" asp-route-id="@Model.CustomerId" asp-route-orderId="@Model.Order.Id" asp-route-itemId="@item.Id">@(ar?"القياسات":"Measurements")</a></td></tr>
+    }</tbody></table></div>
+    @if(Model.After.HasValue){<a asp-action="HistoryOrder" asp-route-id="@Model.CustomerId" asp-route-orderId="@Model.Order.Id" asp-route-after="@Model.After">@(ar?"التالي":"Next")</a>}
+    <a asp-action="History" asp-route-id="@Model.CustomerId">@(ar?"سجل الطلبات":"Order history")</a>
+</section>

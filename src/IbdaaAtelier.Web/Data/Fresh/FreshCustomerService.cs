@@ -265,4 +265,104 @@ public sealed class FreshCustomerService
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
     }
+
+    public static bool CanHistory(FreshAuthIdentity a)=>CanRead(a)&&FreshAuthorization.Can(a,FreshPermission.ViewAllOrders);
+    private static async Task CheckHistory(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,CancellationToken ct)
+    {
+        if(!CanHistory(actor)) throw new UnauthorizedAccessException();
+        await Check(conn,tx,actor,false,ct);
+    }
+    private static void Id(SqlCommand cmd,string name,long? value)=>cmd.Parameters.Add(name,SqlDbType.BigInt).Value=(object?)value??DBNull.Value;
+    private static FreshHistoryOrder HistoryOrder(SqlDataReader r)=>new(r.GetInt64(0),r.GetString(1),r.GetByte(2),r.GetByte(3),r.GetDateTime(4),DateOnly.FromDateTime(r.GetDateTime(5)));
+    private static FreshHistoryItem HistoryItem(SqlDataReader r)=>new(r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetInt32(3),r.IsDBNull(4)?null:r.GetString(4),r.IsDBNull(5)?null:r.GetString(5),r.GetByte(6));
+    public async Task<FreshHistoryPage?> HistoryAsync(FreshAuthIdentity actor,long customerId,long? before,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await CheckHistory(conn,tx,actor,ct);
+        string? name;
+        await using(var customer=new SqlCommand("SELECT Name FROM dbo.Customers WHERE CustomerId=@id",conn,tx))
+        {
+            Id(customer,"@id",customerId);
+            name=(string?)await customer.ExecuteScalarAsync(ct);
+        }
+        if(name is null)return null;
+        await using var cmd=new SqlCommand("""
+            SELECT TOP(26) OrderId,InvoiceNumber,SalesChannel,OrderStatus,CreatedAtUtc,DeliveryDate
+            FROM dbo.Orders WHERE CustomerId=@id AND (@before IS NULL OR OrderId<@before)
+            ORDER BY OrderId DESC;
+            """,conn,tx);
+        Id(cmd,"@id",customerId); Id(cmd,"@before",before);
+        var rows=new List<FreshHistoryOrder>();
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))rows.Add(HistoryOrder(rd));
+        await tx.CommitAsync(ct);
+        var page=rows.Take(25).ToList();
+        return new(customerId,name,page,rows.Count>25?page[^1].Id:null);
+    }
+    public async Task<FreshHistoryOrderPage?> HistoryOrderAsync(FreshAuthIdentity actor,long customerId,long orderId,long? after,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await CheckHistory(conn,tx,actor,ct);
+        FreshHistoryOrder order;
+        await using(var cmd=new SqlCommand("""
+            SELECT OrderId,InvoiceNumber,SalesChannel,OrderStatus,CreatedAtUtc,DeliveryDate
+            FROM dbo.Orders WHERE CustomerId=@id AND OrderId=@order;
+            """,conn,tx))
+        {
+            Id(cmd,"@id",customerId);Id(cmd,"@order",orderId);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            if(!await rd.ReadAsync(ct))return null;
+            order=HistoryOrder(rd);
+        }
+        await using var items=new SqlCommand("""
+            SELECT TOP(51) OrderItemId,ProductName,ProductNameAr,Quantity,SizeName,ColorName,ProductionStatus
+            FROM dbo.OrderItems WHERE OrderId=@order AND (@after IS NULL OR OrderItemId>@after)
+            ORDER BY OrderItemId;
+            """,conn,tx);
+        Id(items,"@order",orderId);Id(items,"@after",after);
+        var rows=new List<FreshHistoryItem>();
+        await using(var rd=await items.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))rows.Add(HistoryItem(rd));
+        await tx.CommitAsync(ct);
+        var page=rows.Take(50).ToList();
+        return new(customerId,order,page,rows.Count>50?page[^1].Id:null);
+    }
+    public async Task<FreshHistoryMeasurementPage?> HistoryMeasurementsAsync(FreshAuthIdentity actor,long customerId,long orderId,long itemId,int? after,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await CheckHistory(conn,tx,actor,ct);
+        FreshHistoryItem item;
+        await using(var cmd=new SqlCommand("""
+            SELECT i.OrderItemId,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.ColorName,i.ProductionStatus
+            FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+            WHERE o.CustomerId=@customer AND o.OrderId=@order AND i.OrderItemId=@item;
+            """,conn,tx))
+        {
+            Id(cmd,"@customer",customerId);Id(cmd,"@order",orderId);Id(cmd,"@item",itemId);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            if(!await rd.ReadAsync(ct))return null;
+            item=HistoryItem(rd);
+        }
+        await using var measures=new SqlCommand("""
+            SELECT TOP(51) MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,NumericValue,TextValue
+            FROM dbo.OrderItemMeasurements WHERE OrderItemId=@item AND (@after IS NULL OR MeasurementId>@after)
+            ORDER BY MeasurementId;
+            """,conn,tx);
+        Id(measures,"@item",itemId);
+        measures.Parameters.Add("@after",SqlDbType.Int).Value=(object?)after??DBNull.Value;
+        var rows=new List<(int Id,FreshHistoryMeasurement Value)>();
+        await using(var rd=await measures.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))
+                rows.Add((rd.GetInt32(0),new(rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),
+                    rd.IsDBNull(4)?null:rd.GetString(4),rd.IsDBNull(5)?null:rd.GetByte(5),
+                    rd.IsDBNull(6)?null:rd.GetDecimal(6),rd.IsDBNull(7)?null:rd.GetString(7))));
+        await tx.CommitAsync(ct);
+        return new(customerId,orderId,item,rows.Take(50).Select(x=>x.Value).ToList(),rows.Count>50?rows[49].Id:null);
+    }
 }

@@ -1,0 +1,19 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshHistoryPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"سجل الطلبات":"Order history";
+    string Status(byte s)=>s switch {1=>ar?"جديد":"New",2=>ar?"خياطة":"In tailoring",3=>ar?"فحص الجودة":"Ready for QC",4=>ar?"جاهز":"Ready",5=>ar?"تم الشحن":"Shipped",6=>ar?"تم التسليم":"Delivered",7=>ar?"ملغى":"Cancelled",_=>s.ToString()};
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"] — @Model.Name</h1>
+    @if(Model.Orders.Count==0){<p id="history-empty">@(ar?"لا توجد طلبات":"No orders")</p>}
+    <div class="table-responsive"><table class="table">
+    <thead><tr><th>@(ar?"الفاتورة":"Invoice")</th><th>@(ar?"تاريخ الإنشاء (UTC)":"Created (UTC)")</th><th>@(ar?"التسليم":"Delivery")</th><th>@(ar?"الحالة":"Status")</th></tr></thead>
+    <tbody>@foreach(var order in Model.Orders){
+        <tr><td><a asp-action="HistoryOrder" asp-route-id="@Model.CustomerId" asp-route-orderId="@order.Id">@order.Invoice</a></td>
+        <td>@order.CreatedUtc.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@order.Delivery.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@Status(order.Status)</td></tr>
+    }</tbody></table></div>
+    @if(Model.Before.HasValue){<a asp-action="History" asp-route-id="@Model.CustomerId" asp-route-before="@Model.Before">@(ar?"التالي":"Next")</a>}
+    <a asp-action="Index">@(ar?"العملاء":"Customers")</a>
+</section>

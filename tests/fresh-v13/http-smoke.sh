@@ -12,6 +12,9 @@ GRANT SELECT ON dbo.Customers ([AlternateMobile],[AddressJson],[Notes],[RowVersi
 GRANT UPDATE ON dbo.Customers ([Name],[NameAr],[Mobile],[AlternateMobile],[AddressJson],[Notes]) TO ibdaa_ci_customer;
 GRANT INSERT ON dbo.Customers TO ibdaa_ci_customer;
 GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.Orders ([OrderId],[CustomerId],[InvoiceNumber],[SalesChannel],[OrderStatus],[CreatedAtUtc],[DeliveryDate]) TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.OrderItems ([OrderItemId],[OrderId],[ProductName],[ProductNameAr],[Quantity],[SizeName],[ColorName],[ProductionStatus]) TO ibdaa_ci_customer;
+GRANT SELECT ON dbo.OrderItemMeasurements ([OrderItemId],[MeasurementId],[MeasurementName],[MeasurementNameAr],[Unit],[EntryUnit],[MeasurementMethod],[NumericValue],[TextValue]) TO ibdaa_ci_customer;
 SQL
 } > customer-ci.sql
 run_file customer-ci.sql
@@ -84,6 +87,24 @@ BEGIN CATCH
     IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
 END CATCH;
 REVERT;
+EXECUTE AS USER='ibdaa_ci_customer';
+BEGIN TRY
+    EXEC(N'SELECT TOP(1) GrandTotal FROM dbo.Orders');
+    THROW 52213,'Financial amount read accepted',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+    EXEC(N'UPDATE dbo.OrderItemMeasurements SET NumericValue=0 WHERE OrderItemId=1');
+    THROW 52214,'Measurement update accepted',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+IF NOT EXISTS(SELECT 1 FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Customers c ON c.CustomerId=o.CustomerId WHERE c.Mobile='+96500000000' AND m.NumericValue=100.00 AND m.Unit='cm') THROW 52215,'Original measurement changed',1;
+PRINT 'PASS: customer history is read-only; financial amounts denied';
 PRINT 'PASS: seven customer creates, six edits, protected Oman ID and denied ID read; existing order counts unchanged';
 SQL
 } > customer-verify.sql

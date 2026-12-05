@@ -209,3 +209,42 @@ for country,phone,expected in [("SA","0512340001","+966512340001"),("AE","050123
     check(req(b,"/FreshAuth/Customers/Edit",current)[0]==302,"GCC edit failed: "+country)
     check(edit_form()["Name"]=="CI GCC Edited "+country,"GCC edited name mismatch")
 print("GCC CUSTOMER HTTP PASS: five additional countries, required addresses, Saudi patterns, Oman protected ID and edits.")
+
+# History belongs to the selected customer/order/item; no financial projection.
+def hrefs(body, action):
+    return [html.unescape(x) for x in re.findall(r'href="([^"]+)"',body) if "/FreshAuth/Customers/"+action+"?" in x]
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=CI%20customer")
+check(s==200,"Original fixture lookup failed")
+row=next(row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI customer" in row and "+96500000000" in html.unescape(row))
+history_path=hrefs(row,"History")[0]
+s,_,body=req(b,history_path)
+check(s==200 and "IBD-S-" in body,"Original invoice history missing")
+order_path=hrefs(body,"HistoryOrder")[0]
+s,_,body=req(b,order_path)
+measure_paths=hrefs(body,"Measurements")
+check(s==200 and len(measure_paths)==3,"Order item history mismatch")
+pages=[req(b,x) for x in measure_paths]
+check(all(x[0]==200 for x in pages),"Measurement history inaccessible")
+check(any("100.00" in html.unescape(x[2]) and "cm" in x[2] for x in pages),"Original measurement snapshot missing")
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=98760002")
+empty_path=hrefs(body,"History")[0]
+s,_,body=req(b,empty_path)
+check(s==200 and "No orders" in body,"Empty history mismatch")
+other_id=urllib.parse.parse_qs(urllib.parse.urlparse(empty_path).query)["id"][0]
+def wrong_customer(path):
+    base=urllib.parse.urlparse(path)
+    params=urllib.parse.parse_qs(base.query)
+    params["id"]=[other_id]
+    return base.path+"?"+urllib.parse.urlencode(params,doseq=True)
+check(req(b,wrong_customer(order_path))[0]==404,"Cross-customer order exposed")
+check(req(b,wrong_customer(measure_paths[0]))[0]==404,"Cross-customer measurement exposed")
+params=urllib.parse.parse_qs(urllib.parse.urlparse(measure_paths[0]).query)
+params["orderId"]=["9223372036854775807"]
+check(req(b,"/FreshAuth/Customers/Measurements?"+urllib.parse.urlencode(params,doseq=True))[0]==404,"Cross-order item exposed")
+for path in [history_path,order_path,measure_paths[0]]:
+    check(req(tailor,path)[0]==403,"Tailor accessed unrestricted history")
+    check(req(browser(),path)[0]==302,"Anonymous history access")
+admin=browser()
+login(admin,"ci-auth-admin",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
+check(req(admin,history_path)[0]==403,"Unpermitted admin history access")
+print("CUSTOMER HISTORY HTTP PASS: original invoice, three garments, original 100 cm snapshot, empty history and cross-resource/role denials.")

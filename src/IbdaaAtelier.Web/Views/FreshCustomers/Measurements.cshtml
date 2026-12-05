@@ -1,0 +1,18 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshHistoryMeasurementPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"القياسات السابقة":"Previous measurements";
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"] — @(ar?Model.Item.ProductAr:Model.Item.Product)</h1>
+    <p>@(ar?"القياسات الأصلية للطلب — للقراءة فقط":"Original order measurements — read only")</p>
+    @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No measurements")</p>}
+    <div class="table-responsive"><table class="table">
+    <thead><tr><th>@(ar?"القياس":"Measurement")</th><th>@(ar?"القيمة":"Value")</th><th>@(ar?"الوحدة":"Unit")</th><th>@(ar?"وحدة الإدخال":"Entry unit")</th><th>@(ar?"طريقة القياس":"Method code")</th></tr></thead>
+    <tbody>@foreach(var m in Model.Measurements){
+        <tr><td>@(ar?m.NameAr:m.Name)</td><td>@(m.Numeric?.ToString("0.00",CultureInfo.InvariantCulture)??m.Text)</td><td>@m.Unit</td><td>@m.EntryUnit</td><td>@m.Method</td></tr>
+    }</tbody></table></div>
+    @if(Model.After.HasValue){<a asp-action="Measurements" asp-route-id="@Model.CustomerId" asp-route-orderId="@Model.OrderId" asp-route-itemId="@Model.Item.Id" asp-route-after="@Model.After">@(ar?"التالي":"Next")</a>}
+    <a asp-action="HistoryOrder" asp-route-id="@Model.CustomerId" asp-route-orderId="@Model.OrderId">@(ar?"تفاصيل الطلب":"Order details")</a>
+</section>

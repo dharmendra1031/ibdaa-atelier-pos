@@ -89,4 +89,32 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
         ModelState.Remove(nameof(form.NationalId));
         if(invalid) ModelState.AddModelError("","Invalid National ID / رقم الهوية غير صالح");
     }
+
+    [HttpGet]
+    public async Task<IActionResult> History(long id,long? before,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null || !FreshCustomerService.CanHistory(actor))return StatusCode(403);
+        if(!ModelState.IsValid || id<=0 || before is <=0)return BadRequest();
+        try {var model=await customers.HistoryAsync(actor,id,before,ct);return model is null?NotFound():View(model);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> HistoryOrder(long id,long orderId,long? after,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null || !FreshCustomerService.CanHistory(actor))return StatusCode(403);
+        if(!ModelState.IsValid || id<=0 || orderId<=0 || after is <=0)return BadRequest();
+        try {var model=await customers.HistoryOrderAsync(actor,id,orderId,after,ct);return model is null?NotFound():View(model);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> Measurements(long id,long orderId,long itemId,int? after,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null || !FreshCustomerService.CanHistory(actor))return StatusCode(403);
+        if(!ModelState.IsValid || id<=0 || orderId<=0 || itemId<=0 || after is <=0)return BadRequest();
+        try {var model=await customers.HistoryMeasurementsAsync(actor,id,orderId,itemId,after,ct);return model is null?NotFound():View(model);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
 }
