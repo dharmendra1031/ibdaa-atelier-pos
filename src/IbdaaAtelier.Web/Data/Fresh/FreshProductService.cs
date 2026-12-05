@@ -7,7 +7,7 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshProductRow(int Id,string Code,string Name,string NameAr,string Category,byte Type,decimal Price,decimal? Discount,bool Active);
 public sealed record FreshProductPage(string Search,IReadOnlyList<FreshProductRow> Rows,int? Before);
-public sealed record FreshCatalogueField(string Name,string NameAr,string? Unit,byte InputType,bool Required,bool Active);
+public sealed record FreshCatalogueField(int Id,string Name,string NameAr,string? Unit,byte InputType,bool Required,bool Active,bool CategoryScope);
 public sealed record FreshCatalogueOption(byte Type,string Name,string NameAr,bool Active);
 public sealed class FreshProductEditForm
 {
@@ -103,14 +103,14 @@ public sealed partial class FreshProductService
             while(await rd.ReadAsync(ct))options.Add(new(rd.GetByte(0),rd.GetString(1),rd.GetString(2),rd.GetBoolean(3)));
         }
         await using(var cmd=new SqlCommand("""
-            SELECT TOP(201) Name,NameAr,Unit,InputType,IsRequired,IsActive FROM dbo.MeasurementDefinitions
+            SELECT TOP(201) MeasurementId,Name,NameAr,Unit,InputType,IsRequired,IsActive,CategoryId FROM dbo.MeasurementDefinitions
             WHERE ProductId=@id OR (ProductId IS NULL AND CategoryId=@category)
             ORDER BY DisplayOrder,MeasurementId;
             """,conn,tx))
         {
             Id(cmd,"@id",id);Id(cmd,"@category",category);
             await using var rd=await cmd.ExecuteReaderAsync(ct);
-            while(await rd.ReadAsync(ct))fields.Add(new(rd.GetString(0),rd.GetString(1),rd.IsDBNull(2)?null:rd.GetString(2),rd.GetByte(3),rd.GetBoolean(4),rd.GetBoolean(5)));
+            while(await rd.ReadAsync(ct))fields.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.GetByte(4),rd.GetBoolean(5),rd.GetBoolean(6),!rd.IsDBNull(7)));
         }
         int images,charts;
         await using(var cmd=new SqlCommand("""

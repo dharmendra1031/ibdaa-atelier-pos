@@ -425,3 +425,32 @@ for client in (b,tailor,admin):
     s,_,markup=req(client,"/FreshAuth/Workspace")
     check(req(client,"/FreshAuth/Products/SaveChart",dict(update,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized chart POST")
 print("SIZE CHART HTTP PASS: numeric size mapping, insert/update/no-op, stale value rejection, limits, precision, CSRF and role denials.")
+
+# Category field edit through the product context; immutable field code/type/unit.
+edit_measure_path="/FreshAuth/Products/EditMeasurement?id="+made_id+"&measurementId="+measure_ids[0]
+s,_,body=req(owner_browser,edit_measure_path)
+check(s==200 and "Category field" in body and "CI_CHEST" in body,"Measurement edit form scope")
+def edit_version(markup):
+    match=re.search(r'name="Form.Version"[^>]*value="([0-9A-F]{64})"',markup)
+    check(match is not None,"Measurement version missing")
+    return match.group(1)
+edit_form={"Form.ProductId":made_id,"Form.MeasurementId":measure_ids[0],"Form.Version":edit_version(body),
+    "Form.Name":"CI Chest revised","Form.NameAr":"قياس الصدر المعدل","Form.MinValue":"40","Form.MaxValue":"170",
+    "Form.IsRequired":"true","Form.DisplayOrder":"2","__RequestVerificationToken":token(body)}
+edit_measure_post="/FreshAuth/Products/EditMeasurement"
+for bad in ("105","40.001","180"):
+    check(req(owner_browser,edit_measure_post,dict(edit_form,**{"Form.MinValue":bad}))[0]==400,"Invalid chart/limit edit accepted")
+check(req(owner_browser,edit_measure_post,edit_form)[0]==302,"Measurement edit failed")
+check(req(owner_browser,edit_measure_post,edit_form)[0]==409,"Stale measurement edit accepted")
+s,_,body=req(owner_browser,edit_measure_path)
+check(s==200 and "CI Chest revised" in body,"Measurement edit not rendered")
+check(req(owner_browser,edit_measure_post,dict(edit_form,**{"Form.Version":edit_version(body),"__RequestVerificationToken":token(body)}))[0]==302,"Measurement no-op failed")
+s,_,body=req(owner_browser,chart_path)
+check(s==200 and "CI Chest revised" in body and 'name="ExpectedValue" value="104.50"' in body,"Existing chart changed")
+check(req(owner_browser,edit_measure_post,{"Form.ProductId":made_id})[0]==400,"Edit CSRF accepted")
+check(req(owner_browser,"/FreshAuth/Products/EditMeasurement?id="+made_id+"&measurementId=2147483647")[0]==404,"Foreign field GET accepted")
+for client in (b,tailor,admin):
+    check(req(client,edit_measure_path)[0]==403,"Unauthorized measurement edit GET")
+    s,_,markup=req(client,"/FreshAuth/Workspace")
+    check(req(client,edit_measure_post,dict(edit_form,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized measurement edit POST")
+print("MEASUREMENT EDIT HTTP PASS: category field, stale/no-op, chart limits and preserved chart, CSRF and role denials.")

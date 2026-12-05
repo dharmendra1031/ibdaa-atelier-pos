@@ -218,4 +218,34 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(ArgumentException){return BadRequest("Invalid chart scope or limits / قيمة أو نطاق غير صالح");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){return BadRequest("Invalid chart value.");}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> EditMeasurement(int id,int measurementId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||measurementId<=0)return BadRequest();
+        try
+        {
+            var page=await products.MeasurementEditAsync(actor,id,measurementId,ct);
+            return page is null?NotFound():page.ReadOnly?StatusCode(409):View(page);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditMeasurement([Bind(Prefix="Form")] FreshMeasurementEditForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest("Invalid measurement details.");
+        try
+        {
+            await products.EditMeasurementAsync(actor,form,ct);
+            return RedirectToAction(nameof(Detail),new{id=form.ProductId});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return StatusCode(409,"Measurement changed. Reload / أعد تحميل الصفحة");}
+        catch(ArgumentException){return BadRequest("Invalid limits, active or historical measurement / بيانات القياس غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){return BadRequest("Invalid measurement details.");}
+    }
 }

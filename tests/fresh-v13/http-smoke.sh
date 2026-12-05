@@ -41,6 +41,7 @@ run_file catalogue-ci.sql
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-draft-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-chart-write.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-measure-edit.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
@@ -234,7 +235,7 @@ run_file catalogue-verify.sql
 
 { cat concurrent-prefix.sql; cat <<'SQL'
 IF (SELECT COUNT(*) FROM dbo.MeasurementDefinitions WHERE FieldCode IN('CI_CHEST','CI_NOTES','CI_STYLE') AND IsActive=0)<>3 THROW 52333,'Measurement draft count',1;
-IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Categories c ON c.CategoryId=m.CategoryId WHERE c.Name=N'CI Child Category' AND m.FieldCode='CI_CHEST' AND m.Unit='cm' AND m.MinValue=30 AND m.MaxValue=180 AND m.IsRequired=1 AND m.ProductId IS NULL) THROW 52334,'Category measurement mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Categories c ON c.CategoryId=m.CategoryId WHERE c.Name=N'CI Child Category' AND m.FieldCode='CI_CHEST' AND m.Unit='cm' AND m.MinValue=40 AND m.MaxValue=170 AND m.IsRequired=1 AND m.ProductId IS NULL) THROW 52334,'Category measurement mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions m JOIN dbo.Products p ON p.ProductId=m.ProductId WHERE p.ProductCode='CI-MADE' AND m.FieldCode='CI_STYLE' AND m.InputType=3 AND JSON_VALUE(m.OptionsJson,'$[0]')='Classic' AND JSON_VALUE(m.OptionsJson,'$[1]')='Modern') THROW 52335,'Selection mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ProductOptions o JOIN dbo.Products p ON p.ProductId=o.ProductId WHERE p.ProductCode='CI-MADE' AND o.IsActive=0 AND ((o.OptionType=1 AND o.Name=N'CI XL' AND o.HexCode IS NULL) OR (o.OptionType=2 AND o.Name=N'CI Blue' AND o.HexCode='#123ABC')))<>2 THROW 52336,'Options mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=113 AND Remarks=N'Measurement.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=114 AND Remarks=N'Option.DraftCreate')<>2 THROW 52337,'Config audit mismatch',1;
@@ -326,3 +327,36 @@ PRINT 'PASS: one chart cell, two audits, foreign field/size, colour, text and di
 SQL
 } > catalogue-chart-verify.sql
 run_file catalogue-chart-verify.sql
+
+{ cat concurrent-prefix.sql; cat <<'SQL'
+DECLARE @field int=(SELECT MeasurementId FROM dbo.MeasurementDefinitions WHERE FieldCode='CI_CHEST');
+DECLARE @product int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-MADE');
+DECLARE @oldProduct int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='IBD-WEB-001');
+IF @field IS NULL OR @product IS NULL OR @oldProduct IS NULL THROW 52372,'Missing edit fixtures',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE MeasurementId=@field AND Name=N'CI Chest revised' AND FieldCode='CI_CHEST' AND Unit='cm' AND InputType=1 AND MinValue=40 AND MaxValue=170 AND IsRequired=1 AND DisplayOrder=2 AND IsActive=0) THROW 52373,'Measurement edit mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=116 AND EntityId=@field AND Remarks=N'Measurement.DraftUpdate')<>1 THROW 52374,'Edit audit count',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE EventType=116 AND EntityId=@field AND JSON_VALUE(ChangesJson,'$.Old.Name')='CI_CHEST' AND JSON_VALUE(ChangesJson,'$.New.Name')='CI Chest revised' AND TRY_CONVERT(decimal(9,2),JSON_VALUE(ChangesJson,'$.New.MinValue'))=40) THROW 52375,'Edit audit values mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.SizeChartValues WHERE MeasurementId=@field AND ProductId=@product AND Value=104.50) THROW 52376,'Chart changed by measurement edit',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ EXEC(N'UPDATE dbo.MeasurementDefinitions SET Name=N''unsafe''');
+ THROW 52377,'Direct field update accepted',1;
+END TRY
+BEGIN CATCH
+ IF ERROR_NUMBER() NOT IN(229,230) BEGIN REVERT; THROW; END;
+END CATCH;
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshEditDraftMeasurement @product=@oldProduct,@measurement=@field,@expected=0x01,@name=N'Wrong',@ar=N'Wrong',@min=40,@max=170,@required=1,@display=2;
+ ROLLBACK;
+ THROW 52378,'Foreign measurement edit accepted',1;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ IF ERROR_NUMBER()<>52370 BEGIN REVERT; THROW; END;
+END CATCH;
+REVERT;
+PRINT 'PASS: draft measurement edit and old/new audit, unchanged chart, direct and foreign edit denied';
+SQL
+} > catalogue-measure-edit-verify.sql
+run_file catalogue-measure-edit-verify.sql
