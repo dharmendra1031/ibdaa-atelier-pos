@@ -33,3 +33,7 @@ PRINT 'PASS: integrated material return and direct manufacturing cost; 30 tables
 IF (SELECT COUNT(*) FROM dbo.Orders WHERE SalesChannel=2 AND DeliveryNotes=N'Home appointment' AND InvoiceNumber LIKE 'IBD-H-%' AND FulfillmentType=1)<>1 THROW 53505,'Home order mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Orders o JOIN dbo.Countries c ON c.CountryId=o.CountryId WHERE o.WebsiteOrderRef='CI-WEB-001' AND o.SalesChannel=3 AND o.FulfillmentType=2 AND o.InvoiceNumber LIKE 'IBD-W-%' AND o.ShippingCharge=c.ShippingCharge AND o.GrandTotal=o.Subtotal+o.ShippingCharge AND JSON_VALUE(o.DeliveryAddressJson,'$.house')='3')<>1 THROW 53505,'Website delivery mismatch',1;
 PRINT 'PASS: persisted home and website channels, configured shipping and common sequence';
+
+IF NOT EXISTS(SELECT 1 FROM dbo.Orders o JOIN dbo.Countries c ON c.CountryId=o.CountryId WHERE o.WebsiteOrderRef='CI-WEB-SA-001' AND c.CountryCode='SA' AND o.ShippingCharge=4.500 AND JSON_VALUE(o.DeliveryAddressJson,'$.shortAddress')='ABCD1234') THROW 53505,'GCC shipment address mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Orders o JOIN dbo.OrderItems i ON i.OrderId=o.OrderId WHERE i.OrderItemId=@planItem AND o.OrderStatus=6) OR (SELECT COUNT(*) FROM dbo.ActivityLogs a JOIN dbo.OrderItems i ON i.OrderId=a.OrderId WHERE i.OrderItemId=@planItem AND a.EventType=142 AND a.Remarks=N'Order.ShopHandover')<>1 THROW 53505,'Handover mismatch',1;
+PRINT 'PASS: GCC address snapshot and idempotent paid shop delivery';

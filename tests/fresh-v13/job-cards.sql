@@ -14,6 +14,41 @@ GO
 IF COL_LENGTH('dbo.OrderItems','RecordedLabourCost') IS NULL
  ALTER TABLE dbo.OrderItems ADD RecordedLabourCost decimal(18,3) NULL CONSTRAINT CK_OrderItem_LabourCost CHECK(RecordedLabourCost>=0);
 GO
+IF COL_LENGTH('dbo.MaterialStockMovements','SaleOrderItemId') IS NULL
+ ALTER TABLE dbo.MaterialStockMovements ADD SaleOrderItemId bigint NULL REFERENCES dbo.OrderItems(OrderItemId);
+GO
+IF OBJECT_ID(N'dbo.CK_MaterialStock_SaleItem',N'C') IS NULL
+ ALTER TABLE dbo.MaterialStockMovements ADD CONSTRAINT CK_MaterialStock_SaleItem CHECK((MovementType=7 AND SaleOrderItemId IS NOT NULL) OR (MovementType<>7 AND SaleOrderItemId IS NULL));
+GO
+-- Internal booking-only procedure; no direct application grant.
+CREATE OR ALTER PROCEDURE dbo.FreshIssueReadyMade @actor int,@item bigint
+AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ DECLARE @product int,@qty int,@order bigint;
+ SELECT @product=ProductId,@qty=Quantity,@order=OrderId FROM dbo.OrderItems WHERE OrderItemId=@item AND ProductType=1;
+ IF @@TRANCOUNT=0 OR @product IS NULL OR EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=@product AND IsActive=1) THROW 52506,'Ready-made variants require lot-level identity',1;
+ DECLARE @lot bigint,@available decimal(18,3),@take decimal(18,3),@remaining decimal(18,3)=@qty,@lock bigint;
+ DECLARE lots CURSOR LOCAL FAST_FORWARD FOR SELECT l.PurchaseLineId FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1 WHERE l.ProductId=@product AND l.StockUnit=2 ORDER BY l.PurchaseLineId;
+ OPEN lots;FETCH NEXT FROM lots INTO @lot;
+ WHILE @@FETCH_STATUS=0 AND @remaining>0
+ BEGIN
+  SELECT @lock=PurchaseLineId FROM dbo.MaterialPurchaseLines WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseLineId=@lot;
+  SELECT @available=COALESCE(SUM(QuantityDelta),0) FROM dbo.MaterialStockMovements WHERE PurchaseLineId=@lot;
+  IF @available>0
+  BEGIN
+   SET @take=CASE WHEN @available<@remaining THEN @available ELSE @remaining END;
+   INSERT dbo.MaterialStockMovements(PurchaseLineId,MovementType,QuantityDelta,ReturnKey,Reason,CreatedBy,SaleOrderItemId) VALUES(@lot,7,-@take,NEWID(),N'Ready-made order issue',@actor,@item);
+   SET @remaining-=@take;
+  END;
+  FETCH NEXT FROM lots INTO @lot;
+ END;
+ CLOSE lots;DEALLOCATE lots;
+ IF @remaining>0 THROW 52506,'Insufficient ready-made stock',1;
+ UPDATE dbo.OrderItems SET ProductionStatus=5 WHERE OrderItemId=@item;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,Remarks) VALUES(@actor,143,7,@order,@order,@item,N'Order.ReadyMadeStockIssued');
+END;
+GO
 CREATE OR ALTER PROCEDURE dbo.FreshJobCards @actor int,@version int,@item bigint=NULL,@before bigint=NULL
 AS
 BEGIN
@@ -96,7 +131,7 @@ BEGIN
  AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor);
  IF @order IS NULL THROW 53504,'Job unavailable',1;
  IF @rv<>@expected OR (@pass=1 AND @old<>4) OR (@pass=0 AND @old NOT IN(4,5)) THROW 53503,'Invalid or stale QC transition',1;
- UPDATE dbo.OrderItems SET ProductionStatus=@next WHERE OrderItemId=@item;
+ UPDATE dbo.OrderItems SET ProductionStatus=@next,QcByUserId=CASE WHEN @pass=1 THEN @actor ELSE NULL END,QcAtUtc=CASE WHEN @pass=1 THEN SYSUTCDATETIME() ELSE NULL END WHERE OrderItemId=@item;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks,ChangesJson)
  VALUES(@actor,139,7,@order,@order,@item,@old,@next,CASE WHEN @pass=1 THEN N'Production.QCPassed' ELSE N'Production.Alteration' END,
  (SELECT @reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));

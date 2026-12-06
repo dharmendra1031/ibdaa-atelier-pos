@@ -2,13 +2,31 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
-public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,decimal Received,decimal Outstanding,byte Status);
+public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,decimal Received,decimal Outstanding,byte Status,byte Fulfillment,bool AllReady);
 public sealed record FreshPaymentResult(long TransactionId,string Invoice,decimal Total,decimal Received,decimal Outstanding,bool Replayed);
 public sealed partial class FreshProductService
 {
     public static bool CanCollect(FreshAuthIdentity actor)=>
         (actor.Role is FreshRole.Owner or FreshRole.Admin or FreshRole.Cashier)&&
         FreshAuthorization.Can(actor,FreshPermission.CollectPayment)&&FreshAuthorization.Can(actor,FreshPermission.ViewPricesPayments);
+
+    public static bool CanHandover(FreshAuthIdentity actor)=>CanCollect(actor)&&FreshAuthorization.Can(actor,FreshPermission.ShopHandover);
+    public async Task<string> HandoverAsync(FreshAuthIdentity actor,long order,CancellationToken ct)
+    {
+        if(!CanHandover(actor))throw new UnauthorizedAccessException();
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshShopHandover",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
+            var invoice=(string?)await cmd.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Missing handover result.");
+            await tx.CommitAsync(ct);return invoice;
+        }
+        catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 52603 or 1205){throw new FreshBookingConflictException();}
+    }
 
     public async Task<FreshPaymentOrder?> PaymentOrderAsync(FreshAuthIdentity actor,string invoice,CancellationToken ct)
     {
@@ -21,7 +39,7 @@ public sealed partial class FreshProductService
         cmd.Parameters.Add("@invoice",SqlDbType.VarChar,30).Value=invoice.Trim().ToUpperInvariant();
         FreshPaymentOrder? row=null;
         await using(var rd=await cmd.ExecuteReaderAsync(ct))
-            if(await rd.ReadAsync(ct))row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetByte(5));
+            if(await rd.ReadAsync(ct))row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetByte(5),rd.GetByte(6),rd.GetBoolean(7));
         await tx.CommitAsync(ct);return row;
     }
     public async Task<FreshPaymentResult> CollectAsync(FreshAuthIdentity actor,Guid key,long order,string? terminal,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)

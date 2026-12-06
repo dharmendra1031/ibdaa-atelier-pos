@@ -41,7 +41,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||string.IsNullOrWhiteSpace(search)||search.Length>100)return BadRequest();
-        try{return Json((await customers.SearchAsync(actor,search,null,ct)).Rows.Where(x=>x.CountryCode=="KW").ToList());}
+        try{return Json((await customers.SearchAsync(actor,search,null,ct)).Rows);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -76,12 +76,12 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpPost,ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
-    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,[FromServices] IConfiguration configuration,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null)
+    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,[FromServices] IConfiguration configuration,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest("Invalid booking.");
-        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,configuration["FreshAuth:PosTerminalCode"],payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes));}
+        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,configuration["FreshAuth:PosTerminalCode"],payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes,savedAddress));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
@@ -94,7 +94,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
         if(string.IsNullOrWhiteSpace(invoice))return View("Payment",null);
-        try{var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
+        try{ViewData["CanHandover"]=FreshProductService.CanHandover(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -129,5 +129,16 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Register already open, closed or request conflict. Review current register.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Handover(long orderId,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanHandover(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed||orderId<=0)return BadRequest();
+        try{var invoice=await products.HandoverAsync(actor,orderId,ct);return RedirectToAction(nameof(Payment),new{invoice});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict("Order must be paid, all items ready and shop pickup.");}
     }
 }

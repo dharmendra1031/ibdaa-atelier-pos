@@ -13,7 +13,7 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(terminal)||terminal.Length>20||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
@@ -24,7 +24,7 @@ public sealed partial class FreshProductService
         if(channel is <1 or >3||fulfillment is <1 or >2||(channel==3?websiteRef is null:websiteRef is not null)||websiteRef?.Length>100||websiteRef?.Any(c=>c<32||c>126)==true||notes?.Length>500)
             throw new ArgumentException("Invalid sales channel or website reference.");
         string? address=null;
-        if(fulfillment==2)
+        if(fulfillment==2&&!savedAddress)
         {
             var fields=new[]{area,block,street,house};
             if(fields.Any(x=>string.IsNullOrWhiteSpace(x)||x.Length>150))throw new ArgumentException("Shipping requires area, block, street and house.");
@@ -62,6 +62,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@webRef",SqlDbType.VarChar,100).Value=(object?)websiteRef??DBNull.Value;
             cmd.Parameters.Add("@address",SqlDbType.NVarChar,4000).Value=(object?)address??DBNull.Value;
             cmd.Parameters.Add("@notes",SqlDbType.NVarChar,500).Value=(object?)notes??DBNull.Value;
+            cmd.Parameters.Add("@savedAddress",SqlDbType.Bit).Value=savedAddress;
             FreshBookedOrder result;
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
@@ -70,7 +71,7 @@ public sealed partial class FreshProductService
             await tx.CommitAsync(ct);return result;
         }
         catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
-        catch(SqlException ex) when(ex.Number==52503){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505){throw new ArgumentException(ex.Number switch{52504=>"Shop/calendar/terminal or delivery policy not ready.",52505=>"No available production capacity.",_=>"Invalid product, price or measurement; review cart."});}
+        catch(SqlException ex) when(ex.Number is 52503 or 1205){throw new FreshBookingConflictException();}
+        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506){throw new ArgumentException(ex.Number switch{52504=>"Shop/calendar/terminal or delivery policy not ready.",52505=>"No available production capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."});}
     }
 }

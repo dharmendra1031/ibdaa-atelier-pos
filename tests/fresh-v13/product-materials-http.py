@@ -222,9 +222,44 @@ s,body=req(cashier,book_path,channel_form);check(s==200 and json.loads(body)["re
 web=dict(channel_form,requestKey=str(uuid.uuid4()),channel="3",fulfillment="2",websiteRef="CI-WEB-001",area="Salmiya",block="1",street="2",house="3",notes="Door delivery")
 check(req(cashier,book_path,dict(web,websiteRef=""))[0]==400,"Missing website reference")
 check(req(cashier,book_path,dict(web,house=""))[0]==400,"Missing shipping address")
+check(req(cashier,book_path,web)[0]==400,"Unconfigured shipping must be rejected")
+def shipping_policy(code,days,charge):
+    s,markup=req(owner,"/FreshAuth/Products/DeliverySettings");check(s==200,"Delivery settings")
+    parser=Fields();parser.feed(re.search(r'<form[^>]*data-country="'+code+r'"[^>]*>(.*?)</form>',markup,re.S).group(1))
+    return req(owner,"/FreshAuth/Products/SaveCountryPolicy",dict(parser.values,days=days,shipping=charge))[0]
+check(shipping_policy("KW","10","2.125")==302,"Configure Kuwait shipping")
 s,body=req(cashier,book_path,web);check(s==200,"Website delivery booking "+str(s)+" "+body[:160]);website=json.loads(body)
 check(website["invoiceNumber"].startswith("IBD-W-") and website["grandTotal"]>=service_product["price"],"Website invoice and shipping")
 check(req(cashier,book_path,dict(web,requestKey=str(uuid.uuid4())))[0]==409,"Duplicate website order")
 check(req(cashier,"/FreshAuth/Pos/Payment?invoice="+website["invoiceNumber"])[0]==200,"Website order payment access")
 check(req(cashier,"/FreshAuth/Pos/Payment?invoice="+home["invoiceNumber"])[0]==200,"Home order payment access")
 print("SALES CHANNEL HTTP PASS: home, manual website, Kuwait delivery address, shared invoice numbering, replay and payment lookup.")
+
+# GCC address is copied from the already validated customer record; ID is not projected.
+check(shipping_policy("SA","14","4.500")==302,"Configure Saudi shipping")
+s,body=req(cashier,"/FreshAuth/Pos/BookingCustomers?search=966512340001")
+check(s==200 and json.loads(body)[0]["countryCode"]=="SA","Saudi customer search")
+sa=json.loads(body)[0]
+gcc=dict(channel_form,requestKey=str(uuid.uuid4()),customerId=sa["id"],channel="3",fulfillment="2",websiteRef="CI-WEB-SA-001",savedAddress="true")
+check(req(cashier,book_path,dict(gcc,fulfillment="1"))[0]==400,"GCC pickup blocked")
+s,body=req(cashier,book_path,gcc);check(s==200,"Saudi booking "+str(s)+" "+body[:160]);sa_order=json.loads(body)
+check(Decimal(str(sa_order["grandTotal"]))==Decimal(str(service_product["price"]))+Decimal("4.500"),"Saudi shipping charge")
+s,body=req(cashier,book_path,gcc);check(s==200 and json.loads(body)["replayed"],"GCC replay")
+# Existing tailored order has passed QC; payment required before physical handover.
+pay="/FreshAuth/Pos/Payment?invoice="+order["invoiceNumber"]
+s,body=req(cashier,pay);check(s==200 and 'data-order-ready="true"' in body,"Order ready aggregation")
+parser=Fields();parser.feed(body);payment=parser.values
+handover="/FreshAuth/Pos/Handover"
+handover_data={"orderId":order["id"],"confirmed":"true","__RequestVerificationToken":payment["__RequestVerificationToken"]}
+check(req(cashier,handover,handover_data)[0]==409,"Unpaid handover blocked")
+check(req(cashier,handover,dict(handover_data,orderId=home["id"]))[0]==409,"Incomplete job blocked")
+check(req(cashier,handover,dict(handover_data,orderId=website["id"]))[0]==409,"Shipment not shop pickup")
+paid={"orderId":order["id"],"requestKey":str(uuid.uuid4()),"method":"2","amount":str(order["grandTotal"]),"reference":"CI-KNET-HANDOVER","__RequestVerificationToken":payment["__RequestVerificationToken"]}
+check(req(cashier,"/FreshAuth/Pos/Collect",paid)[0]==200,"Collect balance for handover")
+s,body=req(cashier,pay);check(s==200 and 'data-handover="true"' in body,"Paid handover form")
+parser=Fields();parser.feed(re.search(r'<form[^>]*data-handover="true"[^>]*>(.*?)</form>',body,re.S).group(1));hand=dict(parser.values,confirmed="true")
+check(req(cashier,handover,dict(hand,confirmed="false"))[0]==400,"Unconfirmed handover")
+check(req(cashier,handover,hand)[0]==302,"Complete handover")
+check(req(cashier,handover,hand)[0]==302,"Handover replay")
+s,body=req(cashier,pay);check(s==200 and 'data-order-status="6"' in body and 'data-handover=' not in body,"Delivered readback")
+print("GCC AND HANDOVER HTTP PASS: Saudi address snapshot, country rate, replay, full payment and all-item QC guard.")

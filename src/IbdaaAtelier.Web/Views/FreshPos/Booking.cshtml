@@ -3,7 +3,7 @@
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
 <section class="card p-3" id="fresh-booking" data-ar="@(ar?"true":"false")"
  data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
-<h1 class="h3">@(ar?"طلب جديد — استلام من المحل":"New order — Kuwait")</h1>
+<h1 class="h3">@(ar?"طلب جديد — استلام من المحل":"New order — Kuwait / GCC")</h1>
 <div class="row g-3">
 <div class="col-lg-5">
 <label for="customer-search">@(ar?"بحث عن العميل":"Customer search")</label>
@@ -29,7 +29,9 @@
 <div class="border rounded p-3 mb-3">
 <label class="d-block">@(ar?"قناة البيع":"Order source")<select name="channel" id="order-channel" class="form-select"><option value="1">@(ar?"المحل":"Walk-in")</option><option value="2">@(ar?"زيارة منزلية":"Home visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website (manual entry)")</option></select></label>
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
-<label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"توصيل داخل الكويت":"Kuwait delivery")</option></select></label>
+<label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"توصيل داخل الكويت":"Delivery / shipping")</option></select></label>
+<input type="hidden" name="savedAddress" id="saved-address" value="false"/>
+<p id="gcc-address" hidden class="small mt-2">@(ar?"سيتم استخدام عنوان العميل المسجل. تحقق منه في سجل العملاء قبل الحفظ.":"For GCC shipping, verify the saved customer address in Customer Master before booking.")</p>
 <div id="delivery-address" hidden class="row g-2 mt-1">
 <div class="col-6"><label>@(ar?"المنطقة":"Area")<input name="area" maxlength="150" class="form-control"/></label></div>
 <div class="col-6"><label>@(ar?"القطعة":"Block")<input name="block" maxlength="150" class="form-control"/></label></div>

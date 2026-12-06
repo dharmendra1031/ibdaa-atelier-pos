@@ -1,0 +1,55 @@
+# Isolated test; reuse accepted fixture helpers without executing the receipt test again.
+import http.cookiejar
+import os
+import re
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+BASE="https://127.0.0.1:5443"
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,req,fp,code,msg,headers,newurl): return None
+def client(suffix):
+    jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]+suffix)
+    jar.load(ignore_discard=True,ignore_expires=True)
+    return urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(jar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+def req(b,path,data=None):
+    try: r=b.open(BASE+path,data=urllib.parse.urlencode(data).encode() if data is not None else None,timeout=30)
+    except urllib.error.HTTPError as e: r=e
+    with r: return r.code,r.read().decode("utf-8",errors="replace")
+def check(ok,msg):
+    if not ok: raise RuntimeError(msg)
+class Fields(HTMLParser):
+    def __init__(self): super().__init__();self.values={}
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=="input" and a.get("name"): self.values[a["name"]]=a.get("value","")
+def form(page,code):
+    p=Fields();p.feed(re.search(r'<form[^>]*data-map="'+code+r'"[^>]*>(.*?)</form>',page,re.S).group(1));return p.values
+
+import json,uuid
+owner=client(".owner");cashier=client("")
+s,body=req(cashier,"/FreshAuth/Pos/Booking");parser=Fields();parser.feed(body)
+s2,customer_body=req(cashier,"/FreshAuth/Pos/BookingCustomers?search=96598760001");check(s2==200,"Ready customer")
+channel_form={"customerId":json.loads(customer_body)[0]["id"],"__RequestVerificationToken":parser.values["__RequestVerificationToken"],"fulfillment":"1"}
+book_path="/FreshAuth/Pos/Book"
+
+# Isolated synthetic ready-made product activated only after earlier catalogue tests.
+import datetime
+s,body=req(owner,"/FreshAuth/Purchases/Index");check(s==200,"Ready-made purchase screen")
+supplier=re.search(r'<option value="(\d+)">CI-UI-SUP',body).group(1)
+ready=re.search(r'<option value="(P:\d+)">CI-READY',body).group(1)
+parser=Fields();parser.feed(re.search(r'<form[^>]*data-purchase="receive"[^>]*>(.*?)</form>',body,re.S).group(1));pf=parser.values
+receipt={"key":pf["key"],"__RequestVerificationToken":pf["__RequestVerificationToken"],"supplier":supplier,"invoice":"CI-READY-RECEIPT","date":(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=3)).date().isoformat(),"confirmed":"true","lines[0].Item":ready,"lines[0].Quantity":"3","lines[0].PurchaseAmount":"9.000"}
+check(req(owner,"/FreshAuth/Purchases/Receive",receipt)[0]==302,"Ready-made receipt")
+s,body=req(cashier,"/FreshAuth/Pos/BookingProducts?search=CI-READY");rp=json.loads(body)[0]
+ready_line={"productId":rp["id"],"quantity":2,"sizeId":None,"colourId":None,"quotedPrice":rp["price"],"measurements":[]}
+ready_form=dict(channel_form,requestKey=str(uuid.uuid4()),channel="1",notes="",payload=json.dumps([ready_line]))
+check(req(cashier,book_path,dict(ready_form,payload=json.dumps([dict(ready_line,quantity=4)])))[0]==400,"Ready-made oversell")
+s,body=req(cashier,book_path,ready_form);check(s==200,"Ready-made sale "+str(s)+" "+body[:160]);ready_order=json.loads(body)
+s,body=req(cashier,book_path,ready_form);check(s==200 and json.loads(body)["replayed"],"Ready-made replay")
+check(req(cashier,book_path,dict(ready_form,requestKey=str(uuid.uuid4())))[0]==400,"Ready-made remaining stock guard")
+s,body=req(cashier,"/FreshAuth/Pos/Payment?invoice="+ready_order["invoiceNumber"]);check(s==200 and 'data-order-ready="true"' in body,"Ready-made no tailor required")
+s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-READY" data-stock-balance="1.000"' in body,"Ready-made balance")
+print("READY-MADE HTTP PASS: received 3, sold 2 once, oversell rollback, no tailor, one left.")

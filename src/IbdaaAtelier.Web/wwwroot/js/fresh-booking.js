@@ -14,11 +14,12 @@
  function deliveryFields(){
  const web=el('web-reference'),address=el('delivery-address');
  web.hidden=channel.value!=='3';const ref=web.querySelector('input');ref.required=!web.hidden;ref.disabled=web.hidden;
- address.hidden=fulfillment.value!=='2';for(const field of address.querySelectorAll('input')){field.required=!address.hidden;field.disabled=address.hidden;}
+ const gcc=customer.selectedOptions[0]?.dataset.country&&customer.selectedOptions[0].dataset.country!=='KW';if(gcc)fulfillment.value='2';el('saved-address').value=gcc?'true':'false';el('gcc-address').hidden=!gcc;
+ address.hidden=fulfillment.value!=='2'||!!gcc;for(const field of address.querySelectorAll('input')){field.required=!address.hidden;field.disabled=address.hidden;}
  }
  channel.onchange=deliveryFields;fulfillment.onchange=deliveryFields;deliveryFields();
- customer.onchange=sync;
- el('find-customer').onclick=async()=>{if(busy||completed||uncertain)return;try{const rows=await get(root.dataset.customers,{search:el('customer-search').value});customer.replaceChildren();option(customer,'',t('Select customer','اختر العميل'));for(const x of rows)option(customer,x.id,name(x)+' — '+x.mobile);sync();}catch(e){message(e.message);}};
+ customer.onchange=()=>{deliveryFields();sync();};
+ el('find-customer').onclick=async()=>{if(busy||completed||uncertain)return;try{const rows=await get(root.dataset.customers,{search:el('customer-search').value});customer.replaceChildren();option(customer,'',t('Select customer','اختر العميل'));for(const x of rows){option(customer,x.id,name(x)+' — '+x.mobile+' ('+x.countryCode+')');customer.lastElementChild.dataset.country=x.countryCode;}deliveryFields();sync();}catch(e){message(e.message);}};
  el('find-product').onclick=async()=>{if(busy||completed||uncertain)return;try{const rows=await get(root.dataset.products,{search:el('product-search').value});products.replaceChildren();option(products,'',t('Select product','اختر المنتج'));for(const x of rows)option(products,x.id,x.code+' — '+name(x));++loadVersion;item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';render();}catch(e){message(e.message);}};
  function field(label,control){const wrap=document.createElement('div');wrap.className='mb-2';const l=document.createElement('label');l.textContent=label;control.className='form-control';l.append(control);wrap.append(l);el('item-fields').append(wrap);}
  function renderMaterials(){

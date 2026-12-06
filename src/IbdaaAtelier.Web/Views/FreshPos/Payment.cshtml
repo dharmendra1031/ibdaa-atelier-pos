@@ -18,6 +18,14 @@
 <p id="payment-result" role="status" style="white-space:pre-wrap"></p>
 }else{<p>@(Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"الدفع غير متاح":"Payment unavailable"))</p>}
 }
+@if(Model is not null){
+<p data-order-ready="@(Model.AllReady?"true":"false")" data-order-status="@Model.Status">@(Model.Status==6?(ar?"تم التسليم":"Delivered"):Model.AllReady?(ar?"الطلب جاهز":"All items ready"):(ar?"قيد التجهيز":"Production / QC pending"))</p>
+@if(ViewData["CanHandover"] is true && Model.AllReady && Model.Outstanding==0 && Model.Status is >=1 and <=3 && Model.Fulfillment==1){
+<form method="post" asp-action="Handover" asp-antiforgery="true" data-handover="true" class="border rounded p-3 mb-2">
+<input type="hidden" name="orderId" value="@Model.Id"/>
+<label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد تسليم الطلب للعميل":"Confirm physical handover to customer")</label>
+<button class="btn btn-success d-block mt-2">@(ar?"تم التسليم":"Complete shop handover")</button>
+</form>}}
 <a asp-action="Register">@(ar?"الصندوق النقدي":"Cash register")</a> · <a asp-action="Index">POS</a>
 </section>
 <script src="~/js/fresh-payment.js" asp-append-version="true"></script>
