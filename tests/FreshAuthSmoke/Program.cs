@@ -29,6 +29,8 @@ var admin=await Login("ci-auth-admin");
 var cashier=await Login("ci-auth-cashier");
 var tailor=await Login("ci-auth-tailor");
 var emptyAdmin=await Login("ci-auth-empty-admin");
+Require(owner.Permissions==FreshPermission.All && owner.Grantable==FreshPermission.All,"Owner must have all 28 permissions and delegation rights");
+for(int bit=0;bit<28;bit++) Require(FreshAuthorization.Can(owner,(FreshPermission)(1L<<bit)),"Owner missing permission "+bit);
 Require(FreshAuthorization.Can(owner,FreshPermission.ViewFullFinancialReports),"Owner finance");
 Require(!FreshAuthorization.Can(admin,FreshPermission.ViewFullFinancialReports),"Admin full finance");
 Require(!FreshAuthorization.Can(emptyAdmin,FreshPermission.ViewAllOrders),"Unassigned Admin permission");
@@ -59,7 +61,7 @@ Require(!FreshAuthorization.CanChangePermissions(admin,cashier,FreshPermission.C
 Require(!FreshAuthorization.CanChangePermissions(owner,tailor,FreshPermission.ViewPricesPayments,FreshPermission.None),"Owner cannot bypass tailor ceiling");
 Require(await auth.ValidateSessionAsync(owner),"Session rejected");
 Require(!await auth.ValidateSessionAsync(owner with {AuthVersion=owner.AuthVersion+1}),"Wrong version accepted");
-Require(!await auth.ValidateSessionAsync(owner with {Permissions=FreshPermission.All}),"Stale permission mask accepted");
+Require(!await auth.ValidateSessionAsync(owner with {Permissions=FreshPermission.None,Grantable=FreshPermission.None}),"Stale permission mask accepted");
 Require(!await auth.ValidateSessionAsync(owner with {Role=FreshRole.Admin}),"Stale role accepted");
 Require(!await auth.ValidateSessionAsync(owner with {UserName="changed"}),"Stale name accepted");
 // Concurrent invalid logins must serialize rather than lose increments.

@@ -23,7 +23,8 @@ public sealed record FreshAuthIdentity(int UserId, string UserName, FreshRole Ro
 
 public static class FreshAuthorization
 {
-    public const FreshPermission ProposedOwnerMask=(FreshPermission)268402887L;
+    // Owner is the root permission authority; role and transaction guards still apply.
+    public const FreshPermission ProposedOwnerMask=FreshPermission.All;
     public const FreshPermission CashierCeiling=(FreshPermission)40959L;
     public const FreshPermission TailorCeiling=(FreshPermission)24576L;
     // Conservative until owner approves expanded Admin financial scope. Manager remains disabled.

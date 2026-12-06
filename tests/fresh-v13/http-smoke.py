@@ -538,6 +538,8 @@ service_id=activation_id("CI-SERVICE")
 add_measure(service_id,False,"CI_SERVICE_LENGTH",1,MinValue="10",MaxValue="150")
 pos_path="/FreshAuth/Pos/Index"
 check(req(b,pos_path)[0]==200,"Cashier POS denied")
+check(req(owner_browser,pos_path)[0]==200,"Full-permission owner POS denied")
+check(req(owner_browser,"/FreshAuth/Pos/Booking")[0]==200,"Full-permission owner booking denied")
 check("CI-SERVICE" not in req(b,pos_path)[2],"Draft service visible")
 s,_,markup=req(owner_browser,"/FreshAuth/Products/ActivationReview?id="+service_id)
 activation={"id":service_id,"confirmed":"true","__RequestVerificationToken":token(markup)}

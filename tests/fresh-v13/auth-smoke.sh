@@ -15,7 +15,7 @@ query "CREATE LOGIN ibdaa_ci_auth WITH PASSWORD='$auth_password';"
 BEGIN TRAN;
 INSERT dbo.Users(EmployeeCode,UserName,Name,PasswordHash,Role,PermissionMask,GrantablePermissionMask,IsActive)
 VALUES
-('CI-AUTH-O','ci-auth-owner',N'CI owner','$fixture_hash',1,268402887,0,1),
+('CI-AUTH-O','ci-auth-owner',N'CI owner','$fixture_hash',1,268435455,268435455,1),
 ('CI-AUTH-A','ci-auth-admin',N'CI admin','$fixture_hash',2,3145736,8,1),
 ('CI-AUTH-C','ci-auth-cashier',N'CI cashier','$fixture_hash',4,40959,0,1),
 ('CI-AUTH-T','ci-auth-tailor',N'CI tailor','$fixture_hash',5,24576,0,1),
