@@ -721,3 +721,17 @@ for client in (b,tailor,admin):
     check(req(client,calendar_post,save)[0] in (400,403),"Unauthorized tailor write")
 check(req(browser(),tailor_path)[0]==302,"Anonymous tailor master")
 print("TAILOR MASTER HTTP PASS: calendar, optional skill minutes, stale and permission denials.")
+
+# Reuse the authenticated Owner and Admin sessions in the same disposable HTTPS
+# server instead of spending additional requests against the real login limiter.
+fixture_path=os.environ.get("IBDAA_BOOKING_COOKIE_FILE")
+if fixture_path:
+    for suffix,client in ((".owner",owner_browser),(".admin",admin)):
+        path=fixture_path+suffix
+        jar=http.cookiejar.MozillaCookieJar(path)
+        for handler in client.handlers:
+            if isinstance(handler,urllib.request.HTTPCookieProcessor):
+                for cookie in handler.cookiejar: jar.set_cookie(cookie)
+        fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600)
+        os.close(fd)
+        jar.save(ignore_discard=True,ignore_expires=True)

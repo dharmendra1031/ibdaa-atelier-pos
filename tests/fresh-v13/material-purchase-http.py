@@ -29,12 +29,15 @@ def fields(page):
     p=Fields();p.feed(page);return p.values
 def form(page,attr):
     return fields(re.search(r'<form[^>]*'+attr+r'[^>]*>(.*?)</form>',page,re.S).group(1))
-def login(b,name):
-    s,body=req(b,"/FreshAuth/Login");check(s==200,"Login page")
-    s,_=req(b,"/FreshAuth/Login",dict(UserName=name,Password=os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"],__RequestVerificationToken=fields(body)["__RequestVerificationToken"]))
-    check(s==302,"Login failed")
-owner=browser();login(owner,"ci-auth-owner")
-admin=browser();login(admin,"ci-auth-admin")
+def authenticated(suffix,role):
+    jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]+suffix)
+    jar.load(ignore_discard=True,ignore_expires=True)
+    b=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(jar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+    s,body=req(b,"/FreshAuth/Workspace")
+    check(s==200 and ('id="fresh-role">'+role) in body,"Existing authenticated "+role+" fixture unavailable")
+    return b
+owner=authenticated(".owner","Owner")
+admin=authenticated(".admin","Admin")
 m="/FreshAuth/Materials/Index";sup="/FreshAuth/Materials/Suppliers";p="/FreshAuth/Purchases/Index"
 s,body=req(owner,m);check(s==200 and "CI-FABRIC" in body,"Master list missing")
 data=form(body,'data-master="material"')
