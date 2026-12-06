@@ -160,7 +160,10 @@ check(req(owner,consume,dict(post,quantity="2.501"))[0]==409,"Conflicting usage 
 check(req(owner,consume,dict(aqad,quantity="1.5",reason="Buttons",confirmed="true"))[0]==400,"Fractional button usage")
 check(req(owner,consume,dict(aqad,quantity="2",reason="Buttons",confirmed="true"))[0]==302,"Post accessory usage")
 s,body=req(tailor,card)
-check(s==200 and 'data-actual="CI-UI-MAT">2.500' in body and 'data-actual="CI-AQAD">2.000' in body and 'data-actual="customer">—' in body and 'data-consume=' not in body,"Actual usage readback and customer fabric isolation")
+# Razor may HTML-encode the dash; assert decoded cell text rather than raw HTML.
+from html import unescape
+actual={code:unescape(value).strip() for code,value in re.findall(r'<td[^>]*data-actual="([^"]+)"[^>]*>([^<]*)</td>',body)}
+check(s==200 and actual.get("CI-UI-MAT")=="2.500" and actual.get("CI-AQAD")=="2.000" and actual.get("customer")=="—" and 'data-consume=' not in body,"Actual usage readback and customer fabric isolation: "+str(actual)+" status "+str(s))
 s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-UI-MAT" data-stock-balance="14.749"' in body,"Inventory consumption reconciliation")
 print("ACTUAL CONSUMPTION HTTP PASS: matching lots, explicit posting, replay, insufficient stock, unit and role guards.")
 
