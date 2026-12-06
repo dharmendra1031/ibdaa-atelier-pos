@@ -18,7 +18,7 @@ BEGIN
  );
  CREATE TABLE dbo.MaterialPurchaseLines(
   PurchaseLineId bigint IDENTITY PRIMARY KEY,PurchaseId bigint NOT NULL REFERENCES dbo.MaterialPurchases(PurchaseId),
-  LineNo int NOT NULL,MaterialId int NULL REFERENCES dbo.Materials(MaterialId),ProductId int NULL REFERENCES dbo.Products(ProductId),
+  [LineNo] int NOT NULL,MaterialId int NULL REFERENCES dbo.Materials(MaterialId),ProductId int NULL REFERENCES dbo.Products(ProductId),
   ItemCode varchar(30) NOT NULL,ItemName nvarchar(150) NOT NULL,Colour nvarchar(100) NULL,
   StockUnit tinyint NOT NULL CHECK(StockUnit IN(1,2,3)),Quantity decimal(18,3) NOT NULL CHECK(Quantity>0),
   PurchaseAmount decimal(18,3) NOT NULL CHECK(PurchaseAmount>=0),
@@ -26,7 +26,7 @@ BEGIN
   Shipping decimal(18,3) NOT NULL CHECK(Shipping>=0),
   Transport decimal(18,3) NOT NULL CHECK(Transport>=0),
   OtherExpense decimal(18,3) NOT NULL CHECK(OtherExpense>=0),
-  CONSTRAINT UQ_MaterialPurchase_Line UNIQUE(PurchaseId,LineNo),
+  CONSTRAINT UQ_MaterialPurchase_Line UNIQUE(PurchaseId,[LineNo]),
   CONSTRAINT CK_MaterialPurchase_Item CHECK((MaterialId IS NOT NULL AND ProductId IS NULL) OR (MaterialId IS NULL AND ProductId IS NOT NULL AND StockUnit=2)),
   CONSTRAINT CK_MaterialPurchase_Quantity CHECK(StockUnit=1 OR Quantity=FLOOR(Quantity))
  );
@@ -78,7 +78,7 @@ BEGIN
  INSERT dbo.MaterialPurchases(RequestKey,Fingerprint,SupplierId,AgentId,SourceCountry,SupplierName,AgentName,SupplierInvoice,PurchaseDate,CreatedBy)
  VALUES(@key,@fingerprint,@supplier,@agent,@country,@supplierName,@agentName,@invoice,@date,@actor);
  SET @purchase=SCOPE_IDENTITY();
- INSERT dbo.MaterialPurchaseLines(PurchaseId,LineNo,MaterialId,ProductId,ItemCode,ItemName,Colour,StockUnit,Quantity,PurchaseAmount,AgentFee,Shipping,Transport,OtherExpense)
+ INSERT dbo.MaterialPurchaseLines(PurchaseId,[LineNo],MaterialId,ProductId,ItemCode,ItemName,Colour,StockUnit,Quantity,PurchaseAmount,AgentFee,Shipping,Transport,OtherExpense)
  SELECT @purchase,r.n,r.m,r.p,COALESCE(m.MaterialCode,p.ProductCode),COALESCE(m.Name,p.Name),m.Colour,COALESCE(m.StockUnit,2),r.q,r.cost,r.fee,r.ship,r.transport,r.other
  FROM @rows r LEFT JOIN dbo.Materials m ON m.MaterialId=r.m LEFT JOIN dbo.Products p ON p.ProductId=r.p;
  INSERT dbo.MaterialStockMovements(PurchaseLineId,MovementType,QuantityDelta,CreatedBy)

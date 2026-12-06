@@ -1,5 +1,6 @@
 # Disposable loopback HTTPS acceptance only.
 import datetime
+import uuid
 import http.cookiejar
 import os
 import re
@@ -57,6 +58,10 @@ check(req(owner,"/FreshAuth/Purchases/Receive",dict(data,confirmed="false"))[0]=
 check(req(owner,"/FreshAuth/Purchases/Receive",data)[0]==302,"Receipt failed")
 check(req(owner,"/FreshAuth/Purchases/Receive",data)[0]==302,"Replay failed")
 check(req(owner,"/FreshAuth/Purchases/Receive",dict(data,invoice="CI-CHANGED"))[0]==409,"Conflicting replay accepted")
+check(req(owner,"/FreshAuth/Purchases/Receive",dict(data,key=str(uuid.uuid4())))[0]==409,"Duplicate supplier invoice with new request key accepted")
+invalid=dict(data,key=str(uuid.uuid4()),invoice="CI-INVALID-LINE")
+invalid["lines[1].Quantity"]="1.500"
+check(req(owner,"/FreshAuth/Purchases/Receive",invalid)[0]==400,"Fractional piece purchase accepted")
 s,body=req(owner,p);check(s==200 and "CI-RECEIPT-1" in body and "31.000" in body,"Landed total not rendered")
 lot=re.search(r'<tr data-lot="(\d+)" data-item="CI-UI-MAT">',body).group(1)
 r=form(body,'data-purchase-return="'+lot+'"')
