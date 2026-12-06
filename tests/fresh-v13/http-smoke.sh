@@ -432,6 +432,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters-verify.sql"
 
 # Keep the same isolated server alive for the additive phase, after the 23/25-table baselines.
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-inventory.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-http.py"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-verify.sql"
 )

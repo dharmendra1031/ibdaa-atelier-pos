@@ -32,11 +32,12 @@ BEGIN
  );
  CREATE TABLE dbo.MaterialStockMovements(
   MovementId bigint IDENTITY PRIMARY KEY,PurchaseLineId bigint NOT NULL REFERENCES dbo.MaterialPurchaseLines(PurchaseLineId),
-  MovementType tinyint NOT NULL CHECK(MovementType IN(1,2)),
+  MovementType tinyint NOT NULL CHECK(MovementType IN(1,2,3,4)),
   QuantityDelta decimal(18,3) NOT NULL,
   ReturnKey uniqueidentifier NULL,Reason nvarchar(300) NULL,
+  PreviousMovementId bigint NULL,CountedFrom decimal(18,3) NULL,
   CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
-  CONSTRAINT CK_MaterialStockMovement CHECK((MovementType=1 AND QuantityDelta>0 AND ReturnKey IS NULL) OR (MovementType=2 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL))
+  CONSTRAINT CK_MaterialStockMovement CHECK((MovementType=1 AND QuantityDelta>0 AND ReturnKey IS NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL) OR (MovementType=2 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL) OR (MovementType=3 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NOT NULL AND CountedFrom IS NULL) OR (MovementType=4 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NOT NULL AND CountedFrom IS NOT NULL AND CountedFrom>=0 AND CountedFrom+QuantityDelta>=0))
  );
  CREATE UNIQUE INDEX UX_MaterialStock_Receipt ON dbo.MaterialStockMovements(PurchaseLineId) WHERE MovementType=1;
  CREATE UNIQUE INDEX UX_MaterialStock_Return ON dbo.MaterialStockMovements(ReturnKey) WHERE ReturnKey IS NOT NULL;
@@ -95,14 +96,14 @@ BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
  IF @@TRANCOUNT=0 OR @key IS NULL OR @line IS NULL OR @qty IS NULL OR @qty<=0 OR @reason IS NULL OR LEN(LTRIM(RTRIM(@reason)))=0 THROW 53201,'Invalid purchase return',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53202,'Owner cost permission required',1;
- DECLARE @unit tinyint,@available decimal(38,3),@oldLine bigint,@oldQty decimal(18,3),@oldReason nvarchar(300),@oldActor int;
+ DECLARE @unit tinyint,@available decimal(38,3),@oldLine bigint,@oldQty decimal(18,3),@oldReason nvarchar(300),@oldActor int,@oldType tinyint;
  -- All future lot consumers must use this same purchase-line lock before posting.
  SELECT @unit=StockUnit FROM dbo.MaterialPurchaseLines WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseLineId=@line;
  IF @unit IS NULL OR (@unit<>1 AND @qty<>FLOOR(@qty)) THROW 53201,'Invalid lot or quantity',1;
- SELECT @oldLine=PurchaseLineId,@oldQty=QuantityDelta,@oldReason=Reason,@oldActor=CreatedBy FROM dbo.MaterialStockMovements WITH(UPDLOCK,HOLDLOCK) WHERE ReturnKey=@key;
+ SELECT @oldLine=PurchaseLineId,@oldQty=QuantityDelta,@oldReason=Reason,@oldActor=CreatedBy,@oldType=MovementType FROM dbo.MaterialStockMovements WITH(UPDLOCK,HOLDLOCK) WHERE ReturnKey=@key;
  IF @oldLine IS NOT NULL
  BEGIN
-   IF @oldLine<>@line OR @oldQty<>-@qty OR @oldReason<>@reason OR @oldActor<>@actor THROW 53203,'Return request conflict',1;
+   IF @oldType<>2 OR @oldLine<>@line OR @oldQty<>-@qty OR @oldReason<>@reason OR @oldActor<>@actor THROW 53203,'Return request conflict',1;
    RETURN;
  END;
  SELECT @available=COALESCE(SUM(QuantityDelta),0) FROM dbo.MaterialStockMovements WHERE PurchaseLineId=@line;
