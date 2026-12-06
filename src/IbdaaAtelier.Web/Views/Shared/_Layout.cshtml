@@ -39,7 +39,7 @@
     }
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="@(freshWorkspace ? (freshBilling ? "fresh-workspace-page fresh-billing-page" : "fresh-workspace-page") : controller == "Pos" ? "pos-page" : (controller == "Auth" || fresh) ? "auth-page" : "admin-page")">
+<body data-atelier-theme="@(fresh ? "website" : "legacy")" class="@(freshWorkspace ? (freshBilling ? "fresh-workspace-page fresh-billing-page" : "fresh-workspace-page") : controller == "Pos" ? "pos-page" : (controller == "Auth" || fresh) ? "auth-page" : "admin-page")">
     <a class="visually-hidden-focusable skip-link" href="#mainContent">@(isArabic ? "الانتقال إلى المحتوى" : "Skip to content")</a>
     <header class="site-header">
         <div class="container-xxl d-flex align-items-center justify-content-between gap-3 @(authenticated && controller == "Pos" ? "pos-header-inner" : "")">
