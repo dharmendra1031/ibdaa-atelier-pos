@@ -39,7 +39,7 @@ BEGIN
  FROM dbo.FinancialTransactions WHERE OrderId=@order;
  IF @request IS NOT NULL
  BEGIN
- SELECT @transaction=TransactionId FROM dbo.FinancialTransactions WHERE RequestId=@request AND LineNo=1 AND OrderId=@order AND TransactionType=1;
+ SELECT @transaction=TransactionId FROM dbo.FinancialTransactions WHERE RequestId=@request AND [LineNo]=1 AND OrderId=@order AND TransactionType=1;
  IF @transaction IS NULL THROW 52603,'Missing committed payment',1;
  SELECT @transaction,@invoice,@total,@net,@total-@net,CAST(1 AS bit); RETURN;
  END;
@@ -58,7 +58,7 @@ BEGIN
  END;
  INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,2,@actor,@fingerprint);
  SET @request=SCOPE_IDENTITY();
- INSERT dbo.FinancialTransactions(RequestId,LineNo,OrderId,RegisterSessionId,TransactionType,PaymentMethod,Amount,TenderedAmount,ChangeAmount,ExternalReference)
+ INSERT dbo.FinancialTransactions(RequestId,[LineNo],OrderId,RegisterSessionId,TransactionType,PaymentMethod,Amount,TenderedAmount,ChangeAmount,ExternalReference)
  VALUES(@request,1,@order,@session,1,@method,@amount,@tendered,CASE WHEN @method=1 THEN @tendered-@amount END,@reference);
  SET @transaction=SCOPE_IDENTITY(); SET @net+=@amount;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks)
