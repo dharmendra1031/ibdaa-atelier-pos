@@ -4,6 +4,7 @@ on:
     branches: [development]
     paths:
       - 'tests/fresh-images/stage_gallery.py'
+      - 'tests/fresh-v13/browser-acceptance.py'
       - '.github/workflows/original-gallery.yml'
   workflow_dispatch:
     inputs:
@@ -17,7 +18,8 @@ permissions:
 jobs:
   gallery:
     if: github.ref == 'refs/heads/development'
-    runs-on: ubuntu-latest
+    # Pin the supported browser-test runner; ubuntu-latest moved to 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
