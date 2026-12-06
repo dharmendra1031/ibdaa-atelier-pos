@@ -1504,3 +1504,57 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 @media (max-width: 575.98px) {
     .financial-review-dialog .btn { flex: 1 1 140px; min-height: 44px; }
 }
+
+/* Fresh screens reuse the Atelier visual language, but never the legacy routes. */
+.fresh-workspace-page {background:var(--atelier-bg);}
+.fresh-workspace-page .site-header {position:sticky;top:0;z-index:20;margin-inline-start:244px;}
+.fresh-workspace-page .site-header > .container-xxl {max-width:none;padding-inline:24px;}
+.fresh-app-layout {min-height:calc(100vh - 64px);margin-inline-start:244px;}
+.fresh-app-sidebar {position:fixed;inset-block:0;inset-inline-start:0;width:244px;overflow-y:auto;background:linear-gradient(170deg,#58162f,#70203d);color:#fff;padding:20px 14px;z-index:30;}
+.fresh-sidebar-brand {display:flex;align-items:center;gap:10px;padding:9px 5px 20px;border-bottom:1px solid #ffffff30;margin-bottom:18px;color:#f4d399;text-decoration:none;font-size:13px;letter-spacing:.08em;}
+.fresh-sidebar-brand span {display:grid;place-items:center;width:38px;height:38px;border:1px solid #d3a568;border-radius:8px;font:20px Georgia,serif;}
+.fresh-app-sidebar .workspace-nav-label {color:#e8c58d;}
+.fresh-app-sidebar .workspace-nav-link {display:block;color:#fff8f3;padding:10px 12px;border-radius:8px;text-decoration:none;}
+.fresh-app-sidebar .workspace-nav-link:hover,.fresh-app-sidebar .workspace-nav-link.active {background:#ffffff20;color:#fff;}
+.fresh-app-content {min-width:0;}
+.fresh-main {max-width:1700px;margin:auto;padding:24px;}
+.fresh-workspace-page .site-footer {margin-inline-start:244px;}
+.fresh-mobile-menu {display:none;}
+.fresh-dashboard-hero {padding:26px 30px;background:linear-gradient(115deg,#58162f,#862344);border-radius:14px;color:#fff8f3;}
+.fresh-dashboard-hero h1,.fresh-dashboard-hero .eyebrow {color:#fff8f3;}
+.fresh-dashboard-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;}
+.fresh-module-card {display:flex;flex-direction:column;gap:8px;min-height:145px;padding:22px;background:#fff;border:1px solid var(--atelier-border);border-radius:12px;color:var(--atelier-ink);text-decoration:none;box-shadow:0 4px 18px #58162f08;}
+.fresh-module-card:hover {border-color:var(--atelier-accent);color:var(--atelier-primary);}
+.fresh-module-icon {font-size:27px;color:var(--atelier-primary);line-height:1;}
+.fresh-module-card strong {font-size:1.07rem;}
+.fresh-module-card small {color:var(--atelier-muted);}
+.fresh-billing-page .fresh-app-sidebar {display:none;}
+.fresh-billing-page .site-header,.fresh-billing-page .site-footer,.fresh-billing-page .fresh-app-layout {margin-inline-start:0;}
+.fresh-billing-page .fresh-main {max-width:none;padding:16px 24px;}
+.fresh-catalogue-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;}
+.fresh-product-tile {display:flex;flex-direction:column;overflow:hidden;text-align:start;padding:0;border:1px solid var(--atelier-border);border-radius:10px;background:#fff;color:var(--atelier-ink);text-decoration:none;min-width:0;}
+.fresh-product-tile:hover,.fresh-product-tile[aria-pressed="true"] {border-color:var(--atelier-primary);box-shadow:0 0 0 2px #70203d20;}
+.fresh-product-tile .product-media {aspect-ratio:1/1;min-height:100px;}
+.fresh-product-tile .product-media img {object-fit:contain;}
+.fresh-tile-details {padding:10px;display:flex;flex-direction:column;gap:4px;}
+.fresh-tile-details strong {font-size:.9rem;}
+.fresh-tile-details small {color:var(--atelier-muted);font-size:.76rem;}
+.fresh-tile-details b {color:var(--atelier-primary);font-size:.9rem;}
+.fresh-pos-panel {background:#fff;border:1px solid var(--atelier-border);border-radius:12px;padding:16px;min-width:0;}
+.fresh-pos-total {padding:14px;background:#f7edf0;border-radius:10px;color:var(--atelier-primary);font-size:1.25rem;}
+.fresh-pos-toolbar {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:16px;}
+.fresh-billing-page .fresh-mobile-menu {display:block;margin-bottom:10px;background:#fff;border-radius:8px;padding:8px 12px;}
+.fresh-billing-page .fresh-mobile-menu .workspace-nav-link {display:inline-block;padding:6px 12px;}
+#fresh-booking [hidden] {display:none!important;}
+@media(max-width:991.98px){
+ .fresh-app-sidebar {display:none;}
+ .fresh-workspace-page .site-header,.fresh-workspace-page .site-footer,.fresh-app-layout {margin-inline-start:0;}
+ .fresh-main,.fresh-billing-page .fresh-main {padding:12px;}
+ .fresh-mobile-menu {display:block;margin:10px 12px;background:#fff;border-radius:9px;padding:10px;}
+ .fresh-dashboard-grid {grid-template-columns:repeat(auto-fit,minmax(155px,1fr));}
+}
+@media print{
+ .fresh-app-sidebar,.fresh-mobile-menu,.fresh-workspace-page .site-header,.fresh-workspace-page .site-footer {display:none!important;}
+ .fresh-app-layout {margin:0!important;min-height:0;}
+ .fresh-main {padding:0!important;}
+}

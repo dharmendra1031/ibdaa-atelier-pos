@@ -20,7 +20,39 @@
  channel.onchange=deliveryFields;fulfillment.onchange=deliveryFields;deliveryFields();
  customer.onchange=()=>{deliveryFields();sync();};
  el('find-customer').onclick=async()=>{if(busy||completed||uncertain)return;try{const rows=await get(root.dataset.customers,{search:el('customer-search').value});customer.replaceChildren();option(customer,'',t('Select customer','اختر العميل'));for(const x of rows){option(customer,x.id,name(x)+' — '+x.mobile+' ('+x.countryCode+')');customer.lastElementChild.dataset.country=x.countryCode;}deliveryFields();sync();}catch(e){message(e.message);}};
- el('find-product').onclick=async()=>{if(busy||completed||uncertain)return;try{const rows=await get(root.dataset.products,{search:el('product-search').value});products.replaceChildren();option(products,'',t('Select product','اختر المنتج'));for(const x of rows)option(products,x.id,x.code+' — '+name(x));++loadVersion;item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';render();}catch(e){message(e.message);}};
+ let catalogueVersion=0, nextBefore=null;
+ const productGrid=el('product-grid'),category=el('pos-category');
+ function tile(x){
+  const btn=document.createElement('button');btn.type='button';btn.className='fresh-product-tile';btn.dataset.productId=x.id;btn.setAttribute('aria-pressed','false');
+  const media=document.createElement('span');media.className='product-media';
+  const placeholder=()=>{media.replaceChildren();const note=document.createElement('span');note.textContent=t('No photo','لا توجد صورة');note.className='pos-missing-photo';media.append(note);};
+  if(x.imageId){const img=document.createElement('img');img.src=root.dataset.photo+'?'+new URLSearchParams({id:x.id,imageId:x.imageId});img.alt=name(x);img.loading='lazy';img.onerror=placeholder;media.append(img);}else placeholder();
+  const details=document.createElement('span');details.className='fresh-tile-details';
+  const code=document.createElement('small');code.textContent=x.code+' · '+(ar?x.categoryAr:x.category);
+  const title=document.createElement('strong');title.textContent=name(x);
+  const price=document.createElement('b');price.dir='ltr';price.textContent=Number(x.price).toFixed(3)+' KWD';
+  details.append(code,title,price);btn.append(media,details);
+  btn.onclick=()=>{if(busy||completed||uncertain)return;products.value=String(x.id);for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===btn));loadItem('');};
+  productGrid.append(btn);
+ }
+ async function searchProducts(more=false){
+  if(busy||completed||uncertain)return;
+  const v=++catalogueVersion;el('more-products').disabled=true;
+  try{
+   const args={search:el('product-search').value};if(category.value)args.categoryId=category.value;if(more&&nextBefore)args.before=nextBefore;
+   const rows=await get(root.dataset.products,args);if(v!==catalogueVersion)return;
+   if(!more){productGrid.replaceChildren();products.replaceChildren();option(products,'',t('Select product','اختر المنتج'));++loadVersion;item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';render();}
+   for(const x of rows){option(products,x.id,x.code+' — '+name(x));tile(x);}
+   nextBefore=rows.length===25?rows[rows.length-1].id:null;el('more-products').hidden=!nextBefore;
+   if(!rows.length&&!more){const empty=document.createElement('p');empty.textContent=t('No active products. Review the catalogue in Product Master.','لا توجد منتجات نشطة. راجع الكتالوج.');productGrid.append(empty);}
+  }catch(e){message(e.message);}finally{if(v===catalogueVersion)el('more-products').disabled=false;}
+ }
+ el('find-product').onclick=()=>searchProducts();category.onchange=()=>searchProducts();el('more-products').onclick=()=>searchProducts(true);
+ async function initialiseCatalogue(){
+   try{const cats=await get(root.dataset.categories,{});for(const c of cats)option(category,c.id,name(c));await searchProducts();
+    const initial=root.dataset.initialProduct;if(initial&&!busy&&!completed&&!uncertain&&!item){const b=Array.from(productGrid.querySelectorAll('button')).find(x=>x.dataset.productId===initial);if(b)b.click();else{option(products,initial,initial);products.value=initial;await loadItem('');}}
+   }catch(e){message(e.message);}
+ }
  function field(label,control){const wrap=document.createElement('div');wrap.className='mb-2';const l=document.createElement('label');l.textContent=label;control.className='form-control';l.append(control);wrap.append(l);el('item-fields').append(wrap);}
  function renderMaterials(){
  const box=el('material-preview');box.replaceChildren();if(!item||item.product.type===1)return;
@@ -63,5 +95,5 @@
  const response=await fetch(e.target.action,{method:'POST',body:form,credentials:'same-origin'});if(!response.ok){if(response.status===400){uncertain=false;customer.disabled=false;frozenBooking=null;for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea'))control.disabled=false;deliveryFields();}message(await response.text());return;}if(!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Booking result unknown; retry same cart.','أعد المحاولة بنفس السلة'));
  const order=await response.json();if(!order.invoiceNumber)throw Error(t('Booking result unknown; retry same cart.','أعد المحاولة بنفس السلة'));completed=true;const pay=el('booking-payment');pay.href+='?invoice='+encodeURIComponent(order.invoiceNumber);pay.hidden=false;message(t('Booked: ','تم الحفظ: ')+order.invoiceNumber+'\n'+t('Delivery: ','التسليم: ')+order.deliveryDate+'\n'+t('Unpaid: ','غير مدفوع: ')+Number(order.grandTotal).toFixed(3)+' KWD');
  }catch(e){message(t('Connection interrupted. Retry same booking without changing cart.','انقطع الاتصال. أعد المحاولة بنفس السلة.'));}finally{busy=false;drawCart();}};
- drawCart();
+ drawCart();initialiseCatalogue();
 })();

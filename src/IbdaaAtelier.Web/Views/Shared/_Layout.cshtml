@@ -5,6 +5,9 @@
     var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
     var fresh = Context.Request.Path.StartsWithSegments("/FreshAuth");
     var jobCard = controller == "FreshJobCards";
+    var freshActor = fresh ? IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) : null;
+    var freshWorkspace = freshActor is not null;
+    var freshBilling = freshWorkspace && controller == "FreshPos" && ViewContext.RouteData.Values["action"]?.ToString() == "Booking";
     var currentUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
     var areaLabel = controller switch
     {
@@ -36,7 +39,7 @@
     }
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body class="@(controller == "Pos" ? "pos-page" : (controller == "Auth" || fresh) ? "auth-page" : "admin-page")">
+<body class="@(freshWorkspace ? (freshBilling ? "fresh-workspace-page fresh-billing-page" : "fresh-workspace-page") : controller == "Pos" ? "pos-page" : (controller == "Auth" || fresh) ? "auth-page" : "admin-page")">
     <a class="visually-hidden-focusable skip-link" href="#mainContent">@(isArabic ? "الانتقال إلى المحتوى" : "Skip to content")</a>
     <header class="site-header">
         <div class="container-xxl d-flex align-items-center justify-content-between gap-3 @(authenticated && controller == "Pos" ? "pos-header-inner" : "")">
@@ -97,7 +100,20 @@
             </div>
         </div>
     </header>
-    @if (authenticated && !fresh)
+    @if (freshWorkspace)
+    {
+        <div class="fresh-app-layout">
+            <aside class="fresh-app-sidebar" aria-label="@(isArabic ? "تنقل المتجر" : "Shop navigation")">
+                <a class="fresh-sidebar-brand" asp-controller="FreshAuth" asp-action="Workspace"><span>IA</span><strong>IBDAA ATELIER</strong></a>
+                <partial name="_FreshNavigation" model="freshActor" />
+            </aside>
+            <div class="fresh-app-content">
+                <details class="fresh-mobile-menu"><summary>@(isArabic ? "القائمة والأقسام" : "Menu & sections")</summary><partial name="_FreshNavigation" model="freshActor" /></details>
+                <main id="mainContent" class="fresh-main">@RenderBody()</main>
+            </div>
+        </div>
+    }
+    else if (authenticated && !fresh)
     {
         <div class="container-xxl app-layout @(controller == "Pos" ? "pos-app-layout" : "")">
             @if (controller != "Pos")

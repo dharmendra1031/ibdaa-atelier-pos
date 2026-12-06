@@ -67,6 +67,7 @@ for client in (a,b):
     login(client,"ci-auth-cashier",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
     s,_,body=req(client,"/FreshAuth/Workspace")
     check(s==200 and 'id="fresh-role">Cashier' in body and 'ci-auth-cashier' in body,"Workspace identity")
+    check('fresh-workspace-page' in body and 'data-fresh-navigation="true"' in body and 'data-fresh-dashboard="true"' in body,"Professional fresh shell missing")
     check(not re.search(r'(?:href|action)="(?:/Pos|/Admin)(?:[/?"#])',body),"Legacy workspace links leaked")
     check('href="/FreshAuth/Pos/Index"' in body,"Fresh POS workspace link missing")
 s,h,_=req(a,"/Pos")

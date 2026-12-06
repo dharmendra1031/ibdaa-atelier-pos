@@ -8,12 +8,12 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class FreshPosController(FreshProductService products):Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(string? search,int? before,CancellationToken ct)
+    public async Task<IActionResult> Index(string? search,int? before,CancellationToken ct,int? categoryId=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{ViewData["Search"]=search;return View(await products.PosSearchAsync(actor,search,before,ct));}
+        try{ViewData["Search"]=search;ViewData["CategoryId"]=categoryId;ViewData["Categories"]=await products.PosCategoriesAsync(actor,ct);return View(await products.PosSearchAsync(actor,search,before,ct,categoryId));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -29,10 +29,12 @@ public sealed class FreshPosController(FreshProductService products):Controller
     }
 
     [HttpGet]
-    public IActionResult Booking()
+    public IActionResult Booking(int? productId=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        if(!ModelState.IsValid||productId is <=0)return BadRequest();
+        ViewData["ProductId"]=productId;
         return View(Guid.NewGuid());
     }
     [HttpGet]
@@ -46,14 +48,39 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpGet]
-    public async Task<IActionResult> BookingProducts(string? search,CancellationToken ct)
+    public async Task<IActionResult> BookingProducts(string? search,CancellationToken ct,int? before=null,int? categoryId=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{return Json(await products.PosSearchAsync(actor,search,null,ct));}
+        try{return Json(await products.PosSearchAsync(actor,search,before,ct,categoryId));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
+    }
+    [HttpGet]
+    public async Task<IActionResult> BookingCategories(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        try{return Json(await products.PosCategoriesAsync(actor,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> ProductPhoto(int id,int imageId,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||imageId<=0)return BadRequest();
+        try
+        {
+            var image=await products.PosImageAsync(actor,id,imageId,ct);
+            var root=configuration["FreshAuth:ImageDirectory"];
+            if(image?.LocalName is not string name||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))return NotFound();
+            var path=System.IO.Path.Combine(root,name);var file=new FileInfo(path);
+            if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
+            Response.Headers["X-Content-Type-Options"]="nosniff";return PhysicalFile(path,"image/webp");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet]
     public async Task<IActionResult> BookingItem(int id,int? sizeId,CancellationToken ct)

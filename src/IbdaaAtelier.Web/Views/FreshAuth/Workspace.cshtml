@@ -1,55 +1,32 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshAuthIdentity
+@using IbdaaAtelier.Web.Data.Fresh
 @using System.Globalization
 @{
-    var ar = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
-    ViewData["Title"] = ar ? "مساحة العمل" : "Workspace";
-    var role = Model.Role.ToString();
-    var roleLabel = ar ? role switch { "Owner"=>"المالك", "Admin"=>"المسؤول", "Cashier"=>"أمين الصندوق", "Tailor"=>"الخياط", _=>"غير متاح" } : role;
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ ViewData["Title"]=ar?"لوحة التحكم":"Dashboard";
+ var role=Model.Role.ToString();
+ var roleLabel=ar?role switch{"Owner"=>"المالك","Admin"=>"المسؤول","Cashier"=>"أمين الصندوق","Tailor"=>"الخياط",_=>"غير متاح"}:role;
 }
-<section class="card border-0 mx-auto my-4" style="max-width: 620px;">
-    <div class="card-body p-4">
-        <h1 class="h3">@(ar ? "تم تسجيل الدخول" : "Signed in")</h1>
-        <p id="fresh-account">@Model.UserName</p>
-        <p id="fresh-role">@roleLabel</p>
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshCustomerService.CanRead(Model))
-        {
-            <a asp-controller="FreshCustomers" asp-action="Index" class="btn btn-primary mb-3">@(ar ? "العملاء" : "Customers")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManage(Model))
-        {
-            <a asp-controller="FreshProducts" asp-action="Index" class="btn btn-primary mb-3">@(ar ? "المنتجات" : "Product Master")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanBook(Model))
-        {
-            <a asp-controller="FreshPos" asp-action="Index" class="btn btn-primary mb-3">POS</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManageSettings(Model))
-        {
-            <a asp-controller="FreshProducts" asp-action="DeliverySettings" class="btn btn-primary mb-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshUserService.CanManageStaff(Model))
-        {
-            <a asp-action="Staff" class="btn btn-primary mb-3">@(ar?"الموظفون والصلاحيات":"Staff and permissions")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManageTailors(Model))
-        {
-            <a asp-controller="FreshTailors" asp-action="Index" class="btn btn-primary mb-3">@(ar?"الخياطون والمهارات":"Tailor master and skills")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManageMaterials(Model))
-        {
-            <a asp-controller="FreshMaterials" asp-action="Index" class="btn btn-primary mb-3">@(ar?"المواد والموردون":"Materials and suppliers")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManagePurchases(Model))
-        {
-            <a asp-controller="FreshPurchases" asp-action="Index" class="btn btn-primary mb-3">@(ar?"المشتريات والمخزون":"Purchase and stock")</a>
-        }
-        @if (IbdaaAtelier.Web.Data.Fresh.FreshJobCardService.CanRead(Model))
-        {
-            <a asp-controller="FreshJobCards" asp-action="Index" class="btn btn-primary mb-3">@(ar?"أوامر العمل":"Tailor job cards")</a>
-        }
-        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. حجز الطلبات والدفع والصندوق متاحة." : "Development only. Order booking, payment and register available.")</p>
-        <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
-            <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>
-        </form>
-    </div>
+<section class="admin-hero mb-4 fresh-dashboard-hero" data-fresh-dashboard="true">
+ <span class="eyebrow">IBDAA ATELIER · @(ar?"إدارة العمليات":"OPERATIONS")</span>
+ <h1 class="section-title mt-2 mb-2">@(ar?"مرحباً":"Welcome"), <span id="fresh-account">@Model.UserName</span></h1>
+ <p class="mb-0" id="fresh-role">@roleLabel</p>
 </section>
+<h2 class="h5 mb-3">@(ar?"العمليات اليومية":"Daily operations")</h2>
+<div class="fresh-dashboard-grid">
+@if(FreshProductService.CanBook(Model)){
+<a class="fresh-module-card" asp-controller="FreshPos" asp-action="Booking"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"طلب جديد":"New order")</strong><small>@(ar?"المنتجات والقياسات والمواد":"Products, measurements and materials")</small></a>}
+@if(FreshProductService.CanCollect(Model)){
+<a class="fresh-module-card" asp-controller="FreshPos" asp-action="Payment"><span class="fresh-module-icon" aria-hidden="true">◎</span><strong>@(ar?"الطلبات والمدفوعات":"Orders & payments")</strong><small>@(ar?"تحصيل الرصيد والتسليم":"Collect balances and handover")</small></a>}
+@if(FreshJobCardService.CanRead(Model)){
+<a class="fresh-module-card" asp-controller="FreshJobCards" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">✂</span><strong>@(ar?"الإنتاج":"Production")</strong><small>@(ar?"أوامر العمل وفحص الجودة":"Job cards and quality checks")</small></a>}
+@if(FreshCustomerService.CanRead(Model)){
+<a class="fresh-module-card" asp-controller="FreshCustomers" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">◉</span><strong>@(ar?"العملاء":"Customers")</strong><small>@(ar?"سجل العملاء":"Customer records")</small></a>}
+@if(FreshProductService.CanManagePurchases(Model)){
+<a class="fresh-module-card" asp-controller="FreshPurchases" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▤</span><strong>@(ar?"المشتريات":"Purchases")</strong><small>@(ar?"استلام المواد والمنتجات":"Receive materials and garments")</small></a>
+<a class="fresh-module-card" asp-controller="FreshInventory" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">◇</span><strong>@(ar?"المخزون":"Inventory")</strong><small>@(ar?"الأرصدة والحركات":"Balances and movements")</small></a>}
+@if(FreshProductService.CanManage(Model)){
+<a class="fresh-module-card" asp-controller="FreshProducts" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▦</span><strong>@(ar?"كتالوج المنتجات":"Product catalogue")</strong><small>@(ar?"الصور والمقاسات والأسعار":"Photos, sizes and prices")</small></a>}
+@if(FreshProductService.CanManageSettings(Model)){
+<a class="fresh-module-card" asp-controller="FreshProducts" asp-action="ShopSetup"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"المتجر ونقطة البيع":"Store and POS configuration")</small></a>}
+</div>
