@@ -3,6 +3,7 @@ import html
 import re
 import os
 import ssl
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,8 +44,15 @@ def token(body):
 def login(b, name, password, expected=302):
     s,h,body = req(b,"/FreshAuth/Login")
     check(s==200 and 'id="loginForm"' in body and "/FreshAuth/Login" in body,"Existing login view not wired")
-    s,h,body = req(b,"/FreshAuth/Login",{"UserName":name,"Password":password,
-        "ReturnUrl":"https://example.invalid/","__RequestVerificationToken":token(body)})
+    payload={"UserName":name,"Password":password,
+        "ReturnUrl":"https://example.invalid/","__RequestVerificationToken":token(body)}
+    s,h,body = req(b,"/FreshAuth/Login",payload)
+    if s==429:
+        # All fixture browsers share loopback IP. Respect the real 10/minute
+        # fixed window; retry once after the full window, never bypass security.
+        print("Login rate limit enforced; retrying after one full window.",flush=True)
+        time.sleep(61)
+        s,h,body=req(b,"/FreshAuth/Login",payload)
     check(s==expected,"Unexpected login status "+str(s))
     if expected==302:
         check(h.get("Location")=="/FreshAuth/Workspace","Unsafe redirect")
