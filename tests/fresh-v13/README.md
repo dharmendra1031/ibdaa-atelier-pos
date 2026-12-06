@@ -173,3 +173,6 @@ Reuse the existing purchase header and lines. Save and edit validated draft rows
 
 ## V58: read-only material preview in POS
 Show active product suggestions, quantity per garment multiplied by the current line quantity, physical stock and line shortage warning. Uses existing product mapping and stock movement tables. SQL checks current POS role/permission; no financial columns are returned. Preview is informational only, not a cart-wide availability guarantee, reservation, material selection persistence, or consumption. Posting behavior unchanged pending deduction timing and customer-supplied material rules. No new tables.
+
+## V59: order material planning
+Use the existing authorized Cashier session for POS acceptance (Owner fixture lacks CreateOrder). Show active shop material choices including extras, allow quantity changes and separate customer fabric in metres. Store immutable order-item material snapshots in one additional table, inside the same booking transaction. Existing request idempotency and tailor assignment preserved. No stock deduction or cost posting, no cart-wide reservation, no ready-made stock deduction, no production upgrade migration. Fresh schema 30 tables.

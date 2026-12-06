@@ -57,10 +57,25 @@ s,body=req(owner,path+"?product="+service);check(s==200,"Service mapping")
 row=form(body,"CI-UI-MAT")
 check(req(owner,save,dict(row,qty="2.125",active="true"))[0]==302,"Active service mapping")
 endpoint="/FreshAuth/Pos/BookingMaterials?id="
-s,body=req(owner,endpoint+service);check(s==200,"POS material suggestions")
-rows=json.loads(body);check(len(rows)==1 and rows[0]["code"]=="CI-UI-MAT" and rows[0]["quantityPerPiece"]==2.125 and rows[0]["available"]==17.249,"POS material quantities")
-check(set(rows[0])=={"id","code","name","nameAr","colour","colourAr","unit","quantityPerPiece","available"},"Cost or unexpected fields exposed")
-check(req(owner,endpoint+product)[0]==400,"Inactive product suggestions accepted")
-check(req(owner,endpoint+"-1")[0]==400,"Invalid POS product")
-check(req(owner,"/FreshAuth/Pos/Booking")[0]==200,"Booking page")
+cashier=client("")
+s,body=req(cashier,endpoint+service);check(s==200,"POS material suggestions status "+str(s))
+rows=json.loads(body);fabric_row=next(r for r in rows if r['code']=='CI-UI-MAT');check(fabric_row['quantityPerPiece']==2.125 and fabric_row['available']==17.249 and any(r['code']=='CI-AQAD' and r['quantityPerPiece']==0 for r in rows),'POS material quantities and extras')
+check(set(fabric_row)=={"id","code","name","nameAr","colour","colourAr","unit","quantityPerPiece","available"},"Cost or unexpected fields exposed")
+check(req(cashier,endpoint+product)[0]==400,"Inactive product suggestions accepted")
+check(req(cashier,endpoint+"-1")[0]==400,"Invalid POS product")
+check(req(cashier,"/FreshAuth/Pos/Booking")[0]==200,"Booking page")
 print("POS MATERIAL HTTP PASS: active suggestions, exact stock, no costs and inactive product rejection.")
+
+import uuid
+s,body=req(cashier,"/FreshAuth/Pos/Booking");check(s==200,"Booking form")
+parser=Fields();parser.feed(body);csrf=parser.values["__RequestVerificationToken"]
+s,body=req(cashier,"/FreshAuth/Pos/BookingCustomers?search=96598760001");check(s==200,"Customer");customer=json.loads(body)[0]["id"]
+s,body=req(cashier,"/FreshAuth/Pos/BookingItem?id="+service);check(s==200,"Item");item=json.loads(body)
+extra=next(r for r in rows if r["code"]=="CI-AQAD")
+line={"productId":int(service),"quantity":1,"sizeId":None,"colourId":None,"quotedPrice":item["product"]["price"],"measurements":[{"id":item["fields"][0]["id"],"value":"100.25"}],"materials":[{"materialId":fabric_row["id"],"customerFabric":None,"quantity":2.375},{"materialId":extra["id"],"customerFabric":None,"quantity":2},{"materialId":None,"customerFabric":"Customer linen","quantity":3.25}]}
+book={"requestKey":str(uuid.uuid4()),"customerId":customer,"payload":json.dumps([line]),"__RequestVerificationToken":csrf}
+bad=dict(line,materials=[dict(line["materials"][1],quantity=1.5)])
+check(req(cashier,"/FreshAuth/Pos/Book",dict(book,payload=json.dumps([bad])))[0]==400,"Fractional accessory accepted")
+s,body=req(cashier,"/FreshAuth/Pos/Book",book);check(s==200,"Material booking status "+str(s));order=json.loads(body)
+s,body=req(cashier,"/FreshAuth/Pos/Book",book);check(s==200 and json.loads(body)["id"]==order["id"] and json.loads(body)["replayed"],"Material booking replay")
+print("ORDER MATERIAL PLAN HTTP PASS: modified fabric, extra accessory, customer fabric and booking replay.")

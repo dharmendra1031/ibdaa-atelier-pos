@@ -5,7 +5,9 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshBookingMeasurement(int Id,string Value);
-public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements);
+public sealed record FreshBookingMaterial(int? MaterialId,string? CustomerFabric,decimal Quantity);
+public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FreshBookingMaterial[]? Materials=null);
 public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed);
 public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
@@ -23,7 +25,13 @@ public sealed partial class FreshProductService
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
             l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500)||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
             throw new ArgumentException("Invalid cart.");
-        var canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
+        foreach(var line in lines)
+        {
+            if(line.Materials is not { } materials)continue;
+            if(materials.Length>50||materials.Any(m=>m is null||m.Quantity<=0||m.Quantity>999999999999999.999m||decimal.Round(m.Quantity,3)!=m.Quantity||m.MaterialId is <=0||(m.MaterialId.HasValue?m.CustomerFabric is not null:string.IsNullOrWhiteSpace(m.CustomerFabric)||m.CustomerFabric.Length>150))||materials.Select(m=>m.MaterialId).Distinct().Count()!=materials.Length)
+                throw new ArgumentException("Invalid material plan.");
+        }
+        var canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray(),Materials=l.Materials is {Length:>0}?l.Materials.OrderBy(m=>m.MaterialId).Select(m=>m with{CustomerFabric=m.CustomerFabric?.Trim()}).ToArray():null}).ToArray(),BookingJson);
         if(canonical.Length>65536)throw new ArgumentException("Cart exceeds size limit.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
