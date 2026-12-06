@@ -684,3 +684,40 @@ for client in (b,tailor,admin):
     check(req(client,staff)[0]==403,"Unauthorized staff list")
 check(req(browser(),staff)[0]==302,"Anonymous staff access")
 print("STAFF HTTP PASS: create, explicit grant, owner/tailor ceilings, stale updates, disable/reset/enable, scoped access.")
+
+# V50: configure the actual employee created above; disable test skill again
+# so the existing booking capacity fixture is not affected.
+tailor_path="/FreshAuth/Tailors/Index"
+tailor_id=hidden(status,"id")
+s,_,body=req(owner_browser,tailor_path+"?id="+tailor_id)
+check(s==200 and "Tailor master and skills" in body,"Tailor master missing")
+def tailor_form(page,attribute):
+    form=re.search(r'<form[^>]*'+attribute+r'[^>]*>(.*?)</form>',page,re.S).group(1)
+    return {"id":hidden(form,"id"),"expected":hidden(form,"expected"),"__RequestVerificationToken":token(form)},form
+cal,_=tailor_form(body,'data-tailor-calendar="true"')
+calendar_post="/FreshAuth/Tailors/SaveCalendar"
+save=dict(cal,daily="480",weeklyOff=["5","6"],leave="2027-02-01")
+check(req(owner_browser,calendar_post,dict(save,daily="0"))[0]==400,"Invalid capacity")
+check(req(owner_browser,calendar_post,dict(save,leave="2027-02-30"))[0]==400,"Invalid leave")
+check(req(owner_browser,calendar_post,{"id":tailor_id})[0]==400,"Tailor CSRF")
+check(req(owner_browser,calendar_post,save)[0]==302,"Tailor calendar save")
+check(req(owner_browser,calendar_post,save)[0]==409,"Stale tailor calendar")
+s,_,body=req(owner_browser,tailor_path+"?id="+tailor_id)
+check(s==200 and "2027-02-01" in body,"Tailor leave readback")
+skill,_=tailor_form(body,'data-skill="'+str(service_category)+'"')
+skill_post="/FreshAuth/Tailors/SaveSkill"
+change=dict(skill,category=service_category,minutes="45",active="true")
+check(req(owner_browser,skill_post,dict(change,minutes="-1"))[0]==400,"Invalid skill minutes")
+check(req(owner_browser,skill_post,change)[0]==302,"Tailor skill save")
+check(req(owner_browser,skill_post,change)[0]==409,"Stale skill accepted")
+s,_,body=req(owner_browser,tailor_path+"?id="+tailor_id)
+skill,_=tailor_form(body,'data-skill="'+str(service_category)+'"')
+check(req(owner_browser,skill_post,dict(skill,category=service_category,minutes="",active="true"))[0]==302,"Optional minutes rejected")
+s,_,body=req(owner_browser,tailor_path+"?id="+tailor_id)
+skill,_=tailor_form(body,'data-skill="'+str(service_category)+'"')
+check(req(owner_browser,skill_post,dict(skill,category=service_category,minutes="45",active="false"))[0]==302,"Disable skill")
+for client in (b,tailor,admin):
+    check(req(client,tailor_path)[0]==403,"Unauthorized tailor master")
+    check(req(client,calendar_post,save)[0] in (400,403),"Unauthorized tailor write")
+check(req(browser(),tailor_path)[0]==302,"Anonymous tailor master")
+print("TAILOR MASTER HTTP PASS: calendar, optional skill minutes, stale and permission denials.")

@@ -1,0 +1,41 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshTailorPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"الخياطون والمهارات":"Tailor master and skills";
+    var days=ar?new[]{"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"}:new[]{"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
+}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"]</h1>
+<p>@(ar?"أنشئ حساب الخياط في صفحة الموظفين ثم حدد مهاراته وتقويمه هنا.":"Create tailor accounts in Staff and permissions, then configure their skills and calendar here.")</p>
+<table class="table table-sm">
+<thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
+<tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
+</table>
+@if(Model.Selected is {} c){
+<h2 class="h5">@(ar?"تقويم الخياط":"Tailor calendar")</h2>
+@if(c.Active){
+<form method="post" asp-action="SaveCalendar" asp-antiforgery="true" data-tailor-calendar="true">
+<input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="expected" value="@c.Version"/>
+<label>@(ar?"دقائق العمل اليومية":"Daily working minutes")<input name="daily" class="form-control" type="number" min="1" max="1440" value="@c.Daily" required/></label>
+<p class="mt-2">@(ar?"الإجازة الأسبوعية":"Weekly days off")</p>
+<div class="d-flex flex-wrap gap-3">@for(int d=0;d<7;d++){<label><input type="checkbox" name="weeklyOff" value="@d" checked="@((c.Off&(1<<d))!=0)"/> @days[d]</label>}</div>
+<label class="d-block mt-2">@(ar?"الإجازات — تاريخ في كل سطر":"Leave — one YYYY-MM-DD per line")<textarea class="form-control" name="leave" rows="4" maxlength="4000">@c.Leave</textarea></label>
+<button class="btn btn-primary mt-2">@(ar?"حفظ التقويم":"Save calendar")</button>
+</form>
+<h2 class="h5 mt-3">@(ar?"مهارات الفئات":"Category skills")</h2>
+<p>@(ar?"اترك دقائق القطعة فارغة لاستخدام وقت المنتج.":"Leave minutes per piece blank to use the product's estimated minutes.")</p>
+@foreach(var s in Model.Categories){
+<form method="post" asp-action="SaveSkill" asp-antiforgery="true" data-skill="@s.Id" class="row g-2 align-items-end border-bottom py-2">
+<input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="expected" value="@c.Version"/><input type="hidden" name="category" value="@s.Id"/>
+<div class="col-md-4"><strong>@(ar?s.NameAr:s.Name)</strong> @if(!s.CategoryActive){<span class="text-secondary">(@(ar?"مسودة":"Draft"))</span>}</div>
+<div class="col-md-3"><label>@(ar?"دقائق القطعة":"Minutes per piece")<input class="form-control" type="number" name="minutes" min="1" max="1440" value="@s.Minutes"/></label></div>
+<div class="col-md-3"><label>@(ar?"المهارة":"Skill")<select class="form-select" name="active"><option value="true" selected="@s.Active">@(ar?"نشطة":"Active")</option><option value="false" selected="@(!s.Active)">@(ar?"غير نشطة":"Inactive")</option></select></label></div>
+<div class="col-md-2"><button class="btn btn-outline-primary">@(ar?"حفظ":"Save")</button></div>
+</form>
+}
+<p class="small mt-2">@(ar?"لا يتم تغيير الحجوزات الحالية.":"Existing reservations are preserved; conflicting changes are rejected.")</p>
+}else{<p>@(ar?"الحساب معطل.":"Account is disabled.")</p>}
+}
+<a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>
+</section>
