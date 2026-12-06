@@ -47,6 +47,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-register.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/delivery-settings.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/delivery-settings-preflight.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.

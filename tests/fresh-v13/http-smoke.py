@@ -25,7 +25,7 @@ def browser():
     return urllib.request.build_opener(NoRedirect(), urllib.request.HTTPCookieProcessor(jar),
         urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 def req(b, path, data=None):
-    encoded = urllib.parse.urlencode(data).encode() if data is not None else None
+    encoded = urllib.parse.urlencode(data,doseq=True).encode() if data is not None else None
     try:
         response = b.open(BASE + path, data=encoded, timeout=30)
     except urllib.error.HTTPError as e:
@@ -584,12 +584,18 @@ s,_,markup=req(owner_browser,settings)
 kw=re.search(r'<form[^>]*data-country="KW"[^>]*>(.*?)</form>',markup,re.S).group(1)
 check('value="11"' in kw and 'value="2.125"' in kw,"Updated country values missing")
 check(req(owner_browser,save,dict(country,expected=hidden(kw,"expected"),days="10",shipping=""))[0]==302,"Restore Kuwait baseline for booking")
+s,_,markup=req(owner_browser,settings)
+check(s==200,"Reload settings before calendar edit")
 cal=re.search(r'<form[^>]*action="[^"]*/SaveWorkingCalendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
-calendar={"expected":hidden(cal,"expected"),"workingDays":"0","holidays":"2027-01-01","confirmed":"true","__RequestVerificationToken":token(cal)}
+calendar={"expected":hidden(cal,"expected"),"workingDays":["0","1","2","3","4","5"],"holidays":"2027-01-01","confirmed":"true","__RequestVerificationToken":token(cal)}
 savecal="/FreshAuth/Products/SaveWorkingCalendar"
 check(req(owner_browser,savecal,dict(calendar,holidays="2027-02-30"))[0]==400,"Invalid holiday accepted")
 check(req(owner_browser,savecal,dict(calendar,confirmed="false"))[0]==400,"Unconfirmed calendar")
-check(req(owner_browser,savecal,calendar)[0]==302,"Calendar save")
+status,_,reply=req(owner_browser,savecal,calendar)
+safe=reply if reply in ("Confirm valid working days.","Invalid delivery settings.","Enter unique holiday dates as YYYY-MM-DD.","Invalid delivery policy or calendar.","Calendar changed; reload.") else "(response withheld)"
+check(status==302,"Calendar save HTTP "+str(status)+" "+safe)
+s,_,markup=req(owner_browser,settings)
+check(s==200 and "2027-01-01" in markup,"Saved holiday missing")
 check(req(owner_browser,savecal,calendar)[0]==409,"Stale calendar accepted")
 for client in (b,tailor,admin):
     check(req(client,settings)[0]==403,"Unauthorized delivery settings")
