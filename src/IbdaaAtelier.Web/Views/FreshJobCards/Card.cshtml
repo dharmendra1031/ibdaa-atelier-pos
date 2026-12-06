@@ -33,9 +33,28 @@
 <table class="table table-sm"><tbody>@foreach(var m in Model.Measurements){<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td></tr>}</tbody></table>
 @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
 <h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
-<table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المصدر":"Source")</th><th>@(ar?"الكمية الإجمالية":"Total quantity")</th></tr></thead>
-<tbody>@foreach(var m in Model.Materials){<tr data-job-material="@(m.Code??"customer")"><td>@m.Code @(ar?m.NameAr??m.Name:m.Name) @(ar?m.ColourAr??m.Colour:m.Colour)</td><td>@(m.CustomerSupplied?(ar?"العميل":"Customer"):(ar?"المحل":"Shop"))</td><td dir="ltr">@m.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(m.Unit)</td></tr>}</tbody></table>
+<table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المصدر":"Source")</th><th>@(ar?"الكمية المخططة":"Planned quantity")</th><th>@(ar?"الاستهلاك الفعلي":"Actual shop usage")</th></tr></thead>
+<tbody>@foreach(var m in Model.Materials){<tr data-job-material="@(m.Code??"customer")"><td>@m.Code @(ar?m.NameAr??m.Name:m.Name) @(ar?m.ColourAr??m.Colour:m.Colour)</td><td>@(m.CustomerSupplied?(ar?"العميل":"Customer"):(ar?"المحل":"Shop"))</td><td dir="ltr">@m.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(m.Unit)</td><td dir="ltr" data-actual="@(m.Code??"customer")">@(m.CustomerSupplied?"—":m.ActualQuantity.ToString("0.000",CultureInfo.InvariantCulture))</td></tr>}</tbody></table>
 @if(Model.Materials.Count==0){<p>@(ar?"لا توجد مواد مخططة مسجلة":"No recorded material plan.")</p>}
-<p class="text-secondary">@(ar?"هذه بطاقة تخطيط، وليست إثبات صرف المواد.":"This job card is a plan, not a stock issue record.")</p>
+@if(ViewData["CanConsume"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=3 and <=5){
+<h2 class="h5 d-print-none">@(ar?"تسجيل الاستهلاك الفعلي":"Record actual material consumption")</h2>
+<p class="d-print-none">@(ar?"يخصم المخزون فقط عند تأكيد الاستهلاك.":"Stock is reduced only when actual consumption is explicitly confirmed.")</p>
+@foreach(var m in Model.Materials.Where(x=>!x.CustomerSupplied)){
+var lots=Model.Lots.Where(x=>x.PlanId==m.Id).ToList();
+@if(lots.Count==0){<p class="d-print-none">@m.Code — @(ar?"لا توجد دفعات متاحة":"No available lots")</p>}
+else{
+<form method="post" asp-action="Consume" asp-antiforgery="true" data-consume="@m.Code" class="d-print-none border rounded p-3 mb-2">
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="plan" value="@m.Id"/><input type="hidden" name="key" value="@Guid.NewGuid()"/>
+<strong>@m.Code — @m.Name</strong>
+<label class="d-block">@(ar?"الدفعة":"Purchase lot")<select name="lot" class="form-select" required>
+@foreach(var l in lots){<option value="@l.LotId">@l.Invoice / #@l.LotId — @l.Available.ToString("0.000",CultureInfo.InvariantCulture) @Unit(l.Unit)</option>}
+</select></label>
+<label class="d-block">@(ar?"الكمية الفعلية":"Actual quantity")<input name="quantity" class="form-control" type="number" min="@(m.Unit==1?"0.001":"1")" step="@(m.Unit==1?"0.001":"1")" required/></label>
+<label class="d-block">@(ar?"السبب":"Usage note")<input name="reason" class="form-control" maxlength="300" required/></label>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الخصم من المخزون":"Confirm stock deduction")</label>
+<button class="btn btn-primary mt-2">@(ar?"تسجيل الاستهلاك":"Post consumption")</button>
+</form>
+}}}
+<p class="text-secondary">@(ar?"قماش العميل لا يخصم من مخزون المحل.":"Customer fabric is not deducted from shop inventory.")</p>
 </section>
 <script src="~/js/fresh-job-card.js" asp-append-version="true"></script>

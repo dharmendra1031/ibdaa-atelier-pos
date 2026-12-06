@@ -2,6 +2,13 @@ SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 53500,'Development only',1;
 GO
+IF COL_LENGTH('dbo.MaterialStockMovements','OrderItemMaterialId') IS NULL
+BEGIN
+ ALTER TABLE dbo.MaterialStockMovements ADD OrderItemMaterialId bigint NULL REFERENCES dbo.OrderItemMaterials(OrderItemMaterialId);
+ ALTER TABLE dbo.MaterialStockMovements ADD CONSTRAINT CK_MaterialStock_OrderPlan CHECK((MovementType=5 AND OrderItemMaterialId IS NOT NULL) OR (MovementType<>5 AND OrderItemMaterialId IS NULL));
+ CREATE INDEX IX_MaterialStock_OrderPlan ON dbo.MaterialStockMovements(OrderItemMaterialId) INCLUDE(QuantityDelta) WHERE OrderItemMaterialId IS NOT NULL;
+END;
+GO
 CREATE OR ALTER PROCEDURE dbo.FreshJobCards @actor int,@version int,@item bigint=NULL,@before bigint=NULL
 AS
 BEGIN
@@ -19,9 +26,13 @@ BEGIN
  SELECT m.MeasurementName,m.MeasurementNameAr,m.Unit,m.NumericValue,m.TextValue
  FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.MeasurementId;
- SELECT m.MaterialCode,m.Name,m.NameAr,m.Colour,m.ColourAr,m.StockUnit,m.PlannedQuantity,CONVERT(bit,CASE WHEN m.MaterialId IS NULL THEN 1 ELSE 0 END)
- FROM dbo.OrderItemMaterials m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ SELECT m.MaterialCode,m.Name,m.NameAr,m.Colour,m.ColourAr,m.StockUnit,m.PlannedQuantity,CONVERT(bit,CASE WHEN m.MaterialId IS NULL THEN 1 ELSE 0 END),m.OrderItemMaterialId,CONVERT(decimal(28,3),COALESCE(a.Used,0))
+ FROM dbo.OrderItemMaterials m OUTER APPLY(SELECT SUM(-s.QuantityDelta) AS Used FROM dbo.MaterialStockMovements s WHERE s.OrderItemMaterialId=m.OrderItemMaterialId) a JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.OrderItemMaterialId;
+ SELECT m.OrderItemMaterialId,l.PurchaseLineId,h.SupplierInvoice,l.StockUnit,CONVERT(decimal(18,3),b.Balance)
+ FROM dbo.OrderItemMaterials m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.MaterialPurchaseLines l ON l.MaterialId=m.MaterialId AND l.StockUnit=m.StockUnit JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1
+ CROSS APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) b
+ WHERE @role=1 AND (@mask&393216)=393216 AND m.OrderItemId=@item AND i.ProductionStatus IN(3,4,5) AND o.OrderStatus IN(1,2,3) AND b.Balance>0 ORDER BY m.OrderItemMaterialId,l.PurchaseLineId;
 END;
 GO
 GRANT EXECUTE ON dbo.FreshJobCards TO ibdaa_ci_catalogue;
@@ -73,3 +84,39 @@ BEGIN
 END;
 GO
 GRANT EXECUTE ON dbo.FreshQualityCheck TO ibdaa_ci_catalogue;
+
+GO
+CREATE OR ALTER PROCEDURE dbo.FreshConsumeOrderMaterial
+ @actor int,@version int,@key uniqueidentifier,@item bigint,@plan bigint,@lot bigint,@qty decimal(18,3),@reason nvarchar(300)
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
+ SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'');
+ IF @@TRANCOUNT=0 OR @key IS NULL OR @item IS NULL OR @plan IS NULL OR @lot IS NULL OR @qty IS NULL OR @qty<=0 OR @reason IS NULL THROW 53501,'Invalid consumption',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393217)=393217 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53502,'Owner material permission required',1;
+ DECLARE @order bigint,@material int,@unit tinyint,@stage tinyint,@orderStatus tinyint;
+ SELECT @order=i.OrderId,@material=m.MaterialId,@unit=m.StockUnit,@stage=i.ProductionStatus,@orderStatus=o.OrderStatus
+ FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId JOIN dbo.OrderItemMaterials m ON m.OrderItemId=i.OrderItemId
+ WHERE i.OrderItemId=@item AND m.OrderItemMaterialId=@plan AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL;
+ IF @order IS NULL OR @material IS NULL OR (@unit<>1 AND @qty<>FLOOR(@qty)) THROW 53501,'Invalid shop material plan',1;
+ DECLARE @actualMaterial int,@actualUnit tinyint;
+ SELECT @actualMaterial=l.MaterialId,@actualUnit=l.StockUnit FROM dbo.MaterialPurchaseLines l WITH(UPDLOCK,HOLDLOCK) JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1 WHERE l.PurchaseLineId=@lot;
+ IF @actualMaterial IS NULL OR @actualMaterial<>@material OR @actualUnit<>@unit THROW 53501,'Lot does not match material',1;
+ DECLARE @old bigint,@oldPlan bigint,@oldLot bigint,@oldQty decimal(18,3),@oldActor int,@oldReason nvarchar(300),@oldType tinyint;
+ SELECT @old=MovementId,@oldPlan=OrderItemMaterialId,@oldLot=PurchaseLineId,@oldQty=QuantityDelta,@oldActor=CreatedBy,@oldReason=Reason,@oldType=MovementType FROM dbo.MaterialStockMovements WITH(UPDLOCK,HOLDLOCK) WHERE ReturnKey=@key;
+ IF @old IS NOT NULL
+ BEGIN
+  IF @oldType<>5 OR @oldPlan<>@plan OR @oldLot<>@lot OR @oldQty<>-@qty OR @oldActor<>@actor OR @oldReason<>@reason THROW 53503,'Consumption replay conflict',1;
+  RETURN;
+ END;
+ IF @stage NOT IN(3,4,5) OR @orderStatus NOT IN(1,2,3) THROW 53503,'Job not open for consumption',1;
+ DECLARE @balance decimal(38,3);
+ SELECT @balance=COALESCE(SUM(QuantityDelta),0) FROM dbo.MaterialStockMovements WHERE PurchaseLineId=@lot;
+ IF @qty>@balance THROW 53503,'Insufficient lot stock',1;
+ INSERT dbo.MaterialStockMovements(PurchaseLineId,MovementType,QuantityDelta,ReturnKey,Reason,CreatedBy,OrderItemMaterialId)
+ VALUES(@lot,5,-@qty,@key,@reason,@actor,@plan);
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,Remarks,ChangesJson)
+ VALUES(@actor,140,7,@order,@order,@item,N'Production.MaterialConsumed',(SELECT @plan AS materialPlanId,@lot AS lotId,@qty AS quantity,@reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+END;
+GO
+GRANT EXECUTE ON dbo.FreshConsumeOrderMaterial TO ibdaa_ci_catalogue;

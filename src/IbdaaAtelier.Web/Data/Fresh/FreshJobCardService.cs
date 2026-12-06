@@ -5,8 +5,9 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus);
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text);
-public sealed record FreshJobMaterial(string? Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal Quantity,bool CustomerSupplied);
-public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,IReadOnlyList<FreshJobMaterial> Materials);
+public sealed record FreshJobMaterial(string? Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal Quantity,bool CustomerSupplied,long Id,decimal ActualQuantity);
+public sealed record FreshConsumptionLot(long PlanId,long LotId,string Invoice,byte Unit,decimal Available);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,IReadOnlyList<FreshJobMaterial> Materials,IReadOnlyList<FreshConsumptionLot> Lots);
 
 public sealed class FreshJobCardService
 {
@@ -26,6 +27,8 @@ public sealed class FreshJobCardService
     public static bool CanUpdate(FreshAuthIdentity actor)=>actor.Role==FreshRole.Tailor&&CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.UpdateAssignedProduction);
 
     public static bool CanQC(FreshAuthIdentity actor)=>actor.Role is FreshRole.Owner or FreshRole.Admin or FreshRole.Cashier && CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.PerformQC);
+
+    public static bool CanConsume(FreshAuthIdentity actor)=>actor.Role==FreshRole.Owner&&CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.ManageCatalog)&&FreshAuthorization.CanViewMaterialCost(actor);
 
     private static string? Optional(SqlDataReader rd,int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
 
@@ -75,6 +78,31 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid QC decision.");}
     }
 
+    public async Task ConsumeAsync(FreshAuthIdentity actor,long id,long plan,long lot,Guid key,decimal quantity,string? reason,CancellationToken ct)
+    {
+        if(!CanConsume(actor))throw new UnauthorizedAccessException();
+        reason=reason?.Trim();
+        if(id<=0||plan<=0||lot<=0||key==Guid.Empty||quantity<=0||quantity>999999999999999.999m||decimal.Round(quantity,3)!=quantity||string.IsNullOrWhiteSpace(reason)||reason.Length>300)throw new ArgumentException("Invalid consumption.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshConsumeOrderMaterial",conn,tx){CommandType=CommandType.StoredProcedure};
+            cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+            cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=id;
+            cmd.Parameters.Add("@plan",SqlDbType.BigInt).Value=plan;
+            cmd.Parameters.Add("@lot",SqlDbType.BigInt).Value=lot;
+            cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
+            var qty=cmd.Parameters.Add("@qty",SqlDbType.Decimal);qty.Precision=18;qty.Scale=3;qty.Value=quantity;
+            cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
+            await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53503 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid material, lot or quantity.");}
+    }
+
     public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct)
     {
         if(!CanRead(actor))throw new UnauthorizedAccessException();
@@ -88,16 +116,18 @@ public sealed class FreshJobCardService
             cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
             cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=(object?)item??DBNull.Value;
             cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
-            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var materials=new List<FreshJobMaterial>();
+            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var materials=new List<FreshJobMaterial>();var lots=new List<FreshConsumptionLot>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18)));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4)));
                 await rd.NextResultAsync(ct);
-                while(await rd.ReadAsync(ct))materials.Add(new(Optional(rd,0),rd.GetString(1),Optional(rd,2),Optional(rd,3),Optional(rd,4),rd.GetByte(5),rd.GetDecimal(6),rd.GetBoolean(7)));
+                while(await rd.ReadAsync(ct))materials.Add(new(Optional(rd,0),rd.GetString(1),Optional(rd,2),Optional(rd,3),Optional(rd,4),rd.GetByte(5),rd.GetDecimal(6),rd.GetBoolean(7),rd.GetInt64(8),rd.GetDecimal(9)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))lots.Add(new(rd.GetInt64(0),rd.GetInt64(1),rd.GetString(2),rd.GetByte(3),rd.GetDecimal(4)));
             }
-            await tx.CommitAsync(ct);return new(rows,measures,materials);
+            await tx.CommitAsync(ct);return new(rows,measures,materials,lots);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

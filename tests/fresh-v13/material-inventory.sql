@@ -20,10 +20,10 @@ BEGIN
   IF @oldLine<>@line OR @oldKind<>@kind OR @oldQty<>@qty OR @oldReason<>@reason OR @oldActor<>@actor OR @oldPrevious<>@previous THROW 53303,'Adjustment replay conflict',1;
   RETURN;
  END;
- SELECT @balance=COALESCE(SUM(QuantityDelta),0),@last=MAX(MovementId),@returned=COALESCE(SUM(CASE WHEN MovementType=2 THEN -QuantityDelta ELSE 0 END),0)
+ SELECT @balance=COALESCE(SUM(QuantityDelta),0),@last=MAX(MovementId),@returned=COALESCE(SUM(CASE WHEN MovementType IN(2,5) THEN -QuantityDelta ELSE 0 END),0)
  FROM dbo.MaterialStockMovements WHERE PurchaseLineId=@line;
  IF @last IS NULL OR @last<>@previous THROW 53303,'Lot changed; recount before posting',1;
- IF (@kind=3 AND @qty>@balance) OR (@kind=4 AND @qty>@received-@returned) THROW 53304,'Count exceeds original net receipt or waste exceeds stock',1;
+ IF (@kind=3 AND @qty>@balance) OR (@kind=4 AND @qty>@received-@returned) THROW 53304,'Count exceeds net receipt less consumption or waste exceeds stock',1;
  SET @delta=CASE WHEN @kind=3 THEN -@qty ELSE @qty-@balance END;
  INSERT dbo.MaterialStockMovements(PurchaseLineId,MovementType,QuantityDelta,ReturnKey,Reason,PreviousMovementId,CountedFrom,CreatedBy)
  VALUES(@line,@kind,@delta,@key,@reason,@last,CASE WHEN @kind=4 THEN @balance ELSE NULL END,@actor);

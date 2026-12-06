@@ -34,12 +34,12 @@ BEGIN
  );
  CREATE TABLE dbo.MaterialStockMovements(
   MovementId bigint IDENTITY PRIMARY KEY,PurchaseLineId bigint NOT NULL REFERENCES dbo.MaterialPurchaseLines(PurchaseLineId),
-  MovementType tinyint NOT NULL CHECK(MovementType IN(1,2,3,4)),
+  MovementType tinyint NOT NULL CHECK(MovementType IN(1,2,3,4,5)),
   QuantityDelta decimal(18,3) NOT NULL,
   ReturnKey uniqueidentifier NULL,Reason nvarchar(300) NULL,
   PreviousMovementId bigint NULL,CountedFrom decimal(18,3) NULL,
   CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2(0) NOT NULL DEFAULT SYSUTCDATETIME(),
-  CONSTRAINT CK_MaterialStockMovement CHECK((MovementType=1 AND QuantityDelta>0 AND ReturnKey IS NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL) OR (MovementType=2 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL) OR (MovementType=3 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NOT NULL AND CountedFrom IS NULL) OR (MovementType=4 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NOT NULL AND CountedFrom IS NOT NULL AND CountedFrom>=0 AND CountedFrom+QuantityDelta>=0))
+  CONSTRAINT CK_MaterialStockMovement CHECK((MovementType=1 AND QuantityDelta>0 AND ReturnKey IS NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL) OR (MovementType=2 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL) OR (MovementType=3 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NOT NULL AND CountedFrom IS NULL) OR (MovementType=4 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NOT NULL AND CountedFrom IS NOT NULL AND CountedFrom>=0 AND CountedFrom+QuantityDelta>=0) OR (MovementType=5 AND QuantityDelta<0 AND ReturnKey IS NOT NULL AND Reason IS NOT NULL AND PreviousMovementId IS NULL AND CountedFrom IS NULL))
  );
  CREATE UNIQUE INDEX UX_MaterialStock_Receipt ON dbo.MaterialStockMovements(PurchaseLineId) WHERE MovementType=1;
  CREATE UNIQUE INDEX UX_MaterialStock_Return ON dbo.MaterialStockMovements(ReturnKey) WHERE ReturnKey IS NOT NULL;

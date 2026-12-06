@@ -138,3 +138,28 @@ s,body=req(cashier,card);final_qc=qc_fields(body)
 check(req(cashier,qc,dict(final_qc,**{"pass":"true","reason":"Rechecked"}))[0]==302,"Final QC")
 s,body=req(cashier,card);check('data-production-status="5"' in body,"Final ready status")
 print("QC HTTP PASS: cashier approval, alteration, tailor rework, stale and permission checks.")
+
+# Owner explicitly posts actual usage against a matching received lot.
+consume="/FreshAuth/JobCards/Consume"
+def usage(page,code):
+    markup=re.search(r'<form[^>]*data-consume="'+re.escape(code)+r'"[^>]*>(.*?)</form>',page,re.S).group(1)
+    parser=Fields();parser.feed(markup)
+    fields=parser.values
+    fields["lot"]=re.search(r'<option value="(\d+)"',markup).group(1)
+    return fields
+s,body=req(owner,card);check(s==200,"Owner consumption form")
+fabric=usage(body,"CI-UI-MAT");aqad=usage(body,"CI-AQAD")
+post=dict(fabric,quantity="2.500",reason="Actual cutting",confirmed="true")
+check(req(owner,consume,dict(post,confirmed="false"))[0]==400,"Unconfirmed consumption")
+check(req(owner,consume,dict(post,lot=aqad["lot"]))[0]==400,"Wrong material lot")
+check(req(owner,consume,dict(post,quantity="100000"))[0]==409,"Oversell consumption")
+check(req(tailor,consume,dict(post,__RequestVerificationToken=change3["__RequestVerificationToken"]))[0]==403,"Tailor stock posting denied")
+check(req(owner,consume,post)[0]==302,"Post fabric usage")
+check(req(owner,consume,post)[0]==302,"Consumption replay")
+check(req(owner,consume,dict(post,quantity="2.501"))[0]==409,"Conflicting usage replay")
+check(req(owner,consume,dict(aqad,quantity="1.5",reason="Buttons",confirmed="true"))[0]==400,"Fractional button usage")
+check(req(owner,consume,dict(aqad,quantity="2",reason="Buttons",confirmed="true"))[0]==302,"Post accessory usage")
+s,body=req(tailor,card)
+check(s==200 and 'data-actual="CI-UI-MAT">2.500' in body and 'data-actual="CI-AQAD">2.000' in body and 'data-actual="customer">—' in body and 'data-consume=' not in body,"Actual usage readback and customer fabric isolation")
+s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-UI-MAT" data-stock-balance="14.749"' in body,"Inventory consumption reconciliation")
+print("ACTUAL CONSUMPTION HTTP PASS: matching lots, explicit posting, replay, insufficient stock, unit and role guards.")
