@@ -1,0 +1,42 @@
+using IbdaaAtelier.Web.Data.Fresh;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace IbdaaAtelier.Web.Controllers;
+
+[Route("FreshAuth/Purchases/[action]")]
+[Authorize(AuthenticationSchemes=FreshHttpSession.Scheme)]
+[ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+public sealed class FreshPurchasesController(FreshProductService products):Controller
+{
+    [HttpGet]
+    public async Task<IActionResult> Index(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManagePurchases(actor))return StatusCode(403);
+        try{return View(await products.PurchasesAsync(actor,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Receive(Guid key,int supplier,int? agent,string invoice,DateOnly date,List<PurchaseLineInput> lines,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManagePurchases(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed||lines is null)return BadRequest("Confirm received goods and allocated expenses.");
+        try{await products.ReceivePurchaseAsync(actor,key,supplier,agent,invoice,date,lines,ct);return RedirectToAction(nameof(Index));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshProductConflictException){return Conflict("Duplicate or conflicting purchase. Reload register.");}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Return(Guid key,long line,decimal qty,string reason,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManagePurchases(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed)return BadRequest("Confirm physical supplier return.");
+        try{await products.ReturnPurchaseAsync(actor,key,line,qty,reason,ct);return RedirectToAction(nameof(Index));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshProductConflictException){return Conflict("Insufficient stock or conflicting request. Reload register.");}
+    }
+}

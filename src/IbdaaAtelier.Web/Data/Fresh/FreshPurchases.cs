@@ -1,0 +1,104 @@
+using System.Data;
+using System.Text.Json;
+using Microsoft.Data.SqlClient;
+
+namespace IbdaaAtelier.Web.Data.Fresh;
+
+public sealed record PurchaseSource(int Id,string Code,string Name,string Country,byte Type);
+public sealed record PurchaseItem(string Key,string Code,string Name,byte Unit,string? Colour);
+public sealed record PurchaseHeader(long Id,string Invoice,DateTime Date,string Supplier,string Country,decimal Total);
+public sealed record PurchaseLot(long Id,string Invoice,string Code,string Name,byte Unit,decimal Received,decimal Available,decimal LandedTotal,decimal LandedUnit);
+public sealed record PurchasePage(IReadOnlyList<PurchaseSource> Sources,IReadOnlyList<PurchaseItem> Items,IReadOnlyList<PurchaseHeader> Purchases,IReadOnlyList<PurchaseLot> Lots);
+public sealed class PurchaseLineInput
+{
+    public string? Item {get;set;}
+    public decimal? Quantity {get;set;}
+    public decimal? PurchaseAmount {get;set;}
+    public decimal? AgentFee {get;set;}
+    public decimal? Shipping {get;set;}
+    public decimal? Transport {get;set;}
+    public decimal? OtherExpense {get;set;}
+}
+public sealed partial class FreshProductService
+{
+    public async Task<PurchasePage> PurchasesAsync(FreshAuthIdentity actor,CancellationToken ct)
+    {
+        if(!CanManagePurchases(actor))throw new UnauthorizedAccessException();
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshPurchasePage",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            var sources=new List<PurchaseSource>();var items=new List<PurchaseItem>();var headers=new List<PurchaseHeader>();var lots=new List<PurchaseLot>();
+            await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            {
+                while(await rd.ReadAsync(ct))sources.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetByte(4)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))items.Add(new(rd.GetString(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3),MasterNullable(rd,4)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))headers.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetDateTime(2),rd.GetString(3),rd.GetString(4),rd.GetDecimal(5)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))lots.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetByte(4),rd.GetDecimal(5),rd.GetDecimal(6),rd.GetDecimal(7),rd.GetDecimal(8)));
+            }
+            await tx.CommitAsync(ct);return new(sources,items,headers,lots);
+        }
+        catch(SqlException ex) when(ex.Number==53202){throw new UnauthorizedAccessException();}
+    }
+
+    public async Task<long> ReceivePurchaseAsync(FreshAuthIdentity actor,Guid key,int supplier,int? agent,string invoice,DateOnly date,IReadOnlyList<PurchaseLineInput> input,CancellationToken ct)
+    {
+        if(!CanManagePurchases(actor))throw new UnauthorizedAccessException();
+        invoice=MasterText(invoice,100)??throw new ArgumentException("Invoice reference required.");
+        if(key==Guid.Empty||supplier<=0||agent is <=0||input.Count>50||date==default)throw new ArgumentException("Invalid purchase.");
+        var lines=new List<object>();
+        foreach(var row in input)
+        {
+            if(string.IsNullOrWhiteSpace(row.Item)&&!row.Quantity.HasValue&&!row.PurchaseAmount.HasValue&&!row.AgentFee.HasValue&&!row.Shipping.HasValue&&!row.Transport.HasValue&&!row.OtherExpense.HasValue)continue;
+            var item=row.Item??"";
+            if(item.Length<3||item[1]!=':'||item[0] is not ('M' or 'P')||!int.TryParse(item.AsSpan(2),out int id)||id<=0||row.Quantity is null or <=0||row.PurchaseAmount is null)
+                throw new ArgumentException("Select an item, quantity and line purchase amount.");
+            decimal q=row.Quantity.Value,cost=row.PurchaseAmount.Value,fee=row.AgentFee??0,ship=row.Shipping??0,transport=row.Transport??0,other=row.OtherExpense??0;
+            if(new[]{q,cost,fee,ship,transport,other}.Any(v=>!ValidMoney(v))||!ValidMoney(cost+fee+ship+transport+other))throw new ArgumentException("Use nonnegative KWD amounts and valid quantities (three decimals).");
+            lines.Add(new{materialId=item[0]=='M'?(int?)id:null,productId=item[0]=='P'?(int?)id:null,quantity=q,purchaseAmount=cost,agentFee=fee,shipping=ship,transport,otherExpense=other});
+        }
+        if(lines.Count==0)throw new ArgumentException("Enter at least one item.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshPurchaseReceive",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@supplier",supplier);Id(cmd,"@agent",agent);
+            MasterParam(cmd,"@key",SqlDbType.UniqueIdentifier,16,key);MasterParam(cmd,"@invoice",SqlDbType.NVarChar,100,invoice);
+            MasterParam(cmd,"@date",SqlDbType.Date,3,date.ToDateTime(TimeOnly.MinValue));
+            MasterParam(cmd,"@payload",SqlDbType.NVarChar,-1,JsonSerializer.Serialize(lines));
+            long purchase;
+            await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            {if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Purchase result missing.");purchase=rd.GetInt64(0);}
+            await tx.CommitAsync(ct);return purchase;
+        }
+        catch(SqlException ex) when(ex.Number==53202){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53203 or 2601 or 2627 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number is 53201 or 8115 or 13609){throw new ArgumentException("Invalid purchase data.");}
+    }
+
+    public async Task ReturnPurchaseAsync(FreshAuthIdentity actor,Guid key,long line,decimal qty,string reason,CancellationToken ct)
+    {
+        if(!CanManagePurchases(actor))throw new UnauthorizedAccessException();
+        reason=MasterText(reason,300)??throw new ArgumentException("Reason required.");
+        if(key==Guid.Empty||line<=0||qty<=0||!ValidMoney(qty))throw new ArgumentException("Invalid return.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshPurchaseReturn",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            MasterParam(cmd,"@key",SqlDbType.UniqueIdentifier,16,key);MasterParam(cmd,"@line",SqlDbType.BigInt,8,line);
+            MasterDecimal(cmd,"@qty",qty);MasterParam(cmd,"@reason",SqlDbType.NVarChar,300,reason);
+            await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==53202){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53203 or 53204 or 2601 or 2627 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53201){throw new ArgumentException("Invalid return data.");}
+    }
+}

@@ -105,6 +105,7 @@ run_file catalogue-config-preflight.sql
     rm -rf "$http_work"
   }
   trap cleanup_http EXIT
+  http_origin="$PWD"
   cert_password="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(18))')aA1"
   echo "::add-mask::$cert_password"
   national_id_key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
@@ -157,7 +158,7 @@ run_file catalogue-config-preflight.sql
     grep -Eo 'Error Number:[[:space:]]*[0-9]+|Microsoft\.Data\.SqlClient\.SqlException|System\.(InvalidOperationException|ArgumentException|FormatException|InvalidCastException)' "$http_work/web.log" | tail -n 20 || true
     exit 1
   fi
-)
+  cd "$http_origin"
 
 unset customer_password
 { cat concurrent-prefix.sql; cat <<'SQL'
@@ -428,3 +429,10 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/tailor-master-verify.sql"
 # V51: additive master schema, after the accepted 23-table regression baseline.
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters-verify.sql"
+
+# Keep the same isolated server alive for the additive phase, after the 23/25-table baselines.
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase.sql"
+python3 "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-http.py"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-verify.sql"
+)
+unset customer_password catalogue_password

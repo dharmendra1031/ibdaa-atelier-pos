@@ -1,0 +1,33 @@
+@model IbdaaAtelier.Web.Data.Fresh.SupplierMasterPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    var m=Model.Selected;
+    ViewData["Title"]=ar?"الموردون والوكلاء":"Suppliers and agents";
+    string Country(string s)=>s switch {"MA"=>ar?"المغرب":"Morocco","KW"=>ar?"الكويت":"Kuwait",_=>ar?"السعودية":"Saudi Arabia"};
+    string Party(byte p)=>p switch {1=>ar?"مورد":"Supplier",2=>ar?"وسيط":"Agent",_=>ar?"مورد ووسيط":"Both"};
+}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"]</h1>
+<div class="d-flex gap-2 flex-wrap mb-3"><a asp-action="Index">@(ar?"المواد":"Materials")</a><a asp-controller="FreshPurchases" asp-action="Index">@(ar?"المشتريات":"Purchases")</a><a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
+<form method="post" asp-action="SaveSupplier" asp-antiforgery="true" class="row g-2" data-master="supplier">
+@if(m is not null){<input type="hidden" name="id" value="@m.Id"/><input type="hidden" name="expected" value="@m.Version"/>}
+<div class="col-md-3"><label>@(ar?"الرمز":"Code")<input name="code" class="form-control" maxlength="30" pattern="[A-Z0-9_-]+" required value="@m?.Code" readonly="@(m is not null)"/></label></div>
+<div class="col-md-4"><label>@(ar?"الاسم":"Name")<input name="name" class="form-control" maxlength="150" required value="@m?.Name"/></label></div>
+<div class="col-md-4"><label>@(ar?"الاسم بالعربية":"Arabic name")<input name="nameAr" class="form-control" maxlength="150" value="@m?.NameAr"/></label></div>
+<div class="col-md-3"><label>@(ar?"الدولة":"Country")</label>
+@if(m is null){<select name="country" class="form-select">@foreach(var s in new[]{"MA","KW","SA"}){<option value="@s">@Country(s)</option>}</select>}else{<input type="hidden" name="country" value="@m.Country"/><div>@Country(m.Country)</div>}</div>
+<div class="col-md-3"><label>@(ar?"النوع":"Party type")</label>
+@if(m is null){<select name="type" class="form-select">@for(byte i=1;i<=3;i++){<option value="@i">@Party(i)</option>}</select>}else{<input type="hidden" name="type" value="@m.Type"/><div>@Party(m.Type)</div>}</div>
+<div class="col-md-3"><label>@(ar?"جهة الاتصال":"Contact person")<input name="contact" class="form-control" maxlength="120" value="@m?.Contact"/></label></div>
+<div class="col-md-3"><label>@(ar?"الهاتف":"Phone")<input name="phone" class="form-control" maxlength="40" value="@m?.Phone"/></label></div>
+<div class="col-md-4"><label>@(ar?"البريد الإلكتروني":"Email")<input name="email" type="email" class="form-control" maxlength="150" value="@m?.Email"/></label></div>
+<div class="col-md-5"><label>@(ar?"العنوان":"Address")<textarea name="address" class="form-control" maxlength="500">@m?.Address</textarea></label></div>
+<div class="col-md-3"><label>@(ar?"الحالة":"Status")<select name="active" class="form-select"><option value="true" selected="@(m?.Active!=false)">@(ar?"نشط":"Active")</option><option value="false" selected="@(m?.Active==false)">@(ar?"غير نشط":"Inactive")</option></select></label></div>
+<div class="col-12"><button class="btn btn-primary">@(ar?"حفظ":"Save")</button> <a asp-action="Suppliers" class="btn btn-outline-secondary">@(ar?"جديد":"New")</a></div>
+</form>
+<div class="table-responsive mt-3"><table class="table table-sm">
+<thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الدولة":"Country")</th><th>@(ar?"النوع":"Type")</th><th>@(ar?"الهاتف":"Phone")</th><th></th></tr></thead>
+<tbody>@foreach(var row in Model.Rows){<tr data-supplier="@row.Code"><td>@row.Code</td><td>@(ar?row.NameAr??row.Name:row.Name)</td><td>@Country(row.Country)</td><td>@Party(row.Type)</td><td>@row.Phone</td><td><a asp-action="Suppliers" asp-route-id="@row.Id">@(ar?"تعديل":"Edit")</a></td></tr>}</tbody>
+</table></div>
+</section>

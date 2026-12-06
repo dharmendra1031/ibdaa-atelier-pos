@@ -1,0 +1,71 @@
+# Disposable loopback HTTPS acceptance only.
+import datetime
+import http.cookiejar
+import os
+import re
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+from html.parser import HTMLParser
+BASE="https://127.0.0.1:5443"
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+def browser():
+    return urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+def req(b,path,data=None):
+    try: r=b.open(BASE+path,data=urllib.parse.urlencode(data,doseq=True).encode() if data is not None else None,timeout=30)
+    except urllib.error.HTTPError as e: r=e
+    with r: return r.code,r.read().decode("utf-8",errors="replace")
+def check(ok,msg):
+    if not ok: raise RuntimeError(msg)
+class Fields(HTMLParser):
+    def __init__(self): super().__init__();self.values={}
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=="input" and a.get("name"):self.values[a["name"]]=a.get("value","")
+def fields(page):
+    p=Fields();p.feed(page);return p.values
+def form(page,attr):
+    return fields(re.search(r'<form[^>]*'+attr+r'[^>]*>(.*?)</form>',page,re.S).group(1))
+def login(b,name):
+    s,body=req(b,"/FreshAuth/Login");check(s==200,"Login page")
+    s,_=req(b,"/FreshAuth/Login",dict(UserName=name,Password=os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"],__RequestVerificationToken=fields(body)["__RequestVerificationToken"]))
+    check(s==302,"Login failed")
+owner=browser();login(owner,"ci-auth-owner")
+admin=browser();login(admin,"ci-auth-admin")
+m="/FreshAuth/Materials/Index";sup="/FreshAuth/Materials/Suppliers";p="/FreshAuth/Purchases/Index"
+s,body=req(owner,m);check(s==200 and "CI-FABRIC" in body,"Master list missing")
+data=form(body,'data-master="material"')
+data.update(code="CI-UI-MAT",name="CI UI fabric",nameAr="قماش",type="1",unit="1",colour="Green",threshold="1.500",active="true")
+check(req(owner,"/FreshAuth/Materials/SaveMaterial",data)[0]==302,"Material create")
+check(req(owner,"/FreshAuth/Materials/SaveMaterial",data)[0]==409,"Duplicate material")
+s,body=req(owner,sup);check(s==200 and "CI-AGENT" in body,"Supplier list missing")
+data=form(body,'data-master="supplier"')
+data.update(code="CI-UI-SUP",name="CI UI supplier",country="MA",type="1",active="true")
+check(req(owner,"/FreshAuth/Materials/SaveSupplier",data)[0]==302,"Supplier create")
+s,body=req(owner,p);check(s==200,"Purchase page missing")
+supplier=re.search(r'<option value="(\d+)">CI-UI-SUP',body).group(1)
+fabric=re.search(r'<option value="(M:\d+)">CI-UI-MAT',body).group(1)
+aqad=re.search(r'<option value="(M:\d+)">CI-AQAD',body).group(1)
+f=form(body,'data-purchase="receive"')
+# Only submit the form's request key and anti-forgery token, not unrelated empty rows.
+data={"key":f["key"],"__RequestVerificationToken":f["__RequestVerificationToken"],"supplier":supplier,"invoice":"CI-RECEIPT-1","date":(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=3)).date().isoformat(),"confirmed":"true",
+"lines[0].Item":fabric,"lines[0].Quantity":"10.000","lines[0].PurchaseAmount":"20.000","lines[0].AgentFee":"2.000","lines[0].Shipping":"3.000","lines[0].Transport":"1.000",
+"lines[1].Item":aqad,"lines[1].Quantity":"20","lines[1].PurchaseAmount":"4.000","lines[1].OtherExpense":"1.000"}
+check(req(owner,"/FreshAuth/Purchases/Receive",dict(data,confirmed="false"))[0]==400,"Unconfirmed receipt")
+check(req(owner,"/FreshAuth/Purchases/Receive",data)[0]==302,"Receipt failed")
+check(req(owner,"/FreshAuth/Purchases/Receive",data)[0]==302,"Replay failed")
+check(req(owner,"/FreshAuth/Purchases/Receive",dict(data,invoice="CI-CHANGED"))[0]==409,"Conflicting replay accepted")
+s,body=req(owner,p);check(s==200 and "CI-RECEIPT-1" in body and "31.000" in body,"Landed total not rendered")
+lot=re.search(r'<tr data-lot="(\d+)" data-item="CI-UI-MAT">',body).group(1)
+r=form(body,'data-purchase-return="'+lot+'"')
+ret={"key":r["key"],"line":lot,"qty":"2.500","reason":"CI return","confirmed":"true","__RequestVerificationToken":r["__RequestVerificationToken"]}
+check(req(owner,"/FreshAuth/Purchases/Return",ret)[0]==302,"Return failed")
+check(req(owner,"/FreshAuth/Purchases/Return",ret)[0]==302,"Return replay failed")
+s,body=req(owner,p);check(s==200 and 'data-available="7.500"' in body,"Lot balance")
+r=form(body,'data-purchase-return="'+lot+'"')
+check(req(owner,"/FreshAuth/Purchases/Return",dict(ret,key=r["key"],qty="8.000",__RequestVerificationToken=r["__RequestVerificationToken"]))[0]==409,"Over-return accepted")
+for path in (m,sup,p):check(req(admin,path)[0]==403,"Non-owner master/cost disclosure")
+check(req(owner,"/FreshAuth/Purchases/Return",{"line":lot})[0]==400,"Missing CSRF")
+print("PURCHASE HTTP PASS: master UI, receipt, landed cost, replay, physical return, over-return and owner-only access.")
