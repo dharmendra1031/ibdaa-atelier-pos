@@ -81,9 +81,9 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
     public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshUserService.CanManageStaff(actor))return StatusCode(403);
+        if(actor is null||!FreshUserService.CanOpenStaff(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0||id is <=0)return BadRequest();
-        try{ViewData["CanDelegate"]=FreshAuthorization.Can(actor,FreshPermission.DelegatePermissions);return View(await users.StaffAsync(actor,before,id,ct));}
+        try{ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 
@@ -103,7 +103,7 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
     public async Task<IActionResult> SaveStaffPermissions(int id,int expectedVersion,long[] permissions,long[] grantable,[FromServices] FreshUserService users,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshUserService.CanManageStaff(actor)||!FreshAuthorization.Can(actor,FreshPermission.DelegatePermissions))return StatusCode(403);
+        if(actor is null||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
         static bool Bits(long[]? values)=>values is not null&&values.Length<=28&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
         if(!ModelState.IsValid||id<=0||expectedVersion<=0||!Bits(permissions)||!Bits(grantable))return BadRequest("Invalid permission selection.");
         var mask=(FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y);

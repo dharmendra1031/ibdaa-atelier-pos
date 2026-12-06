@@ -34,9 +34,9 @@
 <a class="workspace-nav-link @Active("FreshPurchases")" asp-controller="FreshPurchases" asp-action="Index">@(ar?"المشتريات":"Purchases")</a>
 <a class="workspace-nav-link @Active("FreshInventory")" asp-controller="FreshInventory" asp-action="Index">@(ar?"المخزون":"Inventory")</a>}
 </div>}
-@if(FreshUserService.CanManageStaff(Model)||FreshProductService.CanManageSettings(Model)||FreshProductService.CanManageTailors(Model)){
+@if(FreshUserService.CanOpenStaff(Model)||FreshProductService.CanManageSettings(Model)||FreshProductService.CanManageTailors(Model)){
 <div class="workspace-nav-group"><span class="workspace-nav-label">@(ar?"الإدارة":"ADMINISTRATION")</span>
-@if(FreshUserService.CanManageStaff(Model)){
+@if(FreshUserService.CanOpenStaff(Model)){
 <a class="workspace-nav-link @Active("FreshAuth","Staff")" asp-controller="FreshAuth" asp-action="Staff">@(ar?"الموظفون والصلاحيات":"Staff and permissions")</a>}
 @if(FreshProductService.CanManageTailors(Model)){
 <a class="workspace-nav-link @Active("FreshTailors")" asp-controller="FreshTailors" asp-action="Index">@(ar?"الخياطون والمهارات":"Tailor master and skills")</a>}

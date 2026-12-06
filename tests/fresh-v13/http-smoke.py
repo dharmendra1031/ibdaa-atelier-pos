@@ -698,6 +698,39 @@ for client in (b,tailor,admin):
 check(req(browser(),staff)[0]==302,"Anonymous staff access")
 print("STAFF HTTP PASS: create, explicit grant, owner/tailor ceilings, stale updates, disable/reset/enable, scoped access.")
 
+# A newly created Admin gets no access until Owner grants both management bits and scoped delegation.
+s,_,body=req(owner_browser,staff)
+delegated_create=dict(create,code="CI-HTTP-DA",userName="ci-http-delegator",name="HTTP Delegated Admin",role="2",__RequestVerificationToken=token(staff_form(body,"create")))
+s,h,_=req(owner_browser,"/FreshAuth/CreateStaff",delegated_create)
+check(s==302,"Delegated Admin creation")
+admin_detail=h["Location"]
+delegated=browser()
+login(delegated,"ci-http-delegator",pw)
+check(req(delegated,staff)[0]==403,"Zero-grant Admin staff access")
+s,_,body=req(owner_browser,admin_detail)
+form=staff_form(body,"permissions")
+admin_fields={"id":hidden(form,"id"),"expectedVersion":hidden(form,"expectedVersion"),"__RequestVerificationToken":token(form)}
+check(req(owner_browser,"/FreshAuth/SaveStaffPermissions",dict(admin_fields,permissions=["1048576","2097152","8192","16384"],grantable=["8192","16384"]))[0]==302,"Owner delegated tailor rights")
+login(delegated,"ci-http-delegator",pw)
+s,_,body=req(delegated,staff)
+check(s==200 and 'data-staff-scope="delegated"' in body and 'data-user="ci-http-tailor"' in body,"Admin scoped staff page")
+check('data-staff="create"' not in body and 'data-user="ci-auth-cashier"' not in body and 'data-user="ci-http-delegator"' not in body,"Admin staff scope leak")
+check(req(delegated,admin_detail)[0]==403,"Admin target escalation")
+s,_,body=req(delegated,detail)
+check(s==200 and 'data-staff="status"' not in body and 'data-staff="reset"' not in body,"Admin lifecycle controls exposed")
+form=staff_form(body,"permissions")
+dfields={"id":hidden(form,"id"),"expectedVersion":hidden(form,"expectedVersion"),"__RequestVerificationToken":token(form)}
+check(req(delegated,"/FreshAuth/SaveStaffPermissions",dict(dfields,permissions=["8192","2"]))[0]==403,"Admin grant outside ceiling")
+check(req(delegated,"/FreshAuth/StaffStatus",dict(dfields,active="false"))[0]==403,"Admin lifecycle denied")
+check(req(delegated,"/FreshAuth/ResetStaffPassword",dict(dfields,password=pw))[0]==403,"Admin password reset denied")
+check(req(delegated,"/FreshAuth/CreateStaff",dict(delegated_create,__RequestVerificationToken=dfields["__RequestVerificationToken"]))[0]==403,"Admin creation denied")
+check(req(delegated,"/FreshAuth/SaveStaffPermissions",dict(dfields,permissions=["8192"]))[0]==302,"Admin delegated permission change")
+check(req(delegated,"/FreshAuth/SaveStaffPermissions",dict(dfields,permissions=["8192","16384"]))[0]==409,"Admin stale delegation")
+s,_,body=req(delegated,detail)
+form=staff_form(body,"permissions")
+check(req(delegated,"/FreshAuth/SaveStaffPermissions",{"id":hidden(form,"id"),"expectedVersion":hidden(form,"expectedVersion"),"__RequestVerificationToken":token(form),"permissions":["8192","16384"]})[0]==302,"Restore tailor fixture")
+print("ADMIN DELEGATION HTTP PASS: owner-defined scope, actual grant/revoke, stale conflict and lifecycle denials.")
+
 # V50: configure the actual employee created above; disable test skill again
 # so the existing booking capacity fixture is not affected.
 tailor_path="/FreshAuth/Tailors/Index"

@@ -101,17 +101,26 @@ public sealed class FreshUserService
     }
     public static bool CanManageStaff(FreshAuthIdentity actor)=>
         actor.Role==FreshRole.Owner && FreshAuthorization.Can(actor,FreshPermission.ManageUsers);
+    public static bool CanDelegateStaff(FreshAuthIdentity actor)=>
+        (actor.Role is FreshRole.Owner or FreshRole.Admin) &&
+        FreshAuthorization.Can(actor,FreshPermission.ManageUsers) &&
+        FreshAuthorization.Can(actor,FreshPermission.DelegatePermissions);
+    public static bool CanOpenStaff(FreshAuthIdentity actor)=>CanManageStaff(actor)||CanDelegateStaff(actor);
+
     public async Task<FreshStaffPage> StaffAsync(FreshAuthIdentity session,int? before,int? selected,CancellationToken ct)
     {
-        if(bootstrap||!CanManageStaff(session))throw new UnauthorizedAccessException();
+        if(bootstrap||!CanOpenStaff(session))throw new UnauthorizedAccessException();
         await using var conn=await Open(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         if(await Load(conn,tx,session.UserId,ct)!=session)throw new UnauthorizedAccessException();
         const string columns="UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive";
         static FreshStaffRow Read(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),(FreshRole)rd.GetByte(2),(FreshPermission)rd.GetInt64(3),(FreshPermission)rd.GetInt64(4),rd.GetInt32(5),rd.GetBoolean(6));
+        const string scope="Role IN(2,4,5) AND (@owner=1 OR (Role IN(4,5) AND IsActive=1 AND ((PermissionMask | GrantablePermissionMask) & ~@grant)=0))";
         var rows=new List<FreshStaffRow>();
-        await using(var cmd=new SqlCommand($"SELECT TOP(51) {columns} FROM dbo.Users WHERE Role IN(2,4,5) AND (@before IS NULL OR UserId<@before) ORDER BY UserId DESC",conn,tx))
+        await using(var cmd=new SqlCommand($"SELECT TOP(51) {columns} FROM dbo.Users WHERE {scope} AND (@before IS NULL OR UserId<@before) ORDER BY UserId DESC",conn,tx))
         {
+            cmd.Parameters.Add("@owner",SqlDbType.Bit).Value=session.Role==FreshRole.Owner;
+            cmd.Parameters.Add("@grant",SqlDbType.BigInt).Value=(long)session.Grantable;
             cmd.Parameters.Add("@before",SqlDbType.Int).Value=(object?)before??DBNull.Value;
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))rows.Add(Read(rd));
@@ -120,7 +129,9 @@ public sealed class FreshUserService
         if(next.HasValue)rows.RemoveAt(50);
         FreshStaffRow? detail=null;
         if(selected.HasValue){
-            await using var cmd=new SqlCommand($"SELECT {columns} FROM dbo.Users WHERE UserId=@id AND Role IN(2,4,5)",conn,tx);
+            await using var cmd=new SqlCommand($"SELECT {columns} FROM dbo.Users WHERE UserId=@id AND {scope}",conn,tx);
+            cmd.Parameters.Add("@owner",SqlDbType.Bit).Value=session.Role==FreshRole.Owner;
+            cmd.Parameters.Add("@grant",SqlDbType.BigInt).Value=(long)session.Grantable;
             cmd.Parameters.Add("@id",SqlDbType.Int).Value=selected.Value;
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             if(await rd.ReadAsync(ct))detail=Read(rd);
