@@ -1,0 +1,32 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshOrderRegisterPage
+@using System.Globalization
+@using IbdaaAtelier.Web.Data.Fresh
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"سجل الطلبات":"Order register";
+ string T(string en,string arabic)=>ar?arabic:en;
+ string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);
+ string Date(DateTime? d)=>d?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)??"";
+ string Stage(byte s,bool ready=false)=>s switch{7=>T("Cancelled","ملغى"),6=>T("Delivered","تم التسليم"),4=>T("Shipped","تم الشحن"),5=>T("In transit","قيد النقل"),_=>ready?T("Ready","جاهز"):T("In progress","قيد التنفيذ")};
+ string Channel(byte s)=>s switch{1=>T("Shop","المحل"),2=>T("Home","المنزل"),3=>T("Website","الموقع"),_=>"—"};}
+<section class="card p-3" data-order-register="true">
+<div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@ViewData["Title"]</h1>
+@if(FreshHttpSession.Read(User) is { } actor && FreshProductService.CanBook(actor)){<a asp-action="Booking" class="btn btn-primary">@T("New order","طلب جديد")</a>}</div>
+<form method="get" asp-action="Orders" class="fresh-register-filter">
+<label>@T("Search","بحث")<input name="search" value="@Model.Search" maxlength="100" class="form-control" placeholder="@(Model.Contact?T("Invoice, name or mobile","الفاتورة أو الاسم أو الهاتف"):T("Invoice","الفاتورة"))"/></label>
+<label>@T("Created from","من تاريخ الإنشاء")<input type="date" name="from" value="@Date(Model.From)" class="form-control"/></label>
+<label>@T("Created to","إلى تاريخ الإنشاء")<input type="date" name="to" value="@Date(Model.To)" class="form-control"/></label>
+<label>@T("Order status","حالة الطلب")<select name="status" class="form-select"><option value="">@T("All","الكل")</option>
+@foreach(var status in new byte[]{1,4,5,6,7}){<option value="@status" selected="@(Model.Status==status)">@(status==1?T("Booked","مسجل"):Stage(status))</option>}
+</select></label><button class="btn btn-primary">@T("Search","بحث")</button><a asp-action="Orders" class="btn btn-outline-primary">@T("Reset","مسح")</a>
+</form>
+<small class="text-secondary">@T("Dates use Kuwait time. Showing up to 25 matching orders.","التواريخ بتوقيت الكويت. عرض حتى ٢٥ طلباً مطابقاً.")</small>
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Invoice","الفاتورة")</th>
+@if(Model.Contact){<th>@T("Customer","العميل")</th>}
+<th>@T("Channel","القناة")</th><th>@T("Due date","التسليم")</th><th>@T("Status","الحالة")</th><th>@T("Total (KWD)","الإجمالي")</th><th>@T("Received","المدفوع")</th><th>@T("Balance","المتبقي")</th><th>@T("Action","إجراء")</th></tr></thead><tbody>
+@foreach(var row in Model.Rows){
+<tr data-register-invoice="@row.Invoice"><td dir="ltr"><strong>@row.Invoice</strong><small class="d-block text-secondary">@Date(row.Created.AddHours(3))</small></td>
+@if(Model.Contact){<td>@(ar&&!string.IsNullOrEmpty(row.CustomerAr)?row.CustomerAr:row.Customer)<small class="d-block text-secondary" dir="ltr">@row.Mobile</small></td>}
+<td>@Channel(row.Channel)</td><td dir="ltr">@Date(row.Due)</td><td><span class="fresh-status">@Stage(row.Status,row.Ready)</span></td><td dir="ltr">@Money(row.Total)</td><td dir="ltr">@Money(row.Received)</td><td dir="ltr">@Money(row.Balance)</td><td><a asp-action="Payment" asp-route-invoice="@row.Invoice" class="btn btn-sm btn-outline-primary">@T("Open order","فتح الطلب")</a></td></tr>}
+</tbody></table></div>
+@if(Model.Rows.Count==0){<p data-register-empty="true" class="fresh-empty">@T("No matching orders.","لا توجد طلبات مطابقة.")</p>}
+@if(Model.Next.HasValue){<a asp-action="Orders" asp-route-before="@Model.Next" asp-route-search="@Model.Search" asp-route-from="@Date(Model.From)" asp-route-to="@Date(Model.To)" asp-route-status="@Model.Status" class="btn btn-outline-primary">@T("Older orders","الطلبات السابقة")</a>}
+</section>

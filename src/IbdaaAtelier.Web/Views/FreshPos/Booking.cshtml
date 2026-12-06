@@ -3,7 +3,7 @@
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
  data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
-<div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@(ar?"نقطة البيع — طلب جديد":"POS billing — New order")</h1><a asp-action="Payment" class="btn btn-outline-primary">@(ar?"الطلبات والمدفوعات":"Orders & payments")</a></div>
+<div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@(ar?"نقطة البيع — طلب جديد":"POS billing — New order")</h1><a asp-action="Orders" class="btn btn-outline-primary">@(ar?"الطلبات والمدفوعات":"Orders & payments")</a></div>
 <div class="row g-3">
 <div class="col-lg-7"><section class="fresh-pos-panel">
 <label for="product-search" class="d-block mt-3">@(ar?"بحث عن المنتج":"Product search")</label>

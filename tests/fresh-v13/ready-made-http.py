@@ -65,3 +65,14 @@ s,body=req(tailor,"/FreshAuth/Workspace")
 check(s==200 and 'data-dashboard-tailor="true"' in body and 'data-kpi="assigned"' in body,"Tailor workload")
 check('data-dashboard-invoice=' not in body and 'data-kpi="collection"' not in body and 'data-kpi="outstanding"' not in body,"Tailor dashboard financial isolation")
 print("DASHBOARD HTTP PASS: real orders, scoped financial totals and isolated tailor workload.")
+
+# Actual invoice, date filtering and role isolation.
+for b in (owner,cashier):
+    s,body=req(b,"/FreshAuth/Pos/Orders?"+urllib.parse.urlencode({"search":ready_order["invoiceNumber"]}))
+    check(s==200 and 'data-register-invoice="'+ready_order["invoiceNumber"]+'"' in body,"Order register invoice search")
+    s,body=req(b,"/FreshAuth/Pos/Orders?search=CI-NO-ORDER-ABC")
+    check(s==200 and 'data-register-empty="true"' in body,"Order register empty state")
+    s,body=req(b,"/FreshAuth/Pos/Orders?from=2000-01-01&to=2000-01-02")
+    check(s==200 and 'data-register-empty="true"' in body,"Date range search")
+check(req(tailor,"/FreshAuth/Pos/Orders")[0]==403,"Tailor order register denied")
+print("ORDER REGISTER HTTP PASS: actual invoice, date and empty filters, owner/cashier scope, tailor denial.")

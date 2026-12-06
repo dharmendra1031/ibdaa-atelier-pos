@@ -2,10 +2,10 @@
 @using System.Globalization
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"تحصيل الدفعة":"Payment collection";string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);}
 <section class="card p-3">
-<h1 class="h3">@ViewData["Title"]</h1>
+<div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Orders" class="btn btn-outline-primary">@(ar?"سجل الطلبات":"Order register")</a></div>
 <form method="get" asp-action="Payment" class="d-flex gap-2"><input name="invoice" class="form-control" maxlength="30" placeholder="IBD-S-..." value="@Model?.Invoice" required/><button class="btn btn-outline-primary">@(ar?"بحث":"Find invoice")</button></form>
 @if(Model is not null){
-<div class="row mt-3"><div class="col"><strong>@(ar?"الإجمالي":"Total")</strong><p dir="ltr">@Money(Model.Total) KWD</p></div><div class="col"><strong>@(ar?"المدفوع":"Received")</strong><p dir="ltr">@Money(Model.Received) KWD</p></div><div class="col"><strong>@(ar?"المتبقي":"Outstanding")</strong><p dir="ltr">@Money(Model.Outstanding) KWD</p></div></div>
+<div class="row mt-3 fresh-payment-summary"><div class="col"><strong>@(ar?"الإجمالي":"Total")</strong><p dir="ltr">@Money(Model.Total) KWD</p></div><div class="col"><strong>@(ar?"المدفوع":"Received")</strong><p dir="ltr">@Money(Model.Received) KWD</p></div><div class="col"><strong>@(ar?"المتبقي":"Outstanding")</strong><p dir="ltr">@Money(Model.Outstanding) KWD</p></div></div>
 @if(Model.Outstanding>0&&Model.Status!=7){
 <form id="fresh-payment" asp-action="Collect" method="post" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Guid.NewGuid()"/><input type="hidden" name="orderId" value="@Model.Id"/>

@@ -15,7 +15,7 @@
 <a class="workspace-nav-link @Active("FreshPos","Booking")" asp-controller="FreshPos" asp-action="Booking">@(ar?"نقطة البيع":"POS billing")</a>
 <a class="workspace-nav-link @Active("FreshPos","Index")" asp-controller="FreshPos" asp-action="Index">@(ar?"كتالوج البيع":"Sales catalogue")</a>}
 @if(FreshProductService.CanCollect(Model)){
-<a class="workspace-nav-link @Active("FreshPos","Payment")" asp-controller="FreshPos" asp-action="Payment">@(ar?"الطلبات والمدفوعات":"Orders & payments")</a>}
+<a class="workspace-nav-link @Active("FreshPos","Orders")" asp-controller="FreshPos" asp-action="Orders">@(ar?"الطلبات والمدفوعات":"Orders & payments")</a>}
 @if(FreshAuthorization.Can(Model,FreshPermission.ViewOwnRegister)){
 <a class="workspace-nav-link @Active("FreshPos","Register")" asp-controller="FreshPos" asp-action="Register">@(ar?"الصندوق النقدي":"Cash register")</a>}
 @if(FreshCustomerService.CanRead(Model)){

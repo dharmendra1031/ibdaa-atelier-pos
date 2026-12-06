@@ -1697,3 +1697,15 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .fresh-kpi>small {color:var(--atelier-muted);font-size:.85rem;}
 .fresh-kpi strong {color:var(--atelier-primary);font-size:1.65rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
 .fresh-kpi strong small {font-size:.7rem;font-weight:500;}
+
+/* Operational registers, form readability and amount panels. */
+.fresh-register-filter{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(130px,1fr)) auto auto;align-items:end;gap:10px;margin-bottom:12px;}
+.fresh-register-filter label{min-width:0;display:block;font-size:.85rem;}
+.fresh-register-filter .form-control,.fresh-register-filter .form-select{margin-top:5px;}
+.fresh-empty{padding:18px;border:1px dashed var(--atelier-border);border-radius:8px;color:var(--atelier-muted);text-align:center;}
+.fresh-status{display:inline-block;border:1px solid var(--atelier-border);border-radius:6px;padding:4px 8px;color:var(--atelier-muted);white-space:nowrap;}
+.fresh-status-active{color:var(--atelier-primary);border-color:var(--atelier-primary);}
+.fresh-purchase-lines{min-width:950px;}.fresh-purchase-lines td:first-child{min-width:230px;}.fresh-purchase-lines input{min-width:90px;}
+.fresh-payment-summary .col{padding:14px;border:1px solid var(--atelier-border);border-radius:8px;margin:4px;min-width:135px;}.fresh-payment-summary p{font-size:1.3rem;color:var(--atelier-primary);margin:6px 0 0;}
+.fresh-main h2[id]{scroll-margin-top:100px;}
+@media(max-width:1100px){.fresh-register-filter{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));}}

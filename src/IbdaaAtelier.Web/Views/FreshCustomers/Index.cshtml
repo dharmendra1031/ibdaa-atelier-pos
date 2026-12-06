@@ -17,7 +17,9 @@
         <input class="form-control" name="search" value="@Model.Search" maxlength="100" aria-label="@(ar?"البحث":"Search")" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/>
         <button class="btn btn-outline-primary">@(ar?"بحث":"Search")</button>
     </form>
-    <div class="table-responsive"><table class="table">
+    <div class="d-flex justify-content-between align-items-center"><small class="text-secondary">@(ar?"النتائج في هذه الصفحة":"Results on this page"): @Model.Rows.Count</small><a asp-action="Index" class="btn btn-sm btn-outline-secondary">@(ar?"مسح البحث":"Clear search")</a></div>
+    @if(Model.Rows.Count==0){<p class="fresh-empty">@(ar?"لا يوجد عملاء مطابقون":"No matching customers")</p>}
+    <div class="table-responsive"><table class="table table-hover">
         <thead><tr><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الهاتف":"Mobile")</th><th>@(ar?"الدولة":"Country")</th><th></th></tr></thead>
         <tbody>@foreach(var row in Model.Rows){<tr><td>@row.Name @row.NameAr</td><td dir="ltr">@row.Mobile</td><td>@row.CountryCode</td><td>@if(actor is not null && FreshCustomerService.CanCreate(actor)){<a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@(ar?"تعديل":"Edit")</a>} @if(actor is not null && FreshCustomerService.CanHistory(actor)){<a asp-action="History" asp-route-id="@row.Id" class="btn btn-sm btn-outline-secondary">@(ar?"السجل":"History")</a>}</td></tr>}</tbody>
     </table></div>
