@@ -693,8 +693,14 @@ s,_,body=req(owner_browser,detail)
 status=staff_form(body,"status")
 check(hidden(status,"active")=="true","Reset activated disabled staff")
 check(req(owner_browser,"/FreshAuth/StaffStatus",{"id":hidden(status,"id"),"expectedVersion":hidden(status,"expectedVersion"),"active":"true","__RequestVerificationToken":token(status)})[0]==302,"Enable staff")
-for client in (b,tailor,admin):
+for client in (b,tailor):
     check(req(client,staff)[0]==403,"Unauthorized staff list")
+# The existing CI Admin has ManageUsers + DelegatePermissions and only CreateOrder delegable.
+# Access to the scoped list is intentional; neither the tailor nor the full cashier fits that ceiling.
+s,_,body=req(admin,staff)
+check(s==200 and 'data-staff-scope="delegated"' in body,"Existing scoped Admin staff access")
+check('data-user="ci-auth-cashier"' not in body and 'data-user="ci-http-tailor"' not in body and 'data-staff="create"' not in body,"Existing Admin exceeded delegated scope")
+check(req(admin,detail)[0]==403,"Out-of-scope target detail accepted")
 check(req(browser(),staff)[0]==302,"Anonymous staff access")
 print("STAFF HTTP PASS: create, explicit grant, owner/tailor ceilings, stale updates, disable/reset/enable, scoped access.")
 
