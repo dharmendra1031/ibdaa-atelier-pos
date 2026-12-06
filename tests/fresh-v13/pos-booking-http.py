@@ -78,3 +78,5 @@ s,_,body=req(b,path,form);check(s==200 and json.loads(body)["id"]==order["id"] a
 check(req(b,path,dict(form,payload=json.dumps([line])))[0]==409,"Changed replay accepted")
 check(req(browser(),"/FreshAuth/Pos/Booking")[0]==302,"Anonymous booking")
 print("POS BOOKING HTTP PASS: actual two lines, customer, required measurements, server price, invoice, capacity date and idempotency.")
+
+with open(os.environ["IBDAA_BOOKING_COOKIE_FILE"]+".invoice","w",encoding="ascii") as out: out.write(order["invoiceNumber"])

@@ -1,0 +1,60 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+
+namespace IbdaaAtelier.Web.Data.Fresh;
+public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,decimal Received,decimal Outstanding,byte Status);
+public sealed record FreshPaymentResult(long TransactionId,string Invoice,decimal Total,decimal Received,decimal Outstanding,bool Replayed);
+public sealed partial class FreshProductService
+{
+    public static bool CanCollect(FreshAuthIdentity actor)=>
+        (actor.Role is FreshRole.Owner or FreshRole.Admin or FreshRole.Cashier)&&
+        FreshAuthorization.Can(actor,FreshPermission.CollectPayment)&&FreshAuthorization.Can(actor,FreshPermission.ViewPricesPayments);
+
+    public async Task<FreshPaymentOrder?> PaymentOrderAsync(FreshAuthIdentity actor,string invoice,CancellationToken ct)
+    {
+        if(!CanCollect(actor))throw new UnauthorizedAccessException();
+        if(string.IsNullOrWhiteSpace(invoice)||invoice.Length>30)throw new ArgumentException("Invalid invoice.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var cmd=new SqlCommand("dbo.FreshPaymentOrder",conn,tx){CommandType=CommandType.StoredProcedure};
+        Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+        cmd.Parameters.Add("@invoice",SqlDbType.VarChar,30).Value=invoice.Trim().ToUpperInvariant();
+        FreshPaymentOrder? row=null;
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            if(await rd.ReadAsync(ct))row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetByte(5));
+        await tx.CommitAsync(ct);return row;
+    }
+    public async Task<FreshPaymentResult> CollectAsync(FreshAuthIdentity actor,Guid key,long order,string? terminal,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
+    {
+        if(!CanCollect(actor))throw new UnauthorizedAccessException();
+        reference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim().ToUpperInvariant();
+        static bool Money(decimal value)=>value>=0&&value<=999999999999999.999m&&decimal.Round(value,3)==value;
+        if(key==Guid.Empty||order<=0||string.IsNullOrWhiteSpace(terminal)||terminal.Length>20||!Money(amount)||amount<=0||method is <1 or >3||
+           (method==1&&(tendered is null||!Money(tendered.Value)||tendered.Value<amount||reference is not null))||
+           (method!=1&&(tendered is not null||reference is null||reference.Length>100||reference.Any(c=>c<33||c>126))))
+            throw new ArgumentException("Invalid payment details.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshCollectPayment",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
+            cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
+            cmd.Parameters.Add("@terminalCode",SqlDbType.VarChar,20).Value=terminal;
+            cmd.Parameters.Add("@method",SqlDbType.TinyInt).Value=method;
+            cmd.Parameters.Add("@reference",SqlDbType.VarChar,100).Value=(object?)reference??DBNull.Value;
+            void AddMoney(string name,decimal? value){var p=cmd.Parameters.Add(name,SqlDbType.Decimal);p.Precision=18;p.Scale=3;p.Value=(object?)value??DBNull.Value;}
+            AddMoney("@amount",amount);AddMoney("@tendered",tendered);
+            FreshPaymentResult row;
+            await using(var rd=await cmd.ExecuteReaderAsync(ct)){
+                if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Payment result unavailable.");
+                row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetBoolean(5));
+            }
+            await tx.CommitAsync(ct);return row;
+        }
+        catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==52603){throw new FreshBookingConflictException();}
+        catch(SqlException ex) when(ex.Number is 52602 or 52604){throw new ArgumentException(ex.Number==52604?"Open your cash register first.":"Payment exceeds outstanding or is invalid.");}
+    }
+}

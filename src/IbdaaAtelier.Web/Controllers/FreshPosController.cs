@@ -76,4 +76,27 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Payment(string? invoice,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        if(string.IsNullOrWhiteSpace(invoice))return View("Payment",null);
+        try{var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Collect(Guid requestKey,long orderId,decimal amount,byte method,decimal? tendered,string? reference,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest("Invalid payment.");
+        try{return Json(await products.CollectAsync(actor,requestKey,orderId,configuration["FreshAuth:PosTerminalCode"],amount,method,tendered,reference,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict("Payment request or external reference already used.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
 }

@@ -1,0 +1,23 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshPaymentOrder
+@using System.Globalization
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"تحصيل الدفعة":"Payment collection";string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"]</h1>
+<form method="get" asp-action="Payment" class="d-flex gap-2"><input name="invoice" class="form-control" maxlength="30" placeholder="IBD-S-..." value="@Model?.Invoice" required/><button class="btn btn-outline-primary">@(ar?"بحث":"Find invoice")</button></form>
+@if(Model is not null){
+<div class="row mt-3"><div class="col"><strong>@(ar?"الإجمالي":"Total")</strong><p dir="ltr">@Money(Model.Total) KWD</p></div><div class="col"><strong>@(ar?"المدفوع":"Received")</strong><p dir="ltr">@Money(Model.Received) KWD</p></div><div class="col"><strong>@(ar?"المتبقي":"Outstanding")</strong><p dir="ltr">@Money(Model.Outstanding) KWD</p></div></div>
+@if(Model.Outstanding>0&&Model.Status!=7){
+<form id="fresh-payment" asp-action="Collect" method="post" asp-antiforgery="true">
+<input type="hidden" name="requestKey" value="@Guid.NewGuid()"/><input type="hidden" name="orderId" value="@Model.Id"/>
+<label for="amount">@(ar?"مبلغ الدفعة":"Amount") (KWD)</label><input id="amount" name="amount" type="number" min="0.001" max="@Money(Model.Outstanding)" step="0.001" value="@Money(Model.Outstanding)" class="form-control" required/>
+<label for="method">@(ar?"طريقة الدفع":"Payment method")</label><select name="method" id="method" class="form-select"><option value="1">@(ar?"نقداً":"Cash")</option><option value="2">KNET</option><option value="3">@(ar?"بطاقة":"Card")</option></select>
+<div id="cash-input"><label for="tendered">@(ar?"المبلغ المستلم":"Cash tendered")</label><input id="tendered" name="tendered" type="number" min="0.001" step="0.001" class="form-control" value="@Money(Model.Outstanding)" required/></div>
+<div id="reference-input" hidden><label for="reference">@(ar?"مرجع الدفع المؤكد":"Confirmed external terminal reference")</label><input id="reference" name="reference" class="form-control" maxlength="100" disabled/><p>@(ar?"سجل عملية دفع مؤكدة فقط.":"Record only a payment already confirmed by the external card terminal.")</p></div>
+<button class="btn btn-success mt-3" id="collect-submit">@(ar?"تسجيل الدفعة":"Record payment")</button>
+</form>
+<p id="payment-result" role="status" style="white-space:pre-wrap"></p>
+}else{<p>@(Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"الدفع غير متاح":"Payment unavailable"))</p>}
+}
+<a asp-action="Index">POS</a>
+</section>
+<script src="~/js/fresh-payment.js" asp-append-version="true"></script>
