@@ -203,3 +203,28 @@ check('data-labour-cost="4.000"' in body and 'data-direct-cost="9.700"' in body 
 for actor in (tailor,cashier):
     s,body=req(actor,card);check(s==200 and 'data-labour-cost=' not in body and 'data-order-margin=' not in body and 'data-return-material=' not in body,"Financial/stock permission leakage")
 print("MANUFACTURING BATCH HTTP PASS: unused return, net cost, labour allocation and provisional item/order margin.")
+
+# Same booking engine, other channels, shipping and shared invoice numbering.
+# The original accepted material order is a service; reuse its validated measurements.
+# Build a separate line from the previously posted booking request.
+s,body=req(cashier,"/FreshAuth/Pos/Booking");check(s==200,"Channel booking form")
+parser=Fields();parser.feed(body);channel_token=parser.values["__RequestVerificationToken"]
+s,body=req(cashier,"/FreshAuth/Pos/BookingCustomers?search=96598760001");customer_id=json.loads(body)[0]["id"]
+s,body=req(cashier,"/FreshAuth/Pos/BookingProducts?search=CI-SERVICE");service_product=json.loads(body)[0]
+s,body=req(cashier,"/FreshAuth/Pos/BookingItem?id="+str(service_product["id"]));measure=json.loads(body)["fields"][0]["id"]
+channel_line={"productId":service_product["id"],"quantity":1,"sizeId":None,"colourId":None,"quotedPrice":service_product["price"],"measurements":[{"id":measure,"value":"100.25"}]}
+channel_form={"requestKey":str(uuid.uuid4()),"customerId":customer_id,"payload":json.dumps([channel_line]),"__RequestVerificationToken":channel_token,"channel":"2","fulfillment":"1","notes":"Home appointment"}
+book_path="/FreshAuth/Pos/Book"
+s,body=req(cashier,book_path,channel_form);check(s==200,"Home order "+str(s));home=json.loads(body)
+check(home["invoiceNumber"].startswith("IBD-H-"),"Home invoice prefix")
+check(req(cashier,book_path,dict(channel_form,notes="changed"))[0]==409,"Changed channel replay")
+s,body=req(cashier,book_path,channel_form);check(s==200 and json.loads(body)["replayed"],"Home replay")
+web=dict(channel_form,requestKey=str(uuid.uuid4()),channel="3",fulfillment="2",websiteRef="CI-WEB-001",area="Salmiya",block="1",street="2",house="3",notes="Door delivery")
+check(req(cashier,book_path,dict(web,websiteRef=""))[0]==400,"Missing website reference")
+check(req(cashier,book_path,dict(web,house=""))[0]==400,"Missing shipping address")
+s,body=req(cashier,book_path,web);check(s==200,"Website delivery booking "+str(s)+" "+body[:160]);website=json.loads(body)
+check(website["invoiceNumber"].startswith("IBD-W-") and website["grandTotal"]>=service_product["price"],"Website invoice and shipping")
+check(req(cashier,book_path,dict(web,requestKey=str(uuid.uuid4())))[0]==409,"Duplicate website order")
+check(req(cashier,"/FreshAuth/Pos/Payment?invoice="+website["invoiceNumber"])[0]==200,"Website order payment access")
+check(req(cashier,"/FreshAuth/Pos/Payment?invoice="+home["invoiceNumber"])[0]==200,"Home order payment access")
+print("SALES CHANNEL HTTP PASS: home, manual website, Kuwait delivery address, shared invoice numbering, replay and payment lookup.")

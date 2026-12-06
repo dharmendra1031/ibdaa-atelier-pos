@@ -11,7 +11,7 @@ BEGIN
  THROW 52601,'Payment permission required',1;
  SELECT o.OrderId,o.InvoiceNumber,o.GrandTotal,COALESCE(f.Net,0),o.GrandTotal-COALESCE(f.Net,0),o.OrderStatus
  FROM dbo.Orders o OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) AS Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
- WHERE o.InvoiceNumber=@invoice AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks=N'Order.WalkInBooked')
+ WHERE o.InvoiceNumber=@invoice AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N'Order.WalkInBooked',N'Order.HomeBooked',N'Order.WebsiteBooked'))
  AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
 END;
 GO
@@ -33,7 +33,7 @@ BEGIN
  DECLARE @total decimal(18,3),@net decimal(18,3),@invoice varchar(30),@status tinyint,@session bigint;
  SELECT @total=GrandTotal,@invoice=InvoiceNumber,@status=OrderStatus FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK)
  WHERE OrderId=@order AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1))
- AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=118 AND Remarks=N'Order.WalkInBooked');
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=118 AND Remarks IN(N'Order.WalkInBooked',N'Order.HomeBooked',N'Order.WebsiteBooked'));
  IF @total IS NULL THROW 52601,'Order unavailable',1;
  SELECT @net=COALESCE(SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END),0)
  FROM dbo.FinancialTransactions WHERE OrderId=@order;

@@ -76,12 +76,12 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpPost,ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
-    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,[FromServices] IConfiguration configuration,CancellationToken ct)
+    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,[FromServices] IConfiguration configuration,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest("Invalid booking.");
-        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,configuration["FreshAuth:PosTerminalCode"],payload,ct));}
+        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,configuration["FreshAuth:PosTerminalCode"],payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

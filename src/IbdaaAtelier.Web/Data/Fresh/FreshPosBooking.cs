@@ -13,11 +13,24 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(terminal)||terminal.Length>20||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
+        websiteRef=websiteRef?.Trim();notes=notes?.Trim();
+        if(string.IsNullOrEmpty(websiteRef))websiteRef=null;
+        if(string.IsNullOrEmpty(notes))notes=null;
+        if(channel is <1 or >3||fulfillment is <1 or >2||(channel==3?websiteRef is null:websiteRef is not null)||websiteRef?.Length>100||websiteRef?.Any(c=>c<32||c>126)==true||notes?.Length>500)
+            throw new ArgumentException("Invalid sales channel or website reference.");
+        string? address=null;
+        if(fulfillment==2)
+        {
+            var fields=new[]{area,block,street,house};
+            if(fields.Any(x=>string.IsNullOrWhiteSpace(x)||x.Length>150))throw new ArgumentException("Shipping requires area, block, street and house.");
+            address=JsonSerializer.Serialize(new{area=area!.Trim(),block=block!.Trim(),street=street!.Trim(),house=house!.Trim()},BookingJson);
+            if(address.Length>4000)throw new ArgumentException("Address too long.");
+        }
         FreshBookingLine[] lines;
         try{lines=JsonSerializer.Deserialize<FreshBookingLine[]>(payload,BookingJson)??[];}
         catch(JsonException){throw new ArgumentException("Invalid cart.");}
@@ -44,6 +57,11 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@customer",SqlDbType.BigInt).Value=customer;
             cmd.Parameters.Add("@terminalCode",SqlDbType.VarChar,20).Value=terminal;
             cmd.Parameters.Add("@payload",SqlDbType.NVarChar,-1).Value=canonical;
+            cmd.Parameters.Add("@channel",SqlDbType.TinyInt).Value=channel;
+            cmd.Parameters.Add("@fulfillment",SqlDbType.TinyInt).Value=fulfillment;
+            cmd.Parameters.Add("@webRef",SqlDbType.VarChar,100).Value=(object?)websiteRef??DBNull.Value;
+            cmd.Parameters.Add("@address",SqlDbType.NVarChar,4000).Value=(object?)address??DBNull.Value;
+            cmd.Parameters.Add("@notes",SqlDbType.NVarChar,500).Value=(object?)notes??DBNull.Value;
             FreshBookedOrder result;
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
@@ -53,6 +71,6 @@ public sealed partial class FreshProductService
         }
         catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==52503){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505){throw new ArgumentException(ex.Number switch{52504=>"Shop/calendar/terminal or Kuwait pickup not ready.",52505=>"No available production capacity.",_=>"Invalid product, price or measurement; review cart."});}
+        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505){throw new ArgumentException(ex.Number switch{52504=>"Shop/calendar/terminal or delivery policy not ready.",52505=>"No available production capacity.",_=>"Invalid product, price or measurement; review cart."});}
     }
 }

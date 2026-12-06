@@ -3,7 +3,7 @@ SET QUOTED_IDENTIFIER ON;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52500,'Development only',1;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@terminalCode varchar(20),@payload nvarchar(max)
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@terminalCode varchar(20),@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -11,7 +11,10 @@ BEGIN
  THROW 52501,'Invalid booking',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&14)=14)
  THROW 52502,'Permission required',1;
- DECLARE @fingerprint binary(32)=HASHBYTES('SHA2_256',CONCAT(@customer,N'|',@terminalCode,N'|',@payload)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),@order bigint;
+ SET @webRef=NULLIF(LTRIM(RTRIM(@webRef)),'');SET @notes=NULLIF(LTRIM(RTRIM(@notes)),N'');
+ IF @channel IS NULL OR @channel NOT IN(1,2,3) OR @fulfillment IS NULL OR @fulfillment NOT IN(1,2) OR (@channel<>3 AND @webRef IS NOT NULL) OR (@channel=3 AND @webRef IS NULL)
+ OR (@fulfillment=1 AND @address IS NOT NULL) OR (@fulfillment=2 AND (@address IS NULL OR ISJSON(@address)<>1 OR LEFT(@address,1)<>'{')) THROW 52501,'Invalid order channel or fulfillment',1;
+ DECLARE @fingerprint binary(32)=HASHBYTES('SHA2_256',CONCAT(@customer,N'|',@terminalCode,N'|',@payload,CASE WHEN @channel=1 AND @fulfillment=1 AND @notes IS NULL THEN N'' ELSE CONCAT(N'|',@channel,N'|',@fulfillment,N'|',(SELECT @webRef AS webRef,@address AS address,@notes AS notes FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)) END)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),@order bigint;
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
  IF @request IS NOT NULL
  BEGIN
@@ -19,17 +22,20 @@ BEGIN
    SELECT OrderId,InvoiceNumber,DeliveryDate,GrandTotal,CAST(1 AS bit) FROM dbo.Orders WHERE CreationRequestId=@request;
    RETURN;
  END;
- DECLARE @settings nvarchar(max),@mask int,@country tinyint,@name nvarchar(120),@ar nvarchar(120),@mobile varchar(16),@days int,@terminal int;
+ DECLARE @settings nvarchar(max),@mask int,@country tinyint,@name nvarchar(120),@ar nvarchar(120),@mobile varchar(16),@days int,@terminal int,@countryCode char(2),@shipping decimal(18,3);
  SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
  IF ISNULL(JSON_VALUE(@settings,'$.setupComplete'),'false')<>'true' OR ISNULL(JSON_VALUE(@settings,'$.calendarConfirmed'),'false')<>'true'
  THROW 52504,'Shop and calendar setup required',1;
  DECLARE @holidays nvarchar(max)=JSON_QUERY(@settings,'$.holidays');
  IF @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>'[' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)
  THROW 52504,'Calendar format not supported',1;
- SELECT @country=c.CountryId,@name=c.Name,@ar=c.NameAr,@mobile=c.Mobile,@days=k.DeliveryDays
- FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.CustomerId=@customer AND k.CountryCode='KW' AND k.IsActive=1;
+ SELECT @country=c.CountryId,@name=c.Name,@ar=c.NameAr,@mobile=c.Mobile,@days=k.DeliveryDays,@countryCode=k.CountryCode,@shipping=k.ShippingCharge
+ FROM dbo.Customers c JOIN dbo.Countries k WITH(HOLDLOCK) ON k.CountryId=c.CountryId WHERE c.CustomerId=@customer AND k.IsActive=1;
  SELECT @terminal=TerminalId FROM dbo.PosTerminals WITH(HOLDLOCK) WHERE TerminalCode=@terminalCode AND IsActive=1;
- IF @country IS NULL OR @terminal IS NULL OR @days NOT BETWEEN 1 AND 180 THROW 52504,'Kuwait pickup and configured terminal required',1;
+ IF @country IS NULL OR @terminal IS NULL OR @days NOT BETWEEN 1 AND 180 OR (@fulfillment=1 AND @countryCode<>'KW') OR (@channel=2 AND @countryCode<>'KW') OR (@fulfillment=2 AND @shipping IS NULL) THROW 52504,'Country, shipping policy or terminal not configured',1;
+ IF @fulfillment=2 AND (@countryCode<>'KW' OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.area'))),'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.block'))),'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.street'))),'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.house'))),'') IS NULL) THROW 52501,'Kuwait shipping requires area, block, street and house',1;
+ IF @fulfillment=1 SET @shipping=0;
+ IF @webRef IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE WebsiteOrderRef=@webRef) THROW 52503,'Website order already booked',1;
  DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@date date,@daybit int,@baseline date,@elapsed int=0;
  SET @date=@today;
  WHILE @elapsed<@days
@@ -65,7 +71,8 @@ BEGIN
  IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product JOIN dbo.MeasurementDefinitions m ON m.IsActive=1 AND m.IsRequired=1 AND (m.ProductId=p.ProductId OR (m.ProductId IS NULL AND m.CategoryId=p.CategoryId))
  WHERE NOT EXISTS(SELECT 1 FROM @values v WHERE v.n=l.n AND v.id=m.MeasurementId))
  THROW 52501,'Required measurement missing',1;
- DECLARE @total decimal(18,3)=(SELECT SUM(p.RegularPrice*l.qty) FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product);
+ DECLARE @subtotal decimal(18,3)=(SELECT SUM(p.RegularPrice*l.qty) FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product),@total decimal(18,3);
+ SET @total=@subtotal+@shipping;
  -- All candidate tailor rows locked in ascending ID order, shared by capacity writers.
  DECLARE @tailors TABLE(id int PRIMARY KEY,cap int,offMask int,leave nvarchar(max));
  INSERT @tailors SELECT DISTINCT u.UserId,u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson FROM dbo.Users u JOIN dbo.TailorSkills s ON s.TailorId=u.UserId AND s.IsActive=1
@@ -86,9 +93,9 @@ BEGIN
  INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@fingerprint);
  SET @request=SCOPE_IDENTITY();
  DECLARE @serial bigint=NEXT VALUE FOR dbo.InvoiceSerialSequence,@invoice varchar(30);
- SET @invoice=CONCAT('IBD-S-',CASE WHEN @serial<100000 THEN RIGHT('00000'+CONVERT(varchar(20),@serial),5) ELSE CONVERT(varchar(20),@serial) END);
- INSERT dbo.Orders(InvoiceSerial,InvoiceNumber,CreationRequestId,CustomerId,CountryId,CustomerName,CustomerNameAr,CustomerMobile,SalesChannel,TerminalId,CashierId,DeliveryDate,FulfillmentType,Subtotal,GrandTotal,InvoiceSnapshotJson)
- VALUES(@serial,@invoice,@request,@customer,@country,@name,@ar,@mobile,1,@terminal,@actor,@baseline,1,@total,@total,N'{}');
+ SET @invoice=CONCAT('IBD-',CASE @channel WHEN 1 THEN 'S' WHEN 2 THEN 'H' ELSE 'W' END,'-',CASE WHEN @serial<100000 THEN RIGHT('00000'+CONVERT(varchar(20),@serial),5) ELSE CONVERT(varchar(20),@serial) END);
+ INSERT dbo.Orders(InvoiceSerial,InvoiceNumber,CreationRequestId,CustomerId,CountryId,CustomerName,CustomerNameAr,CustomerMobile,SalesChannel,TerminalId,CashierId,DeliveryDate,FulfillmentType,Subtotal,GrandTotal,InvoiceSnapshotJson,WebsiteOrderRef,DeliveryAddressJson,DeliveryNotes,ShippingCharge)
+ VALUES(@serial,@invoice,@request,@customer,@country,@name,@ar,@mobile,@channel,@terminal,@actor,@baseline,@fulfillment,@subtotal,@total,N'{}',@webRef,@address,@notes,@shipping);
  SET @order=SCOPE_IDENTITY();
  DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date;
  DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
@@ -147,10 +154,10 @@ BEGIN
    IF @due>@orderDue SET @orderDue=@due;
    SET @n+=1;
  END;
- DECLARE @snapshot nvarchar(max)=(SELECT @invoice AS invoiceNumber,@name AS customerName,@mobile AS customerMobile,@orderDue AS deliveryDate,@total AS grandTotal,
+ DECLARE @snapshot nvarchar(max)=(SELECT @invoice AS invoiceNumber,@name AS customerName,@mobile AS customerMobile,@orderDue AS deliveryDate,@total AS grandTotal,@channel AS salesChannel,@fulfillment AS fulfillmentType,@webRef AS websiteOrderRef,@subtotal AS subtotal,@shipping AS shippingCharge,JSON_QUERY(@address) AS deliveryAddress,@notes AS deliveryNotes,
  JSON_QUERY((SELECT ProductName AS name,ProductNameAr AS nameAr,Quantity AS quantity,UnitPrice AS unitPrice,LineTotal AS lineTotal,DeliveryDate AS deliveryDate FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId FOR JSON PATH)) AS items FOR JSON PATH,WITHOUT_ARRAY_WRAPPER);
  UPDATE dbo.Orders SET DeliveryDate=@orderDue,InvoiceSnapshotJson=@snapshot WHERE OrderId=@order;
- INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks) VALUES(@actor,118,7,@order,@order,N'Order.WalkInBooked');
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks) VALUES(@actor,118,7,@order,@order,CASE @channel WHEN 1 THEN N'Order.WalkInBooked' WHEN 2 THEN N'Order.HomeBooked' ELSE N'Order.WebsiteBooked' END);
  SELECT @order,@invoice,@orderDue,@total,CAST(0 AS bit);
 END;
 GO
