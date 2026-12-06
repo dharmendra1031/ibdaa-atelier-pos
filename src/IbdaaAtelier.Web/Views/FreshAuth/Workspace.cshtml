@@ -23,7 +23,11 @@
         {
             <a asp-controller="FreshPos" asp-action="Index" class="btn btn-primary mb-3">POS</a>
         }
-        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. اختيار منتجات نقطة البيع متاح؛ حفظ الطلب غير متصل." : "Development only. POS product selection available; order posting not connected.")</p>
+        @if (IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanManageSettings(Model))
+        {
+            <a asp-controller="FreshProducts" asp-action="DeliverySettings" class="btn btn-primary mb-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
+        }
+        <p class="text-secondary">@(ar ? "بيئة التطوير فقط. حجز الطلبات والدفع والصندوق متاحة." : "Development only. Order booking, payment and register available.")</p>
         <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
             <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>
         </form>

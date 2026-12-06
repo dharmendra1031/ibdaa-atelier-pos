@@ -304,4 +304,37 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(ArgumentException){return BadRequest("Catalogue or local originals not ready / بيانات المنتج غير جاهزة");}
         catch(IOException){return BadRequest("Local image unavailable.");}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> DeliverySettings(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        try{return View(await products.DeliverySettingsAsync(actor,0,null,null,null,null,null,null,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveCountryPolicy(byte country,string expected,short days,decimal? shipping,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{await products.DeliverySettingsAsync(actor,1,country,expected,days,shipping,null,null,ct);return RedirectToAction(nameof(DeliverySettings));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Policy changed; reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveWorkingCalendar(string expected,int[] workingDays,string? holidays,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed||workingDays is null||workingDays.Length is <1 or >7||workingDays.Any(x=>x<0||x>6)||workingDays.Distinct().Count()!=workingDays.Length)return BadRequest("Confirm valid working days.");
+        var mask=(byte)workingDays.Sum(x=>1<<x);
+        try{await products.DeliverySettingsAsync(actor,2,null,expected,null,null,mask,holidays??"",ct);return RedirectToAction(nameof(DeliverySettings));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Calendar changed; reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
 }

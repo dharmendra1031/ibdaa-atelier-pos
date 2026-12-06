@@ -46,6 +46,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-activate.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-register.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/delivery-settings.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
@@ -411,3 +412,5 @@ SQL
 run_file catalogue-activate-verify.sql
 
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment-verify.sql"
+
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/delivery-settings-verify.sql"

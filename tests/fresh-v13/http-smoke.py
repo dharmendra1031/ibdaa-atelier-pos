@@ -564,3 +564,34 @@ if os.environ.get("IBDAA_BOOKING_COOKIE_FILE"):
         if isinstance(handler,urllib.request.HTTPCookieProcessor):
             for cookie in handler.cookiejar: jar.set_cookie(cookie)
     jar.save(ignore_discard=True,ignore_expires=True)
+
+# Delivery settings must not require catalogue grants or alter existing order snapshots.
+settings="/FreshAuth/Products/DeliverySettings"
+s,_,markup=req(owner_browser,settings)
+check(s==200 and len(re.findall(r'data-country="[^"]+"',markup))==6,"Country settings page")
+kw=re.search(r'<form[^>]*data-country="KW"[^>]*>(.*?)</form>',markup,re.S).group(1)
+def hidden(body,name):
+    return re.search(r'name="'+name+r'" value="([^"]+)"',body).group(1)
+country={"country":hidden(kw,"country"),"expected":hidden(kw,"expected"),"days":"11","shipping":"2.125","__RequestVerificationToken":token(kw)}
+save="/FreshAuth/Products/SaveCountryPolicy"
+check(req(owner_browser,save,dict(country,days="0"))[0]==400,"Invalid delivery days")
+check(req(owner_browser,save,dict(country,shipping="-1"))[0]==400,"Negative shipping")
+check(req(owner_browser,save,dict(country,shipping="1.0001"))[0]==400,"Shipping precision")
+check(req(owner_browser,save,{"country":country["country"]})[0]==400,"Settings CSRF")
+check(req(owner_browser,save,country)[0]==302,"Country policy update")
+check(req(owner_browser,save,country)[0]==409,"Stale country policy")
+s,_,markup=req(owner_browser,settings)
+kw=re.search(r'<form[^>]*data-country="KW"[^>]*>(.*?)</form>',markup,re.S).group(1)
+check('value="11"' in kw and 'value="2.125"' in kw,"Updated country values missing")
+check(req(owner_browser,save,dict(country,expected=hidden(kw,"expected"),days="10",shipping=""))[0]==302,"Restore Kuwait baseline for booking")
+cal=re.search(r'<form[^>]*action="[^"]*/SaveWorkingCalendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
+calendar={"expected":hidden(cal,"expected"),"workingDays":"0","holidays":"2027-01-01","confirmed":"true","__RequestVerificationToken":token(cal)}
+savecal="/FreshAuth/Products/SaveWorkingCalendar"
+check(req(owner_browser,savecal,dict(calendar,holidays="2027-02-30"))[0]==400,"Invalid holiday accepted")
+check(req(owner_browser,savecal,dict(calendar,confirmed="false"))[0]==400,"Unconfirmed calendar")
+check(req(owner_browser,savecal,calendar)[0]==302,"Calendar save")
+check(req(owner_browser,savecal,calendar)[0]==409,"Stale calendar accepted")
+for client in (b,tailor,admin):
+    check(req(client,settings)[0]==403,"Unauthorized delivery settings")
+check(req(browser(),settings)[0]==302,"Anonymous delivery settings")
+print("DELIVERY SETTINGS HTTP PASS: six country policies, KWD precision, working calendar, stale updates, CSRF and role denials.")
