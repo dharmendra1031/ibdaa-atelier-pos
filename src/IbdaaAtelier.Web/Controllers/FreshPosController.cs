@@ -99,4 +99,25 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(FreshBookingConflictException){return Conflict("Payment request or external reference already used.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Register([FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanViewRegister(actor))return StatusCode(403);
+        try{return View(new FreshRegisterPage(await products.RegisterAsync(actor,configuration["FreshAuth:PosTerminalCode"],0,null,null,null,ct),FreshProductService.CanManageRegister(actor)));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> RegisterChange(byte operation,Guid requestKey,long? sessionId,decimal cash,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageRegister(actor))return StatusCode(403);
+        if(!ModelState.IsValid||operation is <1 or >2||!Request.Form.ContainsKey("cash"))return BadRequest("Invalid register request.");
+        try{await products.RegisterAsync(actor,configuration["FreshAuth:PosTerminalCode"],operation,requestKey,sessionId,cash,ct);return RedirectToAction(nameof(Register));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict("Register already open, closed or request conflict. Review current register.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
 }

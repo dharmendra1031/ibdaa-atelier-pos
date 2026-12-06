@@ -18,6 +18,6 @@
 <p id="payment-result" role="status" style="white-space:pre-wrap"></p>
 }else{<p>@(Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"الدفع غير متاح":"Payment unavailable"))</p>}
 }
-<a asp-action="Index">POS</a>
+<a asp-action="Register">@(ar?"الصندوق النقدي":"Cash register")</a> · <a asp-action="Index">POS</a>
 </section>
 <script src="~/js/fresh-payment.js" asp-append-version="true"></script>

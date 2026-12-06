@@ -117,3 +117,7 @@ V43 fixed legacy-link test and passed 4/4. Fresh walk-in Kuwait pickup unpaid or
 ## V45: payment collection
 
 V44 actual HTTP booking and reservation acceptance passed. Add invoice lookup and separate payment posting for fresh walk-in orders only, authorized staff and own orders or ViewAllOrders; cash requires own open register on configured terminal. Partial/full payments are derived from ledger; confirmed external KNET/Card entries require unique method/reference; no payment gateway call. Request key idempotency, order lock, overpayment protection, cash tender/change and atomic audit. UI links from booking and POS. CI synthetic register only; register opening/closing UI and receipt printing remain pending. No table changes. Actual payment CI pending.
+
+## V46: actual cash register lifecycle
+
+V45 corrected CI 4/4 passed, actual 61.500 KWD collected across three ledger lines. Add authorized own-terminal register opening, state/expected cash, closing and counted difference, immutable closing through request idempotency and two atomic audits. Existing cash posting locks the same session. Replace synthetic opening fixture invocation with actual HTTPS open/close, validate blocked cash without open register, replay, wrong session and shortage; existing fixture file retained but unused. No automatic discrepancy adjustment or approval; owner review/approval, cash expenses/refunds and fresh RDLC printing remain pending. No schema changes. New CI pending.

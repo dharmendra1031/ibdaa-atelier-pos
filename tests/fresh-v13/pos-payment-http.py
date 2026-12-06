@@ -66,6 +66,18 @@ post="/FreshAuth/Pos/Collect"
 check(req(b,post,dict(form,amount="62.000",tendered="62.000"))[0]==400,"Overpayment accepted")
 check(req(b,post,dict(form,tendered="19.000"))[0]==400,"Insufficient tender accepted")
 check(req(b,post,{"orderId":oid})[0]==400,"CSRF accepted")
+check(req(b,post,form)[0]==400,"Cash payment without register accepted")
+register="/FreshAuth/Pos/Register"
+change="/FreshAuth/Pos/RegisterChange"
+s,_,reg=req(b,register);check(s==200 and "Open register" in reg,"Register opening page")
+opening={"requestKey":str(uuid.uuid4()),"operation":"1","cash":"10.000","__RequestVerificationToken":token(reg)}
+check(req(b,change,dict(opening,cash="-1"))[0]==400,"Negative opening accepted")
+check(req(b,change,{"operation":"1","cash":"10"})[0]==400,"Register CSRF accepted")
+check(req(b,change,opening)[0]==302,"Actual register opening failed")
+check(req(b,change,opening)[0]==302,"Opening replay failed")
+check(req(b,change,dict(opening,requestKey=str(uuid.uuid4())))[0]==409,"Duplicate open accepted")
+s,_,reg=req(b,register);check(s==200 and "Register open" in reg and 'data-expected="10.000"' in reg,"Opening balance")
+sid=re.search(r'data-register-id="(\d+)"',reg).group(1)
 s,_,body=req(b,post,form);check(s==200,"Cash collection failed: "+body[:200]);cash=json.loads(body)
 check(cash["received"]==20 and cash["outstanding"]==41.5 and not cash["replayed"],"Cash result")
 s,_,body=req(b,post,form);check(s==200 and json.loads(body)["transactionId"]==cash["transactionId"] and json.loads(body)["replayed"],"Duplicate cash")
@@ -79,3 +91,13 @@ check(req(b,post,dict(card,requestKey=str(uuid.uuid4()),amount="0.001",reference
 check("Paid in full" in req(b,path)[2],"Paid status missing")
 check(req(browser(),path)[0]==302,"Anonymous payment lookup")
 print("PAYMENT HTTP PASS: advance cash, KNET and card balance, overpayment, duplicate key/reference and CSRF rejection.")
+
+s,_,reg=req(b,register);check(s==200 and 'data-expected="30.000"' in reg,"Cash register includes noncash or tender change")
+closing={"requestKey":str(uuid.uuid4()),"operation":"2","sessionId":sid,"cash":"29.500","__RequestVerificationToken":token(reg)}
+check(req(b,change,dict(closing,sessionId="2147483647"))[0]==409,"Foreign register closing accepted")
+check(req(b,change,closing)[0]==302,"Actual register closing failed")
+check(req(b,change,closing)[0]==302,"Closing replay failed")
+check(req(b,change,dict(closing,cash="30.000"))[0]==409,"Modified closing replay accepted")
+s,_,reg=req(b,register);check(s==200 and "Register closed" in reg and 'data-difference="-0.500"' in reg,"Closing shortage missing")
+check(req(browser(),register)[0]==302,"Anonymous register access")
+print("REGISTER HTTP PASS: actual opening, cash without register denied, idempotent open/close, duplicate and foreign session denials, 0.500 shortage.")

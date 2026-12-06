@@ -45,6 +45,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-measure-edit.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-activate.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-register.sql"
 
 # SQL module metadata matters for filtered-index DML: creation captures ANSI_NULLS
 # and QUOTED_IDENTIFIER. Test the exact restricted principal before HTTP.
@@ -145,7 +146,6 @@ run_file catalogue-config-preflight.sql
   run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-fixture.sql"
   python3 "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-http.py"
   run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-verify.sql"
-  run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment-fixture.sql"
   export IBDAA_TEST_INVOICE="$(cat "$IBDAA_BOOKING_COOKIE_FILE.invoice")"
   if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment-http.py"; then
     echo "Payment acceptance failed; sanitized server diagnostics:"
