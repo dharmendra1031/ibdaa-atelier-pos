@@ -37,3 +37,7 @@ PRINT 'PASS: persisted home and website channels, configured shipping and common
 IF NOT EXISTS(SELECT 1 FROM dbo.Orders o JOIN dbo.Countries c ON c.CountryId=o.CountryId WHERE o.WebsiteOrderRef='CI-WEB-SA-001' AND c.CountryCode='SA' AND o.ShippingCharge=4.500 AND JSON_VALUE(o.DeliveryAddressJson,'$.shortAddress')='ABCD1234') THROW 53505,'GCC shipment address mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Orders o JOIN dbo.OrderItems i ON i.OrderId=o.OrderId WHERE i.OrderItemId=@planItem AND o.OrderStatus=6) OR (SELECT COUNT(*) FROM dbo.ActivityLogs a JOIN dbo.OrderItems i ON i.OrderId=a.OrderId WHERE i.OrderItemId=@planItem AND a.EventType=142 AND a.Remarks=N'Order.ShopHandover')<>1 THROW 53505,'Handover mismatch',1;
 PRINT 'PASS: GCC address snapshot and idempotent paid shop delivery';
+
+IF NOT EXISTS(SELECT 1 FROM dbo.Shipments s JOIN dbo.Orders o ON o.OrderId=s.OrderId WHERE o.WebsiteOrderRef='CI-WEB-SA-001' AND s.TrackingNumber='CI-TRACK-001' AND s.Status=6 AND o.OrderStatus=6 AND s.ShippingCost=3.750 AND s.CODAmount=0 AND s.DeliveredAtUtc>=s.ShippedAtUtc AND JSON_VALUE(s.AddressSnapshotJson,'$.shortAddress')='ABCD1234') THROW 53605,'Manual shipment reconciliation mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=144)<>1 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=145)<>4 THROW 53605,'Shipment audit or replay mismatch',1;
+PRINT 'PASS: manual shipment tracking, exact one creation, four carrier changes and delivered order';

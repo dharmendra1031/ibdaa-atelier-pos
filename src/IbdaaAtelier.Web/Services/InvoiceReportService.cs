@@ -140,7 +140,9 @@ public sealed class InvoiceReportService(AtelierDbContext db, IWebHostEnvironmen
         return data;
     }
 
-    public byte[] RenderPdf(InvoiceDataSet data, string paper)
+    public byte[] RenderPdf(InvoiceDataSet data, string paper)=>RenderPdf(data,paper,environment.ContentRootPath);
+
+    public static byte[] RenderPdf(InvoiceDataSet data,string paper,string contentRoot)
     {
         var reportName = paper switch
         {
@@ -149,7 +151,7 @@ public sealed class InvoiceReportService(AtelierDbContext db, IWebHostEnvironmen
             _ => throw new ArgumentException("Unknown paper size.", nameof(paper))
         };
 
-        var file = Path.Combine(environment.ContentRootPath, "Reports", reportName);
+        var file = Path.Combine(contentRoot, "Reports", reportName);
         using var definition = File.OpenRead(file);
         using var report = new LocalReport();
         report.LoadReportDefinition(definition);

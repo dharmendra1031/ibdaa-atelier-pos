@@ -263,3 +263,45 @@ check(req(cashier,handover,hand)[0]==302,"Complete handover")
 check(req(cashier,handover,hand)[0]==302,"Handover replay")
 s,body=req(cashier,pay);check(s==200 and 'data-order-status="6"' in body and 'data-handover=' not in body,"Delivered readback")
 print("GCC AND HANDOVER HTTP PASS: Saudi address snapshot, country rate, replay, full payment and all-item QC guard.")
+
+# Existing Saudi order: reject early shipment, complete QC, pay, record a manually confirmed courier handover.
+ship_page="/FreshAuth/Pos/Shipment?id="+str(sa_order["id"])
+s,body=req(cashier,ship_page);check(s==200 and 'data-shipment-create=' not in body,"Early shipping blocked")
+ship_post="/FreshAuth/Pos/RecordShipment";status_post="/FreshAuth/Pos/ShipmentStatus"
+s,body=req(cashier,"/FreshAuth/Pos/Payment?invoice="+sa_order["invoiceNumber"]);parser=Fields();parser.feed(body);ship_token=parser.values["__RequestVerificationToken"]
+shipment={"orderId":sa_order["id"],"key":str(uuid.uuid4()),"reference":"CI-COURIER-REF","tracking":"CI-TRACK-001","weight":"1.250","pieces":"1","cost":"3.750","confirmed":"true","__RequestVerificationToken":ship_token}
+check(req(cashier,ship_post,shipment)[0]==409,"Premature shipment rejected")
+s,body=req(tailor,job);target=re.search(r'data-job-invoice="'+re.escape(sa_order["invoiceNumber"])+r'" data-job-id="(\d+)"',body);check(target is not None,"GCC tailor assigned")
+sa_card="/FreshAuth/JobCards/Card?id="+target.group(1)
+for i in range(3):
+    s,body=req(tailor,sa_card);check(s==200 and req(tailor,update,production(body))[0]==302,"GCC production")
+s,body=req(cashier,sa_card);check(req(cashier,qc,dict(qc_fields(body),**{"pass":"true","reason":"Checked for courier"}))[0]==302,"GCC QC")
+check(req(cashier,ship_post,shipment)[0]==409,"Unpaid shipping denied")
+check(req(cashier,"/FreshAuth/Pos/Collect",{"orderId":sa_order["id"],"requestKey":str(uuid.uuid4()),"method":"2","amount":str(sa_order["grandTotal"]),"reference":"CI-KNET-GCC","__RequestVerificationToken":ship_token})[0]==200,"GCC balance payment")
+s,body=req(cashier,ship_page);check(s==200 and 'data-shipment-create="true"' in body,"Shipment entry available")
+check(req(cashier,ship_post,dict(shipment,confirmed="false"))[0]==400,"Unconfirmed shipment")
+check(req(cashier,ship_post,dict(shipment,weight="0"))[0]==400,"Invalid weight")
+check(req(cashier,ship_post,shipment)[0]==302,"Record shipment")
+check(req(cashier,ship_post,shipment)[0]==302,"Shipment replay")
+check(req(cashier,ship_post,dict(shipment,tracking="OTHER"))[0]==409,"Shipment replay conflict")
+check(req(cashier,ship_post,dict(shipment,key=str(uuid.uuid4())))[0]==409,"Duplicate shipment")
+check(req(tailor,ship_page)[0]==403,"Tailor address access denied")
+def ship_status():
+    s,body=req(cashier,ship_page);check(s==200,"Shipment page reload")
+    parser=Fields();parser.feed(re.search(r'<form[^>]*data-shipment-update="true"[^>]*>(.*?)</form>',body,re.S).group(1));return parser.values
+transit=dict(ship_status(),next="4",reason="Carrier dashboard confirmed",confirmed="true")
+check(req(cashier,status_post,transit)[0]==302,"In transit")
+check(req(cashier,status_post,transit)[0]==409,"Stale transit")
+failed=dict(ship_status(),next="8",reason="Failed delivery reported",confirmed="true")
+check(req(cashier,status_post,failed)[0]==302,"Failed delivery record")
+check(req(cashier,status_post,dict(ship_status(),next="4",reason="Retry in transit",confirmed="true"))[0]==302,"Retry transit")
+check(req(cashier,status_post,dict(ship_status(),next="6",reason="Delivered proof confirmed",confirmed="true"))[0]==302,"Courier delivered")
+s,body=req(cashier,ship_page);check(s==200 and 'data-shipment-status="6"' in body and 'data-tracking="CI-TRACK-001"' in body and 'data-shipment-update=' not in body,"Delivered tracking readback")
+# Customer receipt is scoped and omits all measurements, material usage and financial cost.
+receipt="/FreshAuth/Pos/Receipt?id="+str(order["id"])
+s,body=req(cashier,receipt);check(s==200 and 'data-receipt-balance="0.000"' in body and 'data-receipt="'+order["invoiceNumber"]+'"' in body,"Paid receipt")
+check("100.25" not in body and "Customer linen" not in body and "CI-UI-MAT" not in body and "Recorded labour" not in body,"Receipt privacy")
+check(req(tailor,receipt)[0]==403,"Tailor receipt denied")
+s,body=req(cashier,"/FreshAuth/Pos/Receipt?id="+str(sa_order["id"]));check(s==200 and 'data-receipt-total="'+format(Decimal(str(sa_order["grandTotal"])),".3f")+'"' in body and 'data-receipt-balance="0.000"' in body,"GCC paid receipt")
+check(req(cashier,"/FreshAuth/Pos/ReceiptPdf?id="+str(order["id"])+"&paper=bad")[0]==400,"Invalid paper")
+print("SHIPMENT AND RECEIPT HTTP PASS: confirmed tracking, payment/QC guards, retry, delivered, receipt privacy and totals.")

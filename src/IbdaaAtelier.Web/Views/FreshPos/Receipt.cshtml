@@ -1,0 +1,19 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshReceipt
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{ViewData["Title"]="Customer receipt / إيصال العميل";string Money(decimal d)=>FreshReceipt.Money(d);}
+<section class="card p-3" data-receipt="@Model.Invoice">
+<div class="d-print-none"><a asp-action="Payment" asp-route-invoice="@Model.Invoice">Back to order / العودة للطلب</a> · <a asp-action="ReceiptPdf" asp-route-id="@ViewData["OrderId"]" asp-route-paper="a4">A4 PDF</a> · <a asp-action="ReceiptPdf" asp-route-id="@ViewData["OrderId"]" asp-route-paper="80mm">80mm PDF</a></div>
+<h1 class="h3">IBDAA Atelier — @Model.Invoice</h1>
+<p>@Model.Customer / @Model.CustomerAr · <span dir="ltr">@Model.Mobile</span></p>
+<p>Order / الطلب: @Model.Created.AddHours(3).ToString("yyyy-MM-dd") · Due / الموعد: @Model.Due.ToString("yyyy-MM-dd")</p>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>Item / المنتج</th><th>Size / Colour</th><th>Qty</th><th>KWD / Unit</th><th>KWD</th></tr></thead><tbody>
+@foreach(var l in Model.Lines){<tr><td>@l.Name / @l.NameAr</td><td>@l.Size / @l.Colour</td><td>@l.Quantity</td><td>@Money(l.UnitPrice)</td><td>@Money(l.Total)</td></tr>}
+</tbody></table></div>
+<table class="table table-sm"><tbody>
+<tr><th>Subtotal / المجموع</th><td>@Money(Model.Subtotal)</td></tr><tr><th>Discount / الخصم</th><td>@Money(Model.Discount)</td></tr><tr><th>Shipping / الشحن</th><td>@Money(Model.Shipping)</td></tr><tr><th>Total / الإجمالي</th><td data-receipt-total="@Money(Model.Total)">@Money(Model.Total)</td></tr>
+<tr><th>Net paid / المدفوع</th><td data-receipt-paid="@Money(Model.Received)">@Money(Model.Received)</td></tr><tr><th>Refunded / المسترد</th><td>@Money(Model.Refunded)</td></tr><tr><th>Balance / المتبقي</th><td data-receipt-balance="@Money(Model.Outstanding)">@Money(Model.Outstanding)</td></tr>
+</tbody></table>
+<p>@Model.PaymentStatus</p>
+<table class="table table-sm"><thead><tr><th>Payment / الدفع</th><th>Date / التاريخ</th><th>KWD</th></tr></thead><tbody>@foreach(var p in Model.Payments){<tr><td>@(p.Kind==2?"Refund / استرداد ":"") @FreshReceipt.Method(p.Method)</td><td>@p.At.AddHours(3).ToString("yyyy-MM-dd HH:mm")</td><td>@Money(p.Kind==2?-p.Amount:p.Amount)</td></tr>}</tbody></table>
+</section>

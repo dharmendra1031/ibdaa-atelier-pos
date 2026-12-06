@@ -19,7 +19,9 @@
 }else{<p>@(Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"الدفع غير متاح":"Payment unavailable"))</p>}
 }
 @if(Model is not null){
-<p data-order-ready="@(Model.AllReady?"true":"false")" data-order-status="@Model.Status">@(Model.Status==6?(ar?"تم التسليم":"Delivered"):Model.AllReady?(ar?"الطلب جاهز":"All items ready"):(ar?"قيد التجهيز":"Production / QC pending"))</p>
+@if(ViewData["CanPrintReceipt"] is true){<a asp-action="Receipt" asp-route-id="@Model.Id" class="btn btn-outline-primary mb-2">@(ar?"إيصال العميل":"Customer receipt")</a>}
+@if(ViewData["CanShip"] is true && Model.Fulfillment==2){<a asp-action="Shipment" asp-route-id="@Model.Id" class="btn btn-outline-primary mb-2">@(ar?"الشحن والتتبع":"Shipment and tracking")</a>}
+<p data-order-ready="@(Model.AllReady?"true":"false")" data-order-status="@Model.Status">@(Model.Status==6?(ar?"تم التسليم":"Delivered"):Model.Status is 4 or 5?(ar?"راجع حالة الشحنة":"See shipment tracking"):Model.AllReady?(ar?"الطلب جاهز":"All items ready"):(ar?"قيد التجهيز":"Production / QC pending"))</p>
 @if(ViewData["CanHandover"] is true && Model.AllReady && Model.Outstanding==0 && Model.Status is >=1 and <=3 && Model.Fulfillment==1){
 <form method="post" asp-action="Handover" asp-antiforgery="true" data-handover="true" class="border rounded p-3 mb-2">
 <input type="hidden" name="orderId" value="@Model.Id"/>

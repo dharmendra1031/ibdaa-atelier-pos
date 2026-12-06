@@ -94,7 +94,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
         if(string.IsNullOrWhiteSpace(invoice))return View("Payment",null);
-        try{ViewData["CanHandover"]=FreshProductService.CanHandover(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
+        try{ViewData["CanHandover"]=FreshProductService.CanHandover(actor);ViewData["CanShip"]=FreshProductService.CanShip(actor);ViewData["CanPrintReceipt"]=FreshProductService.CanPrintReceipt(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -140,5 +140,61 @@ public sealed class FreshPosController(FreshProductService products):Controller
         try{var invoice=await products.HandoverAsync(actor,orderId,ct);return RedirectToAction(nameof(Payment),new{invoice});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Order must be paid, all items ready and shop pickup.");}
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Shipment(long id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanShip(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try{var page=await products.ShipmentAsync(actor,id,ct);return page is null?NotFound():View(page);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> RecordShipment(long orderId,Guid key,string? reference,string? tracking,decimal? weight,int? pieces,decimal? cost,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanShip(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed)return BadRequest();
+        try{await products.RecordShipmentAsync(actor,orderId,key,reference,tracking,weight,pieces,cost,ct);return RedirectToAction(nameof(Shipment),new{id=orderId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict("Shipment already exists or order not fully paid and ready.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> ShipmentStatus(long orderId,string? expected,byte next,string? reason,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanShip(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed)return BadRequest();
+        try{await products.SetShipmentStatusAsync(actor,orderId,expected,next,reason,ct);return RedirectToAction(nameof(Shipment),new{id=orderId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict("Shipment changed or transition is not allowed. Reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> Receipt(long id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanPrintReceipt(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try{var receipt=await products.ReceiptAsync(actor,id,ct);ViewData["OrderId"]=id;return receipt is null?NotFound():View(receipt);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
+    public async Task<IActionResult> ReceiptPdf(long id,string paper,[FromServices] IWebHostEnvironment environment,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanPrintReceipt(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||paper is not ("a4" or "80mm"))return BadRequest();
+        try
+        {
+            var receipt=await products.ReceiptAsync(actor,id,ct);
+            if(receipt is null)return NotFound();
+            using var data=receipt.Prepare(Path.Combine(environment.ContentRootPath,"Reports","DataSets","InvoiceDataSet.xsd"));
+            return File(IbdaaAtelier.Web.Services.InvoiceReportService.RenderPdf(data,paper,environment.ContentRootPath),"application/pdf");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 }
