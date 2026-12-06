@@ -9,7 +9,7 @@ BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
  IF @@TRANCOUNT=0 OR @key IS NULL OR @line IS NULL OR @previous IS NULL OR @previous<=0 OR @kind IS NULL OR @kind NOT IN(3,4) OR @qty IS NULL OR @qty<0 OR (@kind=3 AND @qty=0) OR @reason IS NULL OR LEN(LTRIM(RTRIM(@reason)))=0 THROW 53301,'Invalid adjustment',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53302,'Owner permission required',1;
- DECLARE @unit tinyint,@received decimal(18,3),@balance decimal(38,3),@last bigint,@returned decimal(38,3),@delta decimal(18,3);
+ DECLARE @unit tinyint,@received decimal(18,3),@balance decimal(18,3),@last bigint,@returned decimal(18,3),@delta decimal(18,3);
  SELECT @unit=StockUnit,@received=Quantity FROM dbo.MaterialPurchaseLines WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseLineId=@line;
  IF @unit IS NULL OR (@unit<>1 AND @qty<>FLOOR(@qty)) THROW 53301,'Invalid lot quantity',1;
  DECLARE @oldLine bigint,@oldKind tinyint,@oldQty decimal(18,3),@oldReason nvarchar(300),@oldActor int,@oldPrevious bigint;

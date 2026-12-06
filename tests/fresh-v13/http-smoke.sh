@@ -435,5 +435,8 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-inventory.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-http.py"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-verify.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials.sql"
+python3 "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials-http.py"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials-verify.sql"
 )
 unset customer_password catalogue_password

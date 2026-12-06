@@ -103,3 +103,10 @@ s,body=req(owner,inventory);check(s==200 and 'data-stock-code="CI-UI-MAT" data-s
 check(req(admin,inventory)[0]==403,"Unauthorized inventory")
 check(req(owner,adjust,{"line":lot})[0]==400,"Adjustment CSRF")
 print("INVENTORY HTTP PASS: stock totals, wastage, count, positive recount, stale/replay guards and access.")
+
+# Exercise the smallest supported quantity, not only whole or quarter metres.
+adj=form(body,'data-adjust="'+lot+'"')
+precise=dict(restore,key=adj["key"],previous=adj["previous"],qty="6.249",reason="CI millimetre recount",__RequestVerificationToken=adj["__RequestVerificationToken"])
+check(req(owner,adjust,precise)[0]==302,"0.001 metre count")
+s,body=req(owner,inventory)
+check(s==200 and 'data-stock-code="CI-UI-MAT" data-stock-balance="6.249"' in body,"Count lost third decimal")
