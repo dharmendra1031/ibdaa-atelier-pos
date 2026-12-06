@@ -1,0 +1,29 @@
+@model IbdaaAtelier.Web.Data.Fresh.SupplierComparisonPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"مقارنة الموردين":"Supplier comparison";
+    string Num(decimal n)=>n.ToString("0.000000000",CultureInfo.InvariantCulture);
+    string Unit(byte u)=>u switch {1=>ar?"متر":"Meter",2=>ar?"قطعة":"Piece",_=>ar?"بكرة":"Spool"};
+    string Country(string c)=>c switch {"MA"=>ar?"المغرب":"Morocco","KW"=>ar?"الكويت":"Kuwait","SA"=>ar?"السعودية":"Saudi Arabia",_=>c};
+}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"]</h1>
+<p><a asp-action="Index">@(ar?"المشتريات":"Purchases")</a></p>
+<form method="get" asp-action="SupplierComparison" class="d-flex gap-2 align-items-end">
+<label>@(ar?"المادة":"Material")
+<select name="material" class="form-select" required><option value=""></option>
+@foreach(var m in Model.Materials){<option value="@m.Id" selected="@(m.Id==Model.Material)" data-material-code="@m.Code">@m.Code — @m.Name @m.Colour</option>}
+</select></label><button class="btn btn-primary">@(ar?"مقارنة":"Compare")</button>
+</form>
+@if(Model.Material.HasValue){
+<p class="mt-3">@(ar?"آخر سطر شراء لكل مورد ولون، حسب تكاليف الاستلام الأصلية. الأسعار تاريخية وليست عروضاً حالية. تحقق من المواصفات قبل المقارنة.":"Latest purchase line per supplier and recorded colour, using original receipt costs. Historical rates, not current quotes. Verify specifications before comparing.")</p>
+@if(Model.Rates.Count==0){<p>@(ar?"لا توجد مشتريات لهذه المادة.":"No purchases recorded for this material.")</p>}
+else{
+<div class="table-responsive"><table class="table table-sm">
+<thead><tr><th>@(ar?"المورد":"Supplier")</th><th>@(ar?"الدولة":"Country")</th><th>@(ar?"الفاتورة والتاريخ":"Invoice / date")</th><th>@(ar?"اللون":"Recorded colour")</th><th>@(ar?"الكمية الأصلية":"Original quantity")</th><th>@(ar?"سعر الشراء للوحدة":"Purchase/unit (KWD)")</th><th>@(ar?"التكلفة الواصلة للوحدة":"Landed/unit (KWD)")</th></tr></thead>
+<tbody>@foreach(var r in Model.Rates){<tr data-country="@r.Country" data-purchase-rate="@Num(r.PurchaseRate)" data-landed-rate="@Num(r.LandedRate)">
+<td>@r.Supplier</td><td>@Country(r.Country)</td><td>@r.Invoice / @r.Date.ToString("yyyy-MM-dd")</td><td>@r.Colour</td><td>@r.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(r.Unit)</td><td>@Num(r.PurchaseRate)</td><td>@Num(r.LandedRate)</td></tr>}
+</tbody></table></div>}
+}
+</section>

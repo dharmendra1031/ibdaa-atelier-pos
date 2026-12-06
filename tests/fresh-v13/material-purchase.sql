@@ -133,3 +133,29 @@ GO
 GRANT EXECUTE ON dbo.FreshPurchaseReceive TO ibdaa_ci_catalogue;
 GRANT EXECUTE ON dbo.FreshPurchaseReturn TO ibdaa_ci_catalogue;
 GRANT EXECUTE ON dbo.FreshPurchasePage TO ibdaa_ci_catalogue;
+
+GO
+CREATE OR ALTER PROCEDURE dbo.FreshSupplierComparison
+ @actor int,@version int,@material int=NULL
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53202,'Owner cost permission required',1;
+ IF @material IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.Materials WHERE MaterialId=@material) THROW 53201,'Unknown material',1;
+ SELECT MaterialId,MaterialCode,Name,Colour FROM dbo.Materials ORDER BY MaterialCode;
+ ;WITH latest AS (
+  SELECT h.SupplierId,h.SupplierName,h.SourceCountry,h.SupplierInvoice,h.PurchaseDate,
+  l.Colour,l.StockUnit,l.Quantity,
+  CONVERT(decimal(18,3),l.PurchaseAmount) AS PurchaseAmount,
+  CONVERT(decimal(18,3),l.PurchaseAmount+l.AgentFee+l.Shipping+l.Transport+l.OtherExpense) AS LandedAmount,
+  ROW_NUMBER() OVER(PARTITION BY h.SupplierId,l.Colour ORDER BY h.PurchaseDate DESC,h.PurchaseId DESC,l.PurchaseLineId DESC) AS rn
+  FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId
+  WHERE l.MaterialId=@material
+ )
+ SELECT SupplierName,SourceCountry,SupplierInvoice,PurchaseDate,Colour,StockUnit,Quantity,
+  CONVERT(decimal(28,9),PurchaseAmount/NULLIF(Quantity,0)) AS PurchaseRate,
+  CONVERT(decimal(28,9),LandedAmount/NULLIF(Quantity,0)) AS LandedRate
+ FROM latest WHERE rn=1 ORDER BY Colour,LandedRate,SupplierId;
+END;
+GO
+GRANT EXECUTE ON dbo.FreshSupplierComparison TO ibdaa_ci_catalogue;

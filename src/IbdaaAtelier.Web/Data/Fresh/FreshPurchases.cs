@@ -9,6 +9,9 @@ public sealed record PurchaseItem(string Key,string Code,string Name,byte Unit,s
 public sealed record PurchaseHeader(long Id,string Invoice,DateTime Date,string Supplier,string Country,decimal Total);
 public sealed record PurchaseLot(long Id,string Invoice,string Code,string Name,byte Unit,decimal Received,decimal Available,decimal LandedTotal,decimal LandedUnit);
 public sealed record PurchasePage(IReadOnlyList<PurchaseSource> Sources,IReadOnlyList<PurchaseItem> Items,IReadOnlyList<PurchaseHeader> Purchases,IReadOnlyList<PurchaseLot> Lots);
+public sealed record SupplierComparisonMaterial(int Id,string Code,string Name,string? Colour);
+public sealed record SupplierComparisonRate(string Supplier,string Country,string Invoice,DateTime Date,string? Colour,byte Unit,decimal Quantity,decimal PurchaseRate,decimal LandedRate);
+public sealed record SupplierComparisonPage(int? Material,IReadOnlyList<SupplierComparisonMaterial> Materials,IReadOnlyList<SupplierComparisonRate> Rates);
 public sealed class PurchaseLineInput
 {
     public string? Item {get;set;}
@@ -44,6 +47,30 @@ public sealed partial class FreshProductService
             await tx.CommitAsync(ct);return new(sources,items,headers,lots);
         }
         catch(SqlException ex) when(ex.Number==53202){throw new UnauthorizedAccessException();}
+    }
+
+    public async Task<SupplierComparisonPage> SupplierComparisonAsync(FreshAuthIdentity actor,int? material,CancellationToken ct)
+    {
+        if(!CanManagePurchases(actor))throw new UnauthorizedAccessException();
+        if(material is <=0)throw new ArgumentException("Invalid material.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshSupplierComparison",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@material",material);
+            var materials=new List<SupplierComparisonMaterial>();
+            var rates=new List<SupplierComparisonRate>();
+            await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            {
+                while(await rd.ReadAsync(ct))materials.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),MasterNullable(rd,3)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))rates.Add(new(rd.GetString(0),rd.GetString(1),rd.GetString(2),rd.GetDateTime(3),MasterNullable(rd,4),rd.GetByte(5),rd.GetDecimal(6),rd.GetDecimal(7),rd.GetDecimal(8)));
+            }
+            await tx.CommitAsync(ct);return new(material,materials,rates);
+        }
+        catch(SqlException ex) when(ex.Number==53202){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53201){throw new ArgumentException("Unknown material.");}
     }
 
     public async Task<long> ReceivePurchaseAsync(FreshAuthIdentity actor,Guid key,int supplier,int? agent,string invoice,DateOnly date,IReadOnlyList<PurchaseLineInput> input,CancellationToken ct)

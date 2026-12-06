@@ -17,6 +17,17 @@ public sealed class FreshPurchasesController(FreshProductService products):Contr
         try{return View(await products.PurchasesAsync(actor,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+    [HttpGet]
+    public async Task<IActionResult> SupplierComparison(int? material,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManagePurchases(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{return View(await products.SupplierComparisonAsync(actor,material,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
     [HttpPost,ValidateAntiForgeryToken]
     public async Task<IActionResult> Receive(Guid key,int supplier,int? agent,string invoice,DateOnly date,List<PurchaseLineInput> lines,bool confirmed,CancellationToken ct)
     {

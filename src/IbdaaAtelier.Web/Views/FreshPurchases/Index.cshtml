@@ -8,7 +8,7 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<div class="d-flex gap-2 flex-wrap mb-3"><a asp-controller="FreshInventory" asp-action="Index">@(ar?"المخزون والجرد":"Inventory and stock count")</a><a asp-controller="FreshMaterials" asp-action="Index">@(ar?"المواد":"Materials")</a><a asp-controller="FreshMaterials" asp-action="Suppliers">@(ar?"الموردون":"Suppliers")</a><a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
+<div class="d-flex gap-2 flex-wrap mb-3"><a asp-action="SupplierComparison">@(ar?"مقارنة الموردين":"Supplier comparison")</a><a asp-controller="FreshInventory" asp-action="Index">@(ar?"المخزون والجرد":"Inventory and stock count")</a><a asp-controller="FreshMaterials" asp-action="Index">@(ar?"المواد":"Materials")</a><a asp-controller="FreshMaterials" asp-action="Suppliers">@(ar?"الموردون":"Suppliers")</a><a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
 <p>@(ar?"أدخل كل قطعة قماش في سطر مستقل. أدخل تكاليف كل سطر بالدينار الكويتي بعد توزيع المصاريف يدوياً.":"Enter each physical fabric piece on its own line. Enter actual line totals and explicitly allocated expenses in KWD.")</p>
 <form method="post" asp-action="Receive" asp-antiforgery="true" data-purchase="receive">
 <input type="hidden" name="key" value="@Guid.NewGuid()"/>

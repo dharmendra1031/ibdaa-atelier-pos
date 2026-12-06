@@ -110,3 +110,15 @@ precise=dict(restore,key=adj["key"],previous=adj["previous"],qty="6.249",reason=
 check(req(owner,adjust,precise)[0]==302,"0.001 metre count")
 s,body=req(owner,inventory)
 check(s==200 and 'data-stock-code="CI-UI-MAT" data-stock-balance="6.249"' in body,"Count lost third decimal")
+
+# Comparison reads original receipt rates, not the remaining lot's quantity.
+comparison="/FreshAuth/Purchases/SupplierComparison"
+s,body=req(owner,comparison)
+check(s==200,"Comparison page")
+mid=re.search(r'<option[^>]*value="(\d+)"[^>]*data-material-code="CI-UI-MAT"',body).group(1)
+s,body=req(owner,comparison+"?material="+mid)
+check(s==200 and 'data-country="MA" data-purchase-rate="2.000000000" data-landed-rate="2.600000000"' in body,"Historical purchase/landed rate mismatch")
+check(req(admin,comparison+"?material="+mid)[0]==403,"Comparison cost disclosure")
+check(req(owner,comparison+"?material=-1")[0]==400,"Invalid comparison material")
+check(req(owner,comparison+"?material=2147483647")[0]==400,"Unknown comparison material")
+print("SUPPLIER COMPARISON HTTP PASS: original receipt rates, validation and owner-only access.")
