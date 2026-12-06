@@ -46,7 +46,7 @@ BEGIN
  SELECT TOP(101) l.PurchaseLineId,l.ItemCode,l.ItemName,l.StockUnit,h.SupplierInvoice,l.Quantity,CONVERT(decimal(18,3),a.Balance),a.LastId
  FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId
  CROSS APPLY(SELECT SUM(QuantityDelta) AS Balance,MAX(MovementId) AS LastId FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) a
- WHERE @before IS NULL OR l.PurchaseLineId<@before ORDER BY l.PurchaseLineId DESC;
+ WHERE h.Status=1 AND (@before IS NULL OR l.PurchaseLineId<@before) ORDER BY l.PurchaseLineId DESC;
  SELECT TOP(100) s.MovementId,s.PurchaseLineId,l.ItemCode,s.MovementType,s.QuantityDelta,s.CountedFrom,s.Reason,s.CreatedAtUtc
  FROM dbo.MaterialStockMovements s JOIN dbo.MaterialPurchaseLines l ON l.PurchaseLineId=s.PurchaseLineId ORDER BY s.MovementId DESC;
 END;
