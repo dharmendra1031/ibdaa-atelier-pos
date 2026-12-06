@@ -33,6 +33,17 @@ BEGIN
  FROM dbo.OrderItemMaterials m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.MaterialPurchaseLines l ON l.MaterialId=m.MaterialId AND l.StockUnit=m.StockUnit JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1
  CROSS APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) b
  WHERE @role=1 AND (@mask&393216)=393216 AND m.OrderItemId=@item AND i.ProductionStatus IN(3,4,5) AND o.OrderStatus IN(1,2,3) AND b.Balance>0 ORDER BY m.OrderItemMaterialId,l.PurchaseLineId;
+ -- Only the owner with financial permission receives monetary data.
+ -- Aggregate by actual purchase lot before rounding in the application.
+ SELECT m.MaterialCode,l.PurchaseLineId,h.SupplierInvoice,m.StockUnit,
+ CONVERT(decimal(18,3),SUM(-s.QuantityDelta)),l.Quantity,
+ CONVERT(decimal(18,3),l.PurchaseAmount+l.AgentFee+l.Shipping+l.Transport+l.OtherExpense)
+ FROM dbo.OrderItemMaterials m JOIN dbo.MaterialStockMovements s ON s.OrderItemMaterialId=m.OrderItemMaterialId AND s.MovementType=5
+ JOIN dbo.MaterialPurchaseLines l ON l.PurchaseLineId=s.PurchaseLineId JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId
+ JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ WHERE @role=1 AND (@mask&131073)=131073 AND m.OrderItemId=@item AND m.MaterialId IS NOT NULL AND h.Status=1 AND o.OrderStatus<>7
+ GROUP BY m.MaterialCode,l.PurchaseLineId,h.SupplierInvoice,m.StockUnit,l.Quantity,l.PurchaseAmount,l.AgentFee,l.Shipping,l.Transport,l.OtherExpense
+ ORDER BY m.MaterialCode,l.PurchaseLineId;
 END;
 GO
 GRANT EXECUTE ON dbo.FreshJobCards TO ibdaa_ci_catalogue;

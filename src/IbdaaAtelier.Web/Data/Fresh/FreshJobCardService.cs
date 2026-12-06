@@ -7,7 +7,8 @@ public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text);
 public sealed record FreshJobMaterial(string? Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal Quantity,bool CustomerSupplied,long Id,decimal ActualQuantity);
 public sealed record FreshConsumptionLot(long PlanId,long LotId,string Invoice,byte Unit,decimal Available);
-public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,IReadOnlyList<FreshJobMaterial> Materials,IReadOnlyList<FreshConsumptionLot> Lots);
+public sealed record FreshJobMaterialCost(string Code,long LotId,string Invoice,byte Unit,decimal Used,decimal Received,decimal LandedAmount,decimal ActualCost);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,IReadOnlyList<FreshJobMaterial> Materials,IReadOnlyList<FreshConsumptionLot> Lots,IReadOnlyList<FreshJobMaterialCost> Costs,decimal? RecordedMaterialCost);
 
 public sealed class FreshJobCardService
 {
@@ -27,6 +28,8 @@ public sealed class FreshJobCardService
     public static bool CanUpdate(FreshAuthIdentity actor)=>actor.Role==FreshRole.Tailor&&CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.UpdateAssignedProduction);
 
     public static bool CanQC(FreshAuthIdentity actor)=>actor.Role is FreshRole.Owner or FreshRole.Admin or FreshRole.Cashier && CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.PerformQC);
+
+    public static bool CanViewCosts(FreshAuthIdentity actor)=>actor.Role==FreshRole.Owner&&CanRead(actor)&&FreshAuthorization.CanViewMaterialCost(actor);
 
     public static bool CanConsume(FreshAuthIdentity actor)=>actor.Role==FreshRole.Owner&&CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.ManageCatalog)&&FreshAuthorization.CanViewMaterialCost(actor);
 
@@ -116,7 +119,7 @@ public sealed class FreshJobCardService
             cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
             cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=(object?)item??DBNull.Value;
             cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
-            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var materials=new List<FreshJobMaterial>();var lots=new List<FreshConsumptionLot>();
+            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var materials=new List<FreshJobMaterial>();var lots=new List<FreshConsumptionLot>();var costs=new List<FreshJobMaterialCost>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18)));
@@ -126,8 +129,15 @@ public sealed class FreshJobCardService
                 while(await rd.ReadAsync(ct))materials.Add(new(Optional(rd,0),rd.GetString(1),Optional(rd,2),Optional(rd,3),Optional(rd,4),rd.GetByte(5),rd.GetDecimal(6),rd.GetBoolean(7),rd.GetInt64(8),rd.GetDecimal(9)));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))lots.Add(new(rd.GetInt64(0),rd.GetInt64(1),rd.GetString(2),rd.GetByte(3),rd.GetDecimal(4)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))
+                {
+                    var used=rd.GetDecimal(4);var received=rd.GetDecimal(5);var landed=rd.GetDecimal(6);
+                    var cost=decimal.Round(landed*(used/received),3,MidpointRounding.AwayFromZero);
+                    costs.Add(new(rd.GetString(0),rd.GetInt64(1),rd.GetString(2),rd.GetByte(3),used,received,landed,cost));
+                }
             }
-            await tx.CommitAsync(ct);return new(rows,measures,materials,lots);
+            await tx.CommitAsync(ct);return new(rows,measures,materials,lots,costs,CanViewCosts(actor)&&item.HasValue?costs.Sum(x=>x.ActualCost):null);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

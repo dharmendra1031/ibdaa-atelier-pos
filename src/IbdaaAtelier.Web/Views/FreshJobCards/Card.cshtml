@@ -55,6 +55,18 @@ else{
 <button class="btn btn-primary mt-2">@(ar?"تسجيل الاستهلاك":"Post consumption")</button>
 </form>
 }}}
+@if(Model.RecordedMaterialCost is decimal materialCost){
+<section class="border rounded p-3 mt-3 d-print-none" data-owner-cost="true">
+<h2 class="h5">@(ar?"تكلفة المواد الفعلية المسجلة":"Recorded actual material cost")</h2>
+<p class="text-secondary">@(ar?"تكلفة الاستهلاك المسجل حسب دفعة الشراء، ولا تشمل الأجور أو التكاليف غير المسجلة.":"Based on recorded usage and original purchase lots. Excludes labour and unrecorded costs; not final manufacturing cost or profit.")</p>
+<div class="table-responsive"><table class="table table-sm">
+<thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"الدفعة":"Purchase lot")</th><th>@(ar?"المستهلك":"Used")</th><th>@(ar?"تكلفة الدفعة":"Lot landed cost") (KWD)</th><th>@(ar?"التكلفة الفعلية":"Actual cost") (KWD)</th></tr></thead>
+<tbody>@foreach(var c in Model.Costs){
+<tr data-cost-code="@c.Code" data-cost-amount="@c.ActualCost.ToString("0.000",CultureInfo.InvariantCulture)"><td>@c.Code</td><td>@c.Invoice / #@c.LotId</td><td dir="ltr">@c.Used.ToString("0.000",CultureInfo.InvariantCulture) / @c.Received.ToString("0.000",CultureInfo.InvariantCulture) @Unit(c.Unit)</td><td dir="ltr">@c.LandedAmount.ToString("0.000",CultureInfo.InvariantCulture)</td><td dir="ltr">@c.ActualCost.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>
+}</tbody></table></div>
+@if(Model.Costs.Count==0){<p>@(ar?"لم يسجل استهلاك بعد":"No posted consumption yet.")</p>}
+<strong>@(ar?"إجمالي تكلفة المواد المسجلة":"Total recorded material cost"): <span data-material-cost="@materialCost.ToString("0.000",CultureInfo.InvariantCulture)" dir="ltr">@materialCost.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></strong>
+</section>}
 <p class="text-secondary">@(ar?"قماش العميل لا يخصم من مخزون المحل.":"Customer fabric is not deducted from shop inventory.")</p>
 </section>
 <script src="~/js/fresh-job-card.js" asp-append-version="true"></script>

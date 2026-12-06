@@ -163,3 +163,12 @@ s,body=req(tailor,card)
 check(s==200 and 'data-actual="CI-UI-MAT">2.500' in body and 'data-actual="CI-AQAD">2.000' in body and 'data-actual="customer">—' in body and 'data-consume=' not in body,"Actual usage readback and customer fabric isolation")
 s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-UI-MAT" data-stock-balance="14.749"' in body,"Inventory consumption reconciliation")
 print("ACTUAL CONSUMPTION HTTP PASS: matching lots, explicit posting, replay, insufficient stock, unit and role guards.")
+
+# Financial projection: the original receipt was 26 KWD / 10m and 5 KWD / 20 pieces.
+s,body=req(owner,card)
+check(s==200 and 'data-cost-code="CI-UI-MAT" data-cost-amount="6.500"' in body and 'data-cost-code="CI-AQAD" data-cost-amount="0.500"' in body and 'data-material-cost="7.000"' in body,"Actual original lot costing")
+for actor in (tailor,cashier):
+    s,body=req(actor,card)
+    check(s==200 and 'data-owner-cost=' not in body and 'data-cost-amount=' not in body and 'data-material-cost=' not in body,"Financial projection leaked")
+check(req(admin,card)[0]==403,"Admin financial access")
+print("ACTUAL COST HTTP PASS: original lot landed costs, exact 3-decimal total and owner-only financial projection.")
