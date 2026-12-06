@@ -1,6 +1,11 @@
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 53000,'Development only',1;
-DECLARE @staff int=(SELECT UserId FROM dbo.Users WHERE UserName=N'ci-http-tailor' AND EmployeeCode='CI-HTTP-T' AND Role=5 AND PermissionMask=24576 AND GrantablePermissionMask=0 AND AuthVersion=5 AND IsActive=1);
+DECLARE @staff int=(SELECT UserId FROM dbo.Users WHERE UserName=N'ci-http-tailor' AND EmployeeCode='CI-HTTP-T' AND Role=5 AND PermissionMask=24576 AND GrantablePermissionMask=0 AND AuthVersion=7 AND IsActive=1);
 IF @staff IS NULL THROW 53001,'Staff state mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EntityType=2 AND EntityId=@staff AND EventType IN(103,104,105,106))<>5 THROW 53002,'Staff audit mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EntityType=2 AND EntityId=@staff AND EventType IN(103,104,105,106))<>7 THROW 53002,'Staff audit mismatch',1;
 IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 53003,'Schema changed',1;
-PRINT 'PASS: staff creation, grant, lifecycle and five audit events; 23 tables unchanged';
+DECLARE @admin int=(SELECT UserId FROM dbo.Users WHERE UserName=N'ci-http-delegator' AND EmployeeCode='CI-HTTP-DA' AND Role=2 AND PermissionMask=3170304 AND GrantablePermissionMask=24576 AND AuthVersion=2 AND IsActive=1);
+IF @admin IS NULL THROW 53004,'Delegated Admin state mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE UserId=@admin AND EntityType=2 AND EntityId=@staff AND EventType=104)<>2 THROW 53005,'Admin delegation audit mismatch',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE UserId=@admin AND EntityType=2 AND EntityId=@staff AND EventType=104 AND JSON_VALUE(ChangesJson,'$.OldPermissions')='24576' AND JSON_VALUE(ChangesJson,'$.NewPermissions')='8192') THROW 53006,'Delegated revoke missing',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE UserId=@admin AND EntityType=2 AND EntityId=@staff AND EventType=104 AND JSON_VALUE(ChangesJson,'$.OldPermissions')='8192' AND JSON_VALUE(ChangesJson,'$.NewPermissions')='24576') THROW 53007,'Delegated grant missing',1;
+PRINT 'PASS: staff creation, grant, lifecycle, two delegated changes and exact seven audit events; 23 tables unchanged';
