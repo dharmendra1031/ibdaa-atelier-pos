@@ -10,9 +10,14 @@ public sealed record FreshOrderRegisterPage(string Search,DateTime? From,DateTim
 
 public sealed partial class FreshProductService
 {
+    // Viewing the order register is not authorization to collect money.
+    public static bool CanViewOrderRegister(FreshAuthIdentity actor)=>
+        CanCollect(actor)||((actor.Role is FreshRole.Owner or FreshRole.Admin)&&
+            FreshAuthorization.Can(actor,FreshPermission.ViewAllOrders)&&FreshAuthorization.Can(actor,FreshPermission.ViewPricesPayments));
+
     public async Task<FreshOrderRegisterPage> OrderRegisterAsync(FreshAuthIdentity actor,string? search,DateTime? from,DateTime? to,byte? status,long? before,CancellationToken ct)
     {
-        if(!CanCollect(actor))throw new UnauthorizedAccessException();
+        if(!CanViewOrderRegister(actor))throw new UnauthorizedAccessException();
         search=search?.Trim()??"";
         if(search.Length>100||before is <=0||status is <1 or >7||from?.Year<1900||to?.Year<1900||from?.Year>9998||to?.Year>9998||from>to)throw new ArgumentException("Invalid order filter.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);

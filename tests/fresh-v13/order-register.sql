@@ -10,7 +10,7 @@ BEGIN
  DECLARE @mask bigint;
  IF @@TRANCOUNT=0 THROW 53801,'Transaction required',1;
  SELECT @mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK)
- WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&34)=34 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
+ WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND ((PermissionMask&34)=34 OR (Role IN(1,2) AND (PermissionMask&3)=3)) AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
  IF @mask IS NULL THROW 53801,'Order permission required',1;
  DECLARE @pattern nvarchar(210)=N'%'+REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(@search,N''),N'~',N'~~'),N'%',N'~%'),N'_',N'~_'),N'[',N'~[')+N'%';
  DECLARE @start datetime2(0)=DATEADD(hour,-3,CONVERT(datetime2(0),@from)),@end datetime2(0)=DATEADD(hour,-3,DATEADD(day,1,CONVERT(datetime2(0),@to)));

@@ -69,10 +69,14 @@ print("DASHBOARD HTTP PASS: real orders, scoped financial totals and isolated ta
 # Actual invoice, date filtering and role isolation.
 for b in (owner,cashier):
     s,body=req(b,"/FreshAuth/Pos/Orders?"+urllib.parse.urlencode({"search":ready_order["invoiceNumber"]}))
-    check(s==200 and 'data-register-invoice="'+ready_order["invoiceNumber"]+'"' in body,"Order register invoice search")
+    check(s==200 and 'data-register-invoice="'+ready_order["invoiceNumber"]+'"' in body,"Order register invoice search (HTTP "+str(s)+")")
     s,body=req(b,"/FreshAuth/Pos/Orders?search=CI-NO-ORDER-ABC")
     check(s==200 and 'data-register-empty="true"' in body,"Order register empty state")
     s,body=req(b,"/FreshAuth/Pos/Orders?from=2000-01-01&to=2000-01-02")
     check(s==200 and 'data-register-empty="true"' in body,"Date range search")
+# Owner may read the register but must not gain cashier payment authority.
+check(req(owner,"/FreshAuth/Pos/Payment?invoice="+ready_order["invoiceNumber"])[0]==403,"Owner operational payment denied")
+s,body=req(owner,"/FreshAuth/Pos/Orders?search="+ready_order["invoiceNumber"])
+check(s==200 and 'View only' in body and 'asp-action="Payment"' not in body and '/FreshAuth/Pos/Payment?invoice=' not in body,"Owner register is read only")
 check(req(tailor,"/FreshAuth/Pos/Orders")[0]==403,"Tailor order register denied")
 print("ORDER REGISTER HTTP PASS: actual invoice, date and empty filters, owner/cashier scope, tailor denial.")
