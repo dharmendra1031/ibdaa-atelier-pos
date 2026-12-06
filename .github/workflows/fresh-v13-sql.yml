@@ -12,6 +12,8 @@ on:
       - 'src/IbdaaAtelier.Web/Controllers/FreshCustomersController.cs'
       - 'src/IbdaaAtelier.Web/Controllers/FreshProductsController.cs'
       - 'src/IbdaaAtelier.Web/Controllers/FreshPosController.cs'
+      - 'src/IbdaaAtelier.Web/Controllers/FreshJobCardsController.cs'
+      - 'src/IbdaaAtelier.Web/Views/FreshJobCards/**'
       - 'src/IbdaaAtelier.Web/Views/FreshPos/**'
       - 'src/IbdaaAtelier.Web/Views/FreshProducts/**'
       - 'src/IbdaaAtelier.Web/Views/FreshCustomers/**'

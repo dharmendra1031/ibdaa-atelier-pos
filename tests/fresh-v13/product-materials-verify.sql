@@ -12,3 +12,8 @@ DECLARE @planItem bigint=(SELECT OrderItemId FROM dbo.OrderItemMaterials WHERE M
 IF @planItem IS NULL OR (SELECT COUNT(*) FROM dbo.OrderItemMaterials)<>3 OR NOT EXISTS(SELECT 1 FROM dbo.OrderItemMaterials WHERE OrderItemId=@planItem AND MaterialCode='CI-UI-MAT' AND PlannedQuantity=2.375) OR NOT EXISTS(SELECT 1 FROM dbo.OrderItemMaterials WHERE OrderItemId=@planItem AND MaterialCode='CI-AQAD' AND PlannedQuantity=2) OR NOT EXISTS(SELECT 1 FROM dbo.OrderItemMaterials WHERE OrderItemId=@planItem AND MaterialId IS NULL AND Name=N'Customer linen' AND PlannedQuantity=3.250) THROW 53404,'Order material snapshots mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderItemId=@planItem AND AssignedTailorId IS NOT NULL) OR (SELECT COUNT(*) FROM dbo.MaterialStockMovements)<>9 THROW 53404,'Assignment or stock isolation mismatch',1;
 PRINT 'PASS: actual booked material plan, tailor assignment, no premature stock deduction';
+
+IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderItemId=@planItem AND ProductionStatus=4) THROW 53505,'Job status mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=138 AND OrderItemId=@planItem AND Remarks=N'Production.TailorStatus')<>3 OR EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE EventType=138 AND OrderItemId=@planItem AND NewStatus<>OldStatus+1) THROW 53505,'Production audit mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.MaterialStockMovements)<>9 THROW 53505,'Premature stock posting',1;
+PRINT 'PASS: tailor transitions and three audits, stock unchanged';

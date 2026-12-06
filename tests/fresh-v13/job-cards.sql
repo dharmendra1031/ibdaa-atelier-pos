@@ -12,7 +12,7 @@ BEGIN
  IF @role IS NULL OR NOT ((@role=5 AND (@mask&8192)=8192) OR (@role IN(1,2) AND (@mask&1)=1)) THROW 53502,'Job card permission required',1;
  -- Material and measurement projections are scoped to the same authorized item.
  IF @item IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND o.OrderStatus<>7) THROW 53501,'Job card unavailable',1;
- SELECT TOP(100) i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr
+ SELECT TOP(100) i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr,o.CustomerName,o.CustomerNameAr,CONVERT(binary(8),i.RowVersion)
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
  WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@item IS NULL OR i.OrderItemId=@item) AND (@before IS NULL OR i.OrderItemId<@before)
  ORDER BY i.OrderItemId DESC;
@@ -25,3 +25,25 @@ BEGIN
 END;
 GO
 GRANT EXECUTE ON dbo.FreshJobCards TO ibdaa_ci_catalogue;
+
+GO
+-- Fresh booking stages: 1 New, 2 Received, 3 In tailoring, 4 Ready for QC.
+CREATE OR ALTER PROCEDURE dbo.FreshUpdateTailorJob @actor int,@version int,@item bigint,@expected binary(8),@next tinyint
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
+ IF @@TRANCOUNT=0 OR @item IS NULL OR @expected IS NULL OR @next IS NULL OR @next NOT BETWEEN 2 AND 4 THROW 53501,'Invalid job status',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=5 AND IsActive=1 AND (PermissionMask&24576)=24576 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53502,'Tailor permission required',1;
+ DECLARE @order bigint,@old tinyint,@rv binary(8);
+ SELECT @order=i.OrderId,@old=i.ProductionStatus,@rv=i.RowVersion
+ FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
+ WHERE i.OrderItemId=@item AND i.AssignedTailorId=@actor AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3);
+ IF @order IS NULL THROW 53504,'Job unavailable',1;
+ IF @old=@next RETURN;
+ IF @rv<>@expected OR @old NOT BETWEEN 1 AND 3 OR @next<>@old+1 THROW 53503,'Invalid or stale transition',1;
+ UPDATE dbo.OrderItems SET ProductionStatus=@next WHERE OrderItemId=@item;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks)
+ VALUES(@actor,138,7,@order,@order,@item,@old,@next,N'Production.TailorStatus');
+END;
+GO
+GRANT EXECUTE ON dbo.FreshUpdateTailorJob TO ibdaa_ci_catalogue;
