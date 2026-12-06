@@ -14,8 +14,14 @@ public sealed partial class FreshProductService
     public async Task<FreshDeliverySettingsPage?> DeliverySettingsAsync(FreshAuthIdentity actor,byte operation,byte? country,string? expected,short? days,decimal? shipping,byte? mask,string? holidays,CancellationToken ct)
     {
         if(!CanManageSettings(actor))throw new UnauthorizedAccessException();
-        if(operation>2||(operation==1&&(country is null||days is null||days<1||days>180||expected?.Length!=64||shipping is <0 or >999999999999999.999m||(shipping.HasValue&&decimal.Round(shipping.Value,3)!=shipping.Value)))||
-           (operation==2&&(mask is null||mask<1||mask>127||expected?.Length!=16||holidays is null||holidays.Length>4000)))throw new ArgumentException("Invalid delivery settings.");
+        if((operation==1&&(country is null||days is null||days<1||days>180||expected?.Length!=64||shipping is <0 or >999999999999999.999m||(shipping.HasValue&&decimal.Round(shipping.Value,3)!=shipping.Value)))||
+           operation>2)throw new ArgumentException("Invalid delivery settings.");
+        if(operation==2){
+            if(mask is null||mask<1||mask>127)throw new ArgumentException("Invalid working-day mask.");
+            if(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit))throw new ArgumentException("Invalid calendar version; reload.");
+            if(holidays is null||holidays.Length>4000)throw new ArgumentException("Invalid holiday list.");
+            expected=expected.ToUpperInvariant();
+        }
         string? json=null;
         if(operation==2){
             var dates=holidays!.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
@@ -42,7 +48,7 @@ public sealed partial class FreshProductService
                 var raw=rd.IsDBNull(2)?"[]":rd.GetString(2);string holidayText;
                 try{holidayText=string.Join("\n",JsonSerializer.Deserialize<string[]>(raw)??[]);}
                 catch(JsonException){throw new ArgumentException("Existing holiday format requires review.");}
-                var version=rd.GetString(3);var confirmed=rd.GetBoolean(4);
+                var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(3));var confirmed=rd.GetBoolean(4);
                 var countries=new List<FreshCountryPolicy>();var terminals=new List<FreshTerminalLabel>();
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))countries.Add(new(rd.GetByte(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetInt16(4),rd.IsDBNull(5)?null:rd.GetDecimal(5),rd.GetString(6)));

@@ -587,12 +587,15 @@ check(req(owner_browser,save,dict(country,expected=hidden(kw,"expected"),days="1
 s,_,markup=req(owner_browser,settings)
 check(s==200,"Reload settings before calendar edit")
 cal=re.search(r'<form[^>]*action="[^"]*/SaveWorkingCalendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
-calendar={"expected":hidden(cal,"expected"),"workingDays":["0","1","2","3","4","5"],"holidays":"2027-01-01","confirmed":"true","__RequestVerificationToken":token(cal)}
+calendar={"calendarVersion":hidden(cal,"calendarVersion"),"workingDays":["0","1","2","3","4","5"],"holidays":"2027-01-01","confirmed":"true","__RequestVerificationToken":token(cal)}
 savecal="/FreshAuth/Products/SaveWorkingCalendar"
+check(re.fullmatch(r"[0-9A-F]{16}",calendar["calendarVersion"]) is not None,"Calendar form must emit exactly eight rowversion bytes in hex; length="+str(len(calendar["calendarVersion"])))
+check(req(owner_browser,savecal,dict(calendar,calendarVersion="Z"*16))[0]==400,"Malformed version accepted")
+check(req(owner_browser,savecal,dict(calendar,workingDays=[]))[0]==400,"Empty working week accepted")
 check(req(owner_browser,savecal,dict(calendar,holidays="2027-02-30"))[0]==400,"Invalid holiday accepted")
 check(req(owner_browser,savecal,dict(calendar,confirmed="false"))[0]==400,"Unconfirmed calendar")
 status,_,reply=req(owner_browser,savecal,calendar)
-safe=reply if reply in ("Confirm valid working days.","Invalid delivery settings.","Enter unique holiday dates as YYYY-MM-DD.","Invalid delivery policy or calendar.","Calendar changed; reload.") else "(response withheld)"
+safe=reply if reply in ("Confirm valid working days.","Invalid delivery settings.","Invalid working-day mask.","Invalid calendar version; reload.","Invalid holiday list.","Enter unique holiday dates as YYYY-MM-DD.","Invalid delivery policy or calendar.","Calendar changed; reload.") else "(response withheld)"
 check(status==302,"Calendar save HTTP "+str(status)+" "+safe)
 s,_,markup=req(owner_browser,settings)
 check(s==200 and "2027-01-01" in markup,"Saved holiday missing")

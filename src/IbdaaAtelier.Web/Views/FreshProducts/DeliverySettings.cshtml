@@ -21,7 +21,7 @@
 <p class="small mt-2">@(ar?"الحقل الفارغ يعني أن الرسوم غير محددة؛ الصفر يعني شحناً مجانياً.":"Blank shipping means not configured; zero means free shipping.")</p>
 <h2 class="h5 mt-3">@(ar?"تقويم العمل":"Working calendar")</h2>
 <form method="post" asp-action="SaveWorkingCalendar" asp-antiforgery="true">
-<input type="hidden" name="expected" value="@Model.Version"/>
+<input type="hidden" name="calendarVersion" value="@Model.Version"/>
 <div class="d-flex flex-wrap gap-3">
 @for(var n=0;n<7;n++){<label><input type="checkbox" name="workingDays" value="@n" checked="@((Model.Mask&(1<<n))!=0)"/> @labels[n]</label>}
 </div>

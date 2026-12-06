@@ -129,3 +129,7 @@ V46 actual register CI 4/4 passed. Third SRS tab t.3r5kgbm8llmf updated with twe
 ### V47 calendar acceptance correction
 
 Initial V47 fresh SQL CI failed at Calendar save after successful country-policy tests; HTTP response was not recorded, so exact cause is unconfirmed. Add restricted-principal SQL calendar preflight with rollback, fresh form reload, browser-style repeated checkbox submission (six working days), persisted holiday readback, and allowlisted error diagnostics. Keep single-day SQL validation and all authorization/stale-version guards. Third tab now explicitly calls for garment-based automatic assignment: configure category skills for the appropriate Moroccan and Indian tailors, not nationality as an authorization rule. Step 1 remains open. No schema changes.
+
+### V47 application correction
+
+The second CI proved restricted SQL calendar DML succeeds, but HTTP returned 400 Invalid delivery settings. Calendar form now posts a dedicated calendarVersion field, bound explicitly from the form. SQL returns the raw eight-byte rowversion; application formats uppercase hexadecimal and validates exact length and hex characters, SQL compares converted binary bytes. Individual validation errors distinguish mask, version and holiday failures; tests require canonical token and reject malformed token and empty working week. Stale checking remains intact. Exact original invalid field is not proven by prior logs. New acceptance pending.

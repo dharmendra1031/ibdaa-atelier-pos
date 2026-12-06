@@ -14,7 +14,7 @@ BEGIN
  THROW 52802,'Settings permission required',1;
  IF @operation=0
  BEGIN
-   SELECT StoreCode,WorkingDaysMask,JSON_QUERY(SettingsJson,'$.holidays'),CONVERT(varchar(16),RowVersion,2),CASE WHEN JSON_VALUE(SettingsJson,'$.calendarConfirmed')='true' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END FROM dbo.ShopSettings WHERE SettingsId=1;
+   SELECT StoreCode,WorkingDaysMask,JSON_QUERY(SettingsJson,'$.holidays'),CONVERT(binary(8),RowVersion),CASE WHEN JSON_VALUE(SettingsJson,'$.calendarConfirmed')='true' THEN CAST(1 AS bit) ELSE CAST(0 AS bit) END FROM dbo.ShopSettings WHERE SettingsId=1;
    SELECT CountryId,CountryCode,Name,NameAr,DeliveryDays,ShippingCharge,
      CONVERT(varchar(64),HASHBYTES('SHA2_256',CONCAT(DeliveryDays,'|',ShippingCharge)),2)
      FROM dbo.Countries WHERE IsActive=1 ORDER BY CASE WHEN CountryCode='KW' THEN 0 ELSE 1 END,CountryCode;
@@ -39,9 +39,9 @@ BEGIN
    IF (SELECT COUNT(*) FROM OPENJSON(@holidays))>180 OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR LEN([value])<>10 OR TRY_CONVERT(date,[value],23) IS NULL OR CONVERT(varchar(10),TRY_CONVERT(date,[value],23),23)<>[value])
       OR EXISTS(SELECT [value] FROM OPENJSON(@holidays) GROUP BY [value] HAVING COUNT(*)>1)
      THROW 52801,'Invalid holiday dates',1;
-   DECLARE @oldMask tinyint,@settings nvarchar(max),@oldVersion varchar(16);
-   SELECT @oldMask=WorkingDaysMask,@settings=SettingsJson,@oldVersion=CONVERT(varchar(16),RowVersion,2) FROM dbo.ShopSettings WITH(UPDLOCK,HOLDLOCK) WHERE SettingsId=1;
-   IF @oldVersion IS NULL OR @oldVersion<>@expected THROW 52803,'Calendar changed; reload',1;
+   DECLARE @oldMask tinyint,@settings nvarchar(max),@oldVersion binary(8);
+   SELECT @oldMask=WorkingDaysMask,@settings=SettingsJson,@oldVersion=RowVersion FROM dbo.ShopSettings WITH(UPDLOCK,HOLDLOCK) WHERE SettingsId=1;
+   IF @oldVersion IS NULL OR DATALENGTH(@expected)<>16 OR TRY_CONVERT(binary(8),@expected,2) IS NULL OR @oldVersion<>TRY_CONVERT(binary(8),@expected,2) THROW 52803,'Calendar changed; reload',1;
    DECLARE @oldHolidays nvarchar(max)=JSON_QUERY(@settings,'$.holidays');
    IF @oldMask=@mask AND @oldHolidays=@holidays AND JSON_VALUE(@settings,'$.calendarConfirmed')='true' RETURN;
    UPDATE dbo.ShopSettings SET WorkingDaysMask=@mask,SettingsJson=JSON_MODIFY(JSON_MODIFY(SettingsJson,'$.holidays',JSON_QUERY(@holidays)),'$.calendarConfirmed',CAST(1 AS bit)) WHERE SettingsId=1;

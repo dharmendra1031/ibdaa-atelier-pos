@@ -326,13 +326,13 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveWorkingCalendar(string expected,int[] workingDays,string? holidays,bool confirmed,CancellationToken ct)
+    public async Task<IActionResult> SaveWorkingCalendar([FromForm] string calendarVersion,[FromForm] int[] workingDays,[FromForm] string? holidays,[FromForm] bool confirmed,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
         if(!ModelState.IsValid||!confirmed||workingDays is null||workingDays.Length is <1 or >7||workingDays.Any(x=>x<0||x>6)||workingDays.Distinct().Count()!=workingDays.Length)return BadRequest("Confirm valid working days.");
         var mask=(byte)workingDays.Sum(x=>1<<x);
-        try{await products.DeliverySettingsAsync(actor,2,null,expected,null,null,mask,holidays??"",ct);return RedirectToAction(nameof(DeliverySettings));}
+        try{await products.DeliverySettingsAsync(actor,2,null,calendarVersion,null,null,mask,holidays??"",ct);return RedirectToAction(nameof(DeliverySettings));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){return Conflict("Calendar changed; reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
