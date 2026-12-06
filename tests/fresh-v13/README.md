@@ -191,3 +191,5 @@ Reuse MaterialStockMovements with movement type 5 and an OrderItemMaterialId for
 
 ## V64: owner recorded actual material cost
 Read actual consumption by job and original purchase lot, with original allocated purchase amount plus landed expenses. Aggregate used quantity per lot for the job, calculate proportional cost in decimal, round once per job/lot to 0.001 KWD away from zero, sum rounded amounts. Display on owner job card only; SQL role and explicit financial permission gate the monetary result set, and the view excludes it from printing. This is a provisional reporting allocation, not a final cost ledger: job/lot rounding reconciliation across multiple jobs, wastage allocation, reversal, final close and wage policy remain pending. No automatic wages or payroll, no new table or financial posting. Customer-provided fabric is excluded from shop cost. Original SRS remains read-only.
+
+V63 SQL CI correction: split ADD COLUMN, constraint and filtered index into separate SQL Server batches to resolve Msg 207 during fresh install. No business rule or test weakened.

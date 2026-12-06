@@ -3,11 +3,13 @@ SET QUOTED_IDENTIFIER ON;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 53500,'Development only',1;
 GO
 IF COL_LENGTH('dbo.MaterialStockMovements','OrderItemMaterialId') IS NULL
-BEGIN
  ALTER TABLE dbo.MaterialStockMovements ADD OrderItemMaterialId bigint NULL REFERENCES dbo.OrderItemMaterials(OrderItemMaterialId);
+GO
+IF OBJECT_ID(N'dbo.CK_MaterialStock_OrderPlan',N'C') IS NULL
  ALTER TABLE dbo.MaterialStockMovements ADD CONSTRAINT CK_MaterialStock_OrderPlan CHECK((MovementType=5 AND OrderItemMaterialId IS NOT NULL) OR (MovementType<>5 AND OrderItemMaterialId IS NULL));
+GO
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.MaterialStockMovements') AND name=N'IX_MaterialStock_OrderPlan')
  CREATE INDEX IX_MaterialStock_OrderPlan ON dbo.MaterialStockMovements(OrderItemMaterialId) INCLUDE(QuantityDelta) WHERE OrderItemMaterialId IS NOT NULL;
-END;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshJobCards @actor int,@version int,@item bigint=NULL,@before bigint=NULL
 AS
