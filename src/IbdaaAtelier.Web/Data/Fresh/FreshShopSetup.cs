@@ -43,7 +43,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@paper",SqlDbType.TinyInt).Value=(object?)paper??DBNull.Value;
             cmd.Parameters.Add("@terminalId",SqlDbType.Int).Value=(object?)terminalId??DBNull.Value;
             cmd.Parameters.Add("@configuredCode",SqlDbType.VarChar,20).Value=(object?)configuredCode??DBNull.Value;
-            cmd.Parameters.Add("@brand",SqlDbType.NVarChar,-1).Value=brand is null?DBNull.Value:(object)System.Text.Json.JsonSerializer.Serialize(brand,new System.Text.Json.JsonSerializerOptions{PropertyNamingPolicy=System.Text.Json.JsonNamingPolicy.CamelCase});
+            cmd.Parameters.Add("@brand",SqlDbType.NVarChar,-1).Value=brand is null?DBNull.Value:(object)System.Text.Json.JsonSerializer.Serialize(new {name=brand.Name,nameAr=brand.NameAr,address=brand.Address,addressAr=brand.AddressAr,mobile=brand.Mobile,email=brand.Email,footer=brand.Footer});
             FreshShopSetupPage? result=null;
             if(operation==0){
                 await using var rd=await cmd.ExecuteReaderAsync(ct);
