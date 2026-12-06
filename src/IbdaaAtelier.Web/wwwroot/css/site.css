@@ -1690,3 +1690,10 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
         --bs-table-bg:#fff;--bs-table-color:#111;
     }
 }
+
+/* Live operational dashboard; use the shared website palette. */
+.fresh-kpi-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px;}
+.fresh-kpi {background:var(--atelier-surface);border:1px solid var(--atelier-border);border-radius:10px;padding:17px;display:flex;flex-direction:column;gap:9px;min-width:0;}
+.fresh-kpi>small {color:var(--atelier-muted);font-size:.85rem;}
+.fresh-kpi strong {color:var(--atelier-primary);font-size:1.65rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.fresh-kpi strong small {font-size:.7rem;font-weight:500;}

@@ -44,11 +44,12 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
     }
 
     [HttpGet]
-    public IActionResult Workspace()
+    public async Task<IActionResult> Workspace([FromServices] FreshProductService products,CancellationToken ct)
     {
         var identity=FreshHttpSession.Read(User);
         if(identity is null) return Challenge(FreshHttpSession.Scheme);
-        return View(identity);
+        try { ViewData["Dashboard"]=await products.DashboardAsync(identity,ct); return View(identity); }
+        catch(UnauthorizedAccessException) { return StatusCode(403); }
     }
 
     [HttpPost,ValidateAntiForgeryToken]

@@ -53,3 +53,15 @@ check(req(cashier,book_path,dict(ready_form,requestKey=str(uuid.uuid4())))[0]==4
 s,body=req(cashier,"/FreshAuth/Pos/Payment?invoice="+ready_order["invoiceNumber"]);check(s==200 and 'data-order-ready="true"' in body,"Ready-made no tailor required")
 s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-READY" data-stock-balance="1.000"' in body,"Ready-made balance")
 print("READY-MADE HTTP PASS: received 3, sold 2 once, oversell rollback, no tailor, one left.")
+
+# Test actual dashboard after the ready-made sale, not just empty fixture markup.
+for b in (owner,cashier):
+    s,body=req(b,"/FreshAuth/Workspace")
+    check(s==200 and 'data-dashboard-invoice="'+ready_order["invoiceNumber"]+'"' in body,"Recent order dashboard")
+    check(re.search(r'data-kpi="open-orders">[1-9][0-9]*</strong>',body) is not None,"Live open orders")
+    check('data-kpi="collection"' in body and 'data-kpi="outstanding"' in body,"Financial KPIs")
+tailor=client(".tailor")
+s,body=req(tailor,"/FreshAuth/Workspace")
+check(s==200 and 'data-dashboard-tailor="true"' in body and 'data-kpi="assigned"' in body,"Tailor workload")
+check('data-dashboard-invoice=' not in body and 'data-kpi="collection"' not in body and 'data-kpi="outstanding"' not in body,"Tailor dashboard financial isolation")
+print("DASHBOARD HTTP PASS: real orders, scoped financial totals and isolated tailor workload.")
