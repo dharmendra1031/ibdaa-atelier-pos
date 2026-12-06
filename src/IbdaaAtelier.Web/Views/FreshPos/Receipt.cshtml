@@ -4,7 +4,10 @@
 @{ViewData["Title"]="Customer receipt / إيصال العميل";string Money(decimal d)=>FreshReceipt.Money(d);}
 <section class="card p-3" data-receipt="@Model.Invoice">
 <div class="d-print-none"><a asp-action="Payment" asp-route-invoice="@Model.Invoice">Back to order / العودة للطلب</a> · <a asp-action="ReceiptPdf" asp-route-id="@ViewData["OrderId"]" asp-route-paper="a4">A4 PDF</a> · <a asp-action="ReceiptPdf" asp-route-id="@ViewData["OrderId"]" asp-route-paper="80mm">80mm PDF</a></div>
-<h1 class="h3">IBDAA Atelier — @Model.Invoice</h1>
+<header class="mb-3" data-receipt-shop="true"><h1 class="h3">@Model.Brand.Name / @Model.Brand.NameAr</h1>
+<p class="mb-1">@Model.Brand.Address @Model.Brand.AddressAr</p>
+<p class="mb-1" dir="ltr">@Model.Brand.Mobile @Model.Brand.Email</p>
+<strong dir="ltr">@Model.Invoice</strong></header>
 <p>@Model.Customer / @Model.CustomerAr · <span dir="ltr">@Model.Mobile</span></p>
 <p>Order / الطلب: @Model.Created.AddHours(3).ToString("yyyy-MM-dd") · Due / الموعد: @Model.Due.ToString("yyyy-MM-dd")</p>
 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Item / المنتج</th><th>Size / Colour</th><th>Qty</th><th>KWD / Unit</th><th>KWD</th></tr></thead><tbody>
@@ -16,4 +19,5 @@
 </tbody></table>
 <p>@Model.PaymentStatus</p>
 <table class="table table-sm"><thead><tr><th>Payment / الدفع</th><th>Date / التاريخ</th><th>KWD</th></tr></thead><tbody>@foreach(var p in Model.Payments){<tr><td>@(p.Kind==2?"Refund / استرداد ":"") @FreshReceipt.Method(p.Method)</td><td>@p.At.AddHours(3).ToString("yyyy-MM-dd HH:mm")</td><td>@Money(p.Kind==2?-p.Amount:p.Amount)</td></tr>}</tbody></table>
+<p class="mt-3" style="white-space:pre-wrap">@Model.Brand.Footer</p>
 </section>

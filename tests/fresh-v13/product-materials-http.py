@@ -300,6 +300,7 @@ s,body=req(cashier,ship_page);check(s==200 and 'data-shipment-status="6"' in bod
 # Customer receipt is scoped and omits all measurements, material usage and financial cost.
 receipt="/FreshAuth/Pos/Receipt?id="+str(order["id"])
 s,body=req(cashier,receipt);check(s==200 and 'data-receipt-balance="0.000"' in body and 'data-receipt="'+order["invoiceNumber"]+'"' in body,"Paid receipt")
+check("IBDAA Atelier CI" in body and "CI Shop Address" in body and "CI Receipt Footer" in body and "receipt@example.test" in body,"Receipt uses configured shop details")
 check("100.25" not in body and "Customer linen" not in body and "CI-UI-MAT" not in body and "Recorded labour" not in body,"Receipt privacy")
 check(req(tailor,receipt)[0]==403,"Tailor receipt denied")
 s,body=req(cashier,"/FreshAuth/Pos/Receipt?id="+str(sa_order["id"]));check(s==200 and 'data-receipt-total="'+format(Decimal(str(sa_order["grandTotal"])),".3f")+'"' in body and 'data-receipt-balance="0.000"' in body,"GCC paid receipt")

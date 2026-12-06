@@ -10,6 +10,7 @@ public sealed record FreshReceiptLine(string Name,string NameAr,string Size,stri
 public sealed record FreshReceiptPayment(long Id,byte Kind,byte Method,decimal Amount,DateTime At,decimal? Tendered,decimal? Change);
 public sealed record FreshReceipt(string Invoice,string Customer,string CustomerAr,string Mobile,DateTime Created,DateTime Due,decimal Subtotal,decimal Discount,decimal Shipping,decimal Total,byte Status,IReadOnlyList<FreshReceiptLine> Lines,IReadOnlyList<FreshReceiptPayment> Payments)
 {
+    public FreshReceiptBrand Brand {get;init;}=FreshReceiptBrand.Default;
     public decimal Refunded=>Payments.Where(p=>p.Kind==2).Sum(p=>p.Amount);
     public decimal Received=>Payments.Where(p=>p.Kind is 1 or 4).Sum(p=>p.Amount)-Refunded;
     public decimal Outstanding=>Status==7?0:Math.Max(0,Total-Received);
@@ -22,8 +23,8 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         var header=data.Header.NewRow();
         header["OrderNumber"]=Invoice;header["OrderDate"]=Created.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture);
         header["DeliveryDate"]=Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture);
-        header["BusinessName"]="IBDAA Atelier";header["BusinessNameAr"]="إبداع أتيليه";
-        foreach(var field in new[]{"ShopAddress","ShopAddressAr","ShopMobile","ShopEmail","ReceiptFooter","LogoMime"})header[field]="";
+        header["BusinessName"]=Brand.Name;header["BusinessNameAr"]=Brand.NameAr;
+        header["ShopAddress"]=Brand.Address;header["ShopAddressAr"]=Brand.AddressAr;header["ShopMobile"]=Brand.Mobile;header["ShopEmail"]=Brand.Email;header["ReceiptFooter"]=Brand.Footer;header["LogoMime"]="";
         header["CustomerName"]=Customer;header["CustomerNameAr"]=CustomerAr;header["CustomerMobile"]=Mobile;
         header["Total"]=Money(Total);header["Paid"]=Money(Received);header["Refunded"]=Money(Refunded);header["Balance"]=Money(Outstanding);header["PaymentStatus"]=PaymentStatus;
         header["Logo"]=DBNull.Value;data.Header.Rows.Add(header);
@@ -117,7 +118,7 @@ public sealed partial class FreshProductService
             {
                 if(await r.ReadAsync(ct))
                 {
-                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments);
+                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11)};
                     await r.NextResultAsync(ct);
                     while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)));
                     await r.NextResultAsync(ct);

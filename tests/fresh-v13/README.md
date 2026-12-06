@@ -217,3 +217,6 @@ Read-only FreshDashboard procedure and existing catalogue service provide actual
 
 ## Daily operations UI
 A paginated, database-backed Orders & Payments register replaces exact-invoice-only menu navigation. Search invoice or (with contact permission) name/mobile; filter Kuwait-local creation dates and order status; open existing payment/receipt/dispatch workflow. Same authorization and ledger rules, no added table. Customer/product registers show empty states and page counts, job cards show page-scoped stage counts, inventory has section navigation and listed low-stock counts, purchase has exact three-decimal entered landed-cost preview (not a posting calculation), payment has amount panels. HTTP tests exercise actual order search; browser visual acceptance, all remaining individual screens and client catalogue approval remain open.
+
+## Client receipt details
+Owner's Shop setup now accepts confirmed bilingual business name/address, mobile, email and receipt footer, stored in existing ShopSettings.SettingsJson with rowversion and audit. Customer receipt HTML and RDLC dataset read the same configured details. No fabricated address, logo or contact. Historical monetary data is unchanged; reprints use current shop details, not a historical branding snapshot. Logo, original sample comparison and actual printer acceptance remain pending. No new tables.
