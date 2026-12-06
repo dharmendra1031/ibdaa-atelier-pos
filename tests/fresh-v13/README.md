@@ -176,3 +176,6 @@ Show active product suggestions, quantity per garment multiplied by the current 
 
 ## V59: order material planning
 Use the existing authorized Cashier session for POS acceptance (Owner fixture lacks CreateOrder). Show active shop material choices including extras, allow quantity changes and separate customer fabric in metres. Store immutable order-item material snapshots in one additional table, inside the same booking transaction. Existing request idempotency and tailor assignment preserved. No stock deduction or cost posting, no cart-wide reservation, no ready-made stock deduction, no production upgrade migration. Fresh schema 30 tables.
+
+## V60: assigned tailor job cards
+Read-only, bilingual assigned jobs list and printable item-level job card using existing order, measurement and material snapshots. Scoped SQL procedure checks current account, auth version, role, explicit permission and assignment; owner/admin oversight requires ViewAllOrders. No customer contact, selling price, wage, purchase cost or profit fields. No new table. This does not change production statuses, consume stock or mark QC complete. Browser printing is a job-card convenience, not the final customer invoice renderer.

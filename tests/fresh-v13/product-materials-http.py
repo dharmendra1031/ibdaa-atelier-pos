@@ -79,3 +79,18 @@ check(req(cashier,"/FreshAuth/Pos/Book",dict(book,payload=json.dumps([bad])))[0]
 s,body=req(cashier,"/FreshAuth/Pos/Book",book);check(s==200,"Material booking status "+str(s));order=json.loads(body)
 s,body=req(cashier,"/FreshAuth/Pos/Book",book);check(s==200 and json.loads(body)["id"]==order["id"] and json.loads(body)["replayed"],"Material booking replay")
 print("ORDER MATERIAL PLAN HTTP PASS: modified fabric, extra accessory, customer fabric and booking replay.")
+
+# Actual material order must be visible to the assigned tailor without cost fields.
+job="/FreshAuth/JobCards/Index"
+tailor=client(".tailor")
+s,body=req(tailor,job);check(s==200,"Assigned jobs")
+match=re.search(r'data-job-invoice="'+re.escape(order["invoiceNumber"])+r'" data-job-id="(\d+)"',body)
+check(match is not None,"New job missing from assigned tailor dashboard")
+card="/FreshAuth/JobCards/Card?id="+match.group(1)
+s,body=req(tailor,card);check(s==200 and 'data-job-material="CI-UI-MAT"' in body and 'data-job-material="CI-AQAD"' in body and 'data-job-material="customer"' in body and "Customer linen" in body and "2.375" in body and "100.25" in body,"Job card snapshot")
+check("96598760001" not in body and "KWD" not in body and "UnitPrice" not in body,"Job card leaked contact or financial values")
+check(req(tailor,"/FreshAuth/JobCards/Card?id=9223372036854775807")[0]==404,"Unknown job access")
+check(req(cashier,card)[0]==403,"Cashier job card permission")
+check(req(admin,card)[0]==403,"Admin without order permission")
+s,body=req(owner,card);check(s==200,"Owner oversight")
+print("JOB CARD HTTP PASS: assigned tailor list, measurements, materials, owner oversight and restricted access.")

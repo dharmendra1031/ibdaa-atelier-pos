@@ -1,0 +1,54 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+
+namespace IbdaaAtelier.Web.Data.Fresh;
+
+public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr);
+public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text);
+public sealed record FreshJobMaterial(string? Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal Quantity,bool CustomerSupplied);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,IReadOnlyList<FreshJobMaterial> Materials);
+
+public sealed class FreshJobCardService
+{
+    private readonly string cs;
+    public FreshJobCardService(string connectionString)
+    {
+        var b=new SqlConnectionStringBuilder(connectionString);
+        if(b.InitialCatalog!="IbdaaAtelier_Fresh_Dev"||b.IntegratedSecurity||b.UserID!="ibdaa_ci_catalogue")
+            throw new InvalidOperationException("Isolated catalogue connection required.");
+        cs=connectionString;
+    }
+    public static bool CanRead(FreshAuthIdentity actor)=>
+        actor.Role==FreshRole.Tailor?FreshAuthorization.Can(actor,FreshPermission.ViewAssignedItems):
+        (actor.Role is FreshRole.Owner or FreshRole.Admin)&&FreshAuthorization.Can(actor,FreshPermission.ViewAllOrders);
+
+    private static string? Optional(SqlDataReader rd,int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
+
+    public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct)
+    {
+        if(!CanRead(actor))throw new UnauthorizedAccessException();
+        if(item is <=0||before is <=0||item.HasValue&&before.HasValue)throw new ArgumentException("Invalid job card.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshJobCards",conn,tx){CommandType=CommandType.StoredProcedure};
+            cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+            cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=(object?)item??DBNull.Value;
+            cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
+            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var materials=new List<FreshJobMaterial>();
+            await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            {
+                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))materials.Add(new(Optional(rd,0),rd.GetString(1),Optional(rd,2),Optional(rd,3),Optional(rd,4),rd.GetByte(5),rd.GetDecimal(6),rd.GetBoolean(7)));
+            }
+            await tx.CommitAsync(ct);return new(rows,measures,materials);
+        }
+        catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}
+    }
+}

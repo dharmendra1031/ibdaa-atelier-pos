@@ -1,0 +1,25 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshJobPage
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";var r=Model.Rows.Single();
+ ViewData["Title"]=ar?"بطاقة العمل":"Tailor job card";
+ string Unit(byte u)=>u switch{1=>ar?"متر":"Meter",2=>ar?"قطعة":"Piece",_=>ar?"بكرة":"Spool"};
+}
+<section class="card p-3" data-job-card="@r.Id">
+<div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>
+<h1 class="h3">@ViewData["Title"] — @r.Invoice</h1>
+<div class="row">
+<div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size:r.Size) · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour:r.Colour)</p></div>
+<div class="col-md-6"><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</p></div>
+</div>
+@if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
+<h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
+<table class="table table-sm"><tbody>@foreach(var m in Model.Measurements){<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td></tr>}</tbody></table>
+@if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
+<h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
+<table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المصدر":"Source")</th><th>@(ar?"الكمية الإجمالية":"Total quantity")</th></tr></thead>
+<tbody>@foreach(var m in Model.Materials){<tr data-job-material="@(m.Code??"customer")"><td>@m.Code @(ar?m.NameAr??m.Name:m.Name) @(ar?m.ColourAr??m.Colour:m.Colour)</td><td>@(m.CustomerSupplied?(ar?"العميل":"Customer"):(ar?"المحل":"Shop"))</td><td dir="ltr">@m.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(m.Unit)</td></tr>}</tbody></table>
+@if(Model.Materials.Count==0){<p>@(ar?"لا توجد مواد مخططة مسجلة":"No recorded material plan.")</p>}
+<p class="text-secondary">@(ar?"هذه بطاقة تخطيط، وليست إثبات صرف المواد.":"This job card is a plan, not a stock issue record.")</p>
+</section>
+<script src="~/js/fresh-job-card.js" asp-append-version="true"></script>

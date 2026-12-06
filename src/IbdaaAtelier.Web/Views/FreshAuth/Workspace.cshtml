@@ -43,6 +43,10 @@
         {
             <a asp-controller="FreshPurchases" asp-action="Index" class="btn btn-primary mb-3">@(ar?"المشتريات والمخزون":"Purchase and stock")</a>
         }
+        @if (IbdaaAtelier.Web.Data.Fresh.FreshJobCardService.CanRead(Model))
+        {
+            <a asp-controller="FreshJobCards" asp-action="Index" class="btn btn-primary mb-3">@(ar?"أوامر العمل":"Tailor job cards")</a>
+        }
         <p class="text-secondary">@(ar ? "بيئة التطوير فقط. حجز الطلبات والدفع والصندوق متاحة." : "Development only. Order booking, payment and register available.")</p>
         <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
             <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>

@@ -726,7 +726,7 @@ print("TAILOR MASTER HTTP PASS: calendar, optional skill minutes, stale and perm
 # server instead of spending additional requests against the real login limiter.
 fixture_path=os.environ.get("IBDAA_BOOKING_COOKIE_FILE")
 if fixture_path:
-    for suffix,client in ((".owner",owner_browser),(".admin",admin)):
+    for suffix,client in ((".owner",owner_browser),(".admin",admin),(".tailor",tailor)):
         path=fixture_path+suffix
         jar=http.cookiejar.MozillaCookieJar(path)
         for handler in client.handlers:

@@ -90,6 +90,7 @@ if (freshAuthEnabled)
     var catalogueConnection=builder.Configuration.GetConnectionString("FreshCatalogue")
         ?? throw new InvalidOperationException("FreshCatalogue connection is required.");
     builder.Services.AddSingleton(new FreshProductService(catalogueConnection));
+    builder.Services.AddSingleton(new FreshJobCardService(catalogueConnection));
     builder.Services.AddAuthentication().AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
 }
 builder.Services.AddAuthorization();
