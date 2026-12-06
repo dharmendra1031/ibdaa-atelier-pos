@@ -35,7 +35,8 @@ public sealed partial class FreshProductService
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@country",SqlDbType.TinyInt).Value=(object?)country??DBNull.Value;
-            cmd.Parameters.Add("@expected",SqlDbType.VarChar,64).Value=(object?)expected??DBNull.Value;
+            cmd.Parameters.Add("@expected",SqlDbType.VarChar,64).Value=operation==1?(object?)expected??DBNull.Value:DBNull.Value;
+            cmd.Parameters.Add("@calendarVersion",SqlDbType.VarBinary,8).Value=operation==2?(object)Convert.FromHexString(expected!):DBNull.Value;
             cmd.Parameters.Add("@days",SqlDbType.SmallInt).Value=(object?)days??DBNull.Value;
             var p=cmd.Parameters.Add("@shipping",SqlDbType.Decimal);p.Precision=18;p.Scale=3;p.Value=(object?)shipping??DBNull.Value;
             cmd.Parameters.Add("@mask",SqlDbType.TinyInt).Value=(object?)mask??DBNull.Value;

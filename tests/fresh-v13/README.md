@@ -133,3 +133,7 @@ Initial V47 fresh SQL CI failed at Calendar save after successful country-policy
 ### V47 application correction
 
 The second CI proved restricted SQL calendar DML succeeds, but HTTP returned 400 Invalid delivery settings. Calendar form now posts a dedicated calendarVersion field, bound explicitly from the form. SQL returns the raw eight-byte rowversion; application formats uppercase hexadecimal and validates exact length and hex characters, SQL compares converted binary bytes. Individual validation errors distinguish mask, version and holiday failures; tests require canonical token and reject malformed token and empty working week. Stale checking remains intact. Exact original invalid field is not proven by prior logs. New acceptance pending.
+
+### V47 binary token transport correction
+
+CI 47618084584 failed at restricted SQL calendar preflight (52803), before HTTP execution. Use a dedicated eight-byte varbinary calendar-version parameter for the SQL call; SQL reads and compares rowversion bytes without textual timestamp conversion, C# converts the canonical hex form token to bytes once, and preflight supplies the actual binary value. Country policy hash path is unchanged. HTTP tests additionally verify rowversion advance and unchanged-calendar no-op stability; old-token rejection remains mandatory. The previous textual conversion mismatch is the suspected root cause, not independently reproduced locally. Full acceptance pending.
