@@ -27,15 +27,16 @@ BEGIN
   SELECT @new=COUNT_BIG(CASE WHEN o.CreatedAtUtc>=@day AND o.CreatedAtUtc<@end AND o.OrderStatus<>7 THEN 1 END),
    @open=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3,4,5) THEN 1 END),
    @due=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3,4,5) AND o.DeliveryDate<=@today THEN 1 END),
-   @ready=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 END)
-   FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id;
+   @ready=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3) AND items.Total>0 AND items.Unready=0 THEN 1 END)
+   FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id
+   CROSS APPLY(SELECT COUNT_BIG(*) AS Total,COUNT_BIG(CASE WHEN i.ProductionStatus<>5 THEN 1 END) AS Unready FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) items;
   IF @money=1
   BEGIN
    SELECT @collection=COALESCE(SUM(CASE WHEN f.TransactionType IN(1,4) THEN f.Amount WHEN f.TransactionType=2 THEN -f.Amount ELSE 0 END),0)
    FROM @scope s JOIN dbo.FinancialTransactions f ON f.OrderId=s.Id WHERE f.CreatedAtUtc>=@day AND f.CreatedAtUtc<@end;
    SELECT @outstanding=COALESCE(SUM(CASE WHEN o.GrandTotal>COALESCE(f.Net,0) THEN o.GrandTotal-COALESCE(f.Net,0) ELSE 0 END),0)
    FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id
-   OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+   OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
    WHERE o.OrderStatus<>7;
   END;
  END;
