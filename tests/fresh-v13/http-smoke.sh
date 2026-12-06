@@ -424,3 +424,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/shop-setup-verify.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/staff-http-verify.sql"
 
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/tailor-master-verify.sql"
+
+# V51: additive master schema, after the accepted 23-table regression baseline.
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters-verify.sql"
