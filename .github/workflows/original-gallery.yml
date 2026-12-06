@@ -33,12 +33,14 @@ jobs:
           path: ${{ runner.temp }}/original-package
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ inputs.source_run_id || '47513183878' }}
-      - run: python -m pip install 'Pillow>=11.3,<13'
+      - run: python -m pip install 'Pillow>=11.3,<13' playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
       - name: Stage and test actual original gallery with isolated SQL and HTTPS
         shell: bash
         run: |
           set -euo pipefail
           export IBDAA_ORIGINAL_PACKAGE="$RUNNER_TEMP/original-package"
+          export IBDAA_BROWSER_OUTPUT="$RUNNER_TEMP/ibdaa-browser-screenshots"
           archive="$GITHUB_WORKSPACE/tests/fresh-v13/test-input.tar.gz"
           printf '%s  %s\n' 'e43ef97256d1b3bcd08cfc5d2d3dcaf5ef2fd40eb4d06dd14cff0cbe002b3030' "$archive" | sha256sum -c -
           work="$(mktemp -d "$RUNNER_TEMP/ibdaa-gallery.XXXXXXXX")"
@@ -46,3 +48,11 @@ jobs:
           tar -xzf "$archive" -C "$work" --no-same-owner
           printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"\n' >> "$work/run_sql_smoke.sh"
           bash "$work/run_sql_smoke.sh"
+      - name: Save synthetic-data browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ibdaa-browser-acceptance
+          path: ${{ runner.temp }}/ibdaa-browser-screenshots/
+          if-no-files-found: warn
+          retention-days: 7

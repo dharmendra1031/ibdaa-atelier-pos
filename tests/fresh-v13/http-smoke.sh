@@ -445,5 +445,8 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials-verify.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-fixture.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-http.py"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-verify.sql"
+if [[ -n "${IBDAA_BROWSER_OUTPUT:-}" ]]; then
+  python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"
+fi
 )
 unset customer_password catalogue_password

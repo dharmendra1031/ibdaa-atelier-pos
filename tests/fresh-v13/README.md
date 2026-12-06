@@ -229,3 +229,6 @@ The existing Staff & Permissions screen is accessible to Admin only with both Ma
 
 ## POS catalogue client UI
 Active products use 36-result server pages (not an unbounded grid), with next/previous cursor controls in booking and category buttons synchronized with the existing category selector. Switching pages clears unsaved item selection, not the cart. Existing photo and measurement validation stays unchanged. The obsolete item preview warning now links to actual booking. HTTP checks validate category isolation and cursor behavior using synthetic fixtures; 36 populated original tiles and visual browser acceptance still require actual catalogue activation.
+
+## Browser acceptance with verified originals
+The original-gallery workflow additionally runs Chromium against the same isolated HTTPS server after successful business regression. It uses existing fixture sessions without extra login or security bypass. Tests owner dashboard, actual original gallery image decoding, cashier POS category search and measurements/cart preservation, mobile RTL and customer receipt rendering; screenshots contain only disposable fixtures and public catalogue photos. No extra order is posted and no original product is activated. Browser acceptance does not replace actual local printer or client-approved configuration.
