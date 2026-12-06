@@ -5,7 +5,7 @@
     ViewData["Title"]=ar?"المخزون والجرد":"Inventory and stock count";
     string Num(decimal n)=>n.ToString("0.000",CultureInfo.InvariantCulture);
     string Unit(byte u)=>u switch {1=>ar?"متر":"Meter",2=>ar?"قطعة":"Piece",_=>ar?"بكرة":"Spool"};
-    string Kind(byte k)=>k switch {1=>ar?"استلام":"Receipt",2=>ar?"إرجاع":"Supplier return",3=>ar?"هدر":"Wastage",5=>ar?"استهلاك الإنتاج":"Production consumption",_=>ar?"جرد":"Stock count"};
+    string Kind(byte k)=>k switch {1=>ar?"استلام":"Receipt",2=>ar?"إرجاع":"Supplier return",3=>ar?"هدر":"Wastage",5=>ar?"استهلاك الإنتاج":"Production consumption",6=>ar?"إرجاع مواد الإنتاج":"Production material return",_=>ar?"جرد":"Stock count"};
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>

@@ -172,3 +172,31 @@ for actor in (tailor,cashier):
     check(s==200 and 'data-owner-cost=' not in body and 'data-cost-amount=' not in body and 'data-material-cost=' not in body,"Financial projection leaked")
 check(req(admin,card)[0]==403,"Admin financial access")
 print("ACTUAL COST HTTP PASS: original lot landed costs, exact 3-decimal total and owner-only financial projection.")
+
+# Integrated batch: unused physical material return and actual allocated labour.
+s,body=req(owner,card)
+markup=re.search(r'<form[^>]*data-return-material="CI-UI-MAT"[^>]*>(.*?)</form>',body,re.S).group(1)
+parser=Fields();parser.feed(markup);restore=parser.values;restore["lot"]=re.search(r'<option value="(\d+)"',markup).group(1)
+restore.update(quantity="0.500",reason="Unused fabric returned",confirmed="true")
+check(req(owner,consume,dict(restore,quantity="3"))[0]==409,"Excess return")
+check(req(owner,consume,restore)[0]==302,"Return material")
+check(req(owner,consume,restore)[0]==302,"Return replay")
+check(req(owner,consume,dict(restore,quantity="0.501"))[0]==409,"Conflicting return replay")
+s,body=req(owner,card);check('data-material-cost="5.700"' in body,"Net returned material cost")
+s,body=req(owner,"/FreshAuth/Inventory/Index");check('data-stock-code="CI-UI-MAT" data-stock-balance="15.249"' in body,"Returned inventory reconciliation")
+s,body=req(owner,card)
+parser=Fields();parser.feed(re.search(r'<form[^>]*data-labour="true"[^>]*>(.*?)</form>',body,re.S).group(1));labour=parser.values
+labour.update(amount="4.000",reason="Owner allocated actual labour",confirmed="true")
+record="/FreshAuth/JobCards/RecordLabour"
+check(req(owner,record,dict(labour,confirmed="false"))[0]==400,"Unconfirmed labour")
+check(req(owner,record,dict(labour,amount="-1"))[0]==400,"Negative labour")
+check(req(tailor,record,dict(labour,__RequestVerificationToken=change3["__RequestVerificationToken"]))[0]==403,"Tailor wage write denied")
+check(req(owner,record,labour)[0]==302,"Record labour")
+check(req(owner,record,labour)[0]==409,"Stale labour")
+s,body=req(owner,card)
+from decimal import Decimal
+revenue=Decimal(re.search(r'data-order-revenue="([^"]+)"',body).group(1))
+check('data-labour-cost="4.000"' in body and 'data-direct-cost="9.700"' in body and 'data-order-cost="9.700"' in body and ('data-order-margin="'+format(revenue-Decimal("9.700"),".3f")+'"') in body,"Direct cost/margin")
+for actor in (tailor,cashier):
+    s,body=req(actor,card);check(s==200 and 'data-labour-cost=' not in body and 'data-order-margin=' not in body and 'data-return-material=' not in body,"Financial/stock permission leakage")
+print("MANUFACTURING BATCH HTTP PASS: unused return, net cost, labour allocation and provisional item/order margin.")

@@ -40,7 +40,7 @@
 <h2 class="h5 d-print-none">@(ar?"تسجيل الاستهلاك الفعلي":"Record actual material consumption")</h2>
 <p class="d-print-none">@(ar?"يخصم المخزون فقط عند تأكيد الاستهلاك.":"Stock is reduced only when actual consumption is explicitly confirmed.")</p>
 @foreach(var m in Model.Materials.Where(x=>!x.CustomerSupplied)){
-var lots=Model.Lots.Where(x=>x.PlanId==m.Id).ToList();
+var lots=Model.Lots.Where(x=>x.PlanId==m.Id&&x.Available>0).ToList();
 @if(lots.Count==0){<p class="d-print-none">@m.Code — @(ar?"لا توجد دفعات متاحة":"No available lots")</p>}
 else{
 <form method="post" asp-action="Consume" asp-antiforgery="true" data-consume="@m.Code" class="d-print-none border rounded p-3 mb-2">
@@ -54,6 +54,22 @@ else{
 <label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الخصم من المخزون":"Confirm stock deduction")</label>
 <button class="btn btn-primary mt-2">@(ar?"تسجيل الاستهلاك":"Post consumption")</button>
 </form>
+}}
+<h2 class="h5 d-print-none">@(ar?"إرجاع المواد غير المستخدمة":"Return unused material to stock")</h2>
+@foreach(var m in Model.Materials.Where(x=>!x.CustomerSupplied)){
+var returnedLots=Model.Lots.Where(x=>x.PlanId==m.Id&&x.Used>0).ToList();
+if(returnedLots.Count>0){
+<form method="post" asp-action="Consume" asp-antiforgery="true" data-return-material="@m.Code" class="d-print-none border rounded p-3 mb-2">
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="plan" value="@m.Id"/><input type="hidden" name="key" value="@Guid.NewGuid()"/><input type="hidden" name="restore" value="true"/>
+<strong>@m.Code — @m.Name</strong>
+<label class="d-block">@(ar?"الدفعة":"Original lot")<select name="lot" class="form-select" required>
+@foreach(var l in returnedLots){<option value="@l.LotId">@l.Invoice / #@l.LotId — @l.Used.ToString("0.000",CultureInfo.InvariantCulture) @Unit(l.Unit)</option>}
+</select></label>
+<label class="d-block">@(ar?"الكمية المرتجعة":"Unused quantity")<input name="quantity" type="number" min="@(m.Unit==1?"0.001":"1")" step="@(m.Unit==1?"0.001":"1")" class="form-control" required/></label>
+<label class="d-block">@(ar?"سبب الإرجاع":"Return reason")<input name="reason" maxlength="300" class="form-control" required/></label>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد إعادة المادة الفعلية":"Confirm physically returned unused material")</label>
+<button class="btn btn-outline-primary mt-2">@(ar?"إرجاع للمخزون":"Return to stock")</button>
+</form>
 }}}
 @if(Model.RecordedMaterialCost is decimal materialCost){
 <section class="border rounded p-3 mt-3 d-print-none" data-owner-cost="true">
@@ -66,6 +82,34 @@ else{
 }</tbody></table></div>
 @if(Model.Costs.Count==0){<p>@(ar?"لم يسجل استهلاك بعد":"No posted consumption yet.")</p>}
 <strong>@(ar?"إجمالي تكلفة المواد المسجلة":"Total recorded material cost"): <span data-material-cost="@materialCost.ToString("0.000",CultureInfo.InvariantCulture)" dir="ltr">@materialCost.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></strong>
+@if(Model.ItemFinancials is { } financial){
+<hr/>
+<h2 class="h5">@(ar?"تكلفة التصنيع المسجلة":"Recorded manufacturing cost")</h2>
+@if(r.OrderStatus is >=1 and <=3 && r.Status is >=3 and <=5){
+<form method="post" asp-action="RecordLabour" asp-antiforgery="true" data-labour="true" class="d-print-none mb-3">
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<label class="d-block">@(ar?"تكلفة عمل الخياط لهذا البند":"Actual allocated tailor labour cost for this item (KWD)")<input name="amount" type="number" step="0.001" min="0" value="@(financial.LabourCost?.ToString("0.000",CultureInfo.InvariantCulture))" class="form-control" required/></label>
+<label class="d-block">@(ar?"سبب التسجيل":"Cost basis / reason")<input name="reason" maxlength="300" class="form-control" required/></label>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد التكلفة المسجلة":"Confirm recorded cost (not a wage payment)")</label>
+<button class="btn btn-primary mt-2">@(ar?"حفظ تكلفة العمل":"Save labour cost")</button>
+</form>}
+<table class="table table-sm"><tbody>
+<tr><th>@(ar?"إيراد البند":"Item revenue")</th><td dir="ltr">@financial.Revenue.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>
+<tr><th>@(ar?"تكلفة العمل":"Labour cost")</th><td dir="ltr" data-labour-cost="@(financial.LabourCost?.ToString("0.000",CultureInfo.InvariantCulture))">@(financial.LabourCost?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+<tr><th>@(ar?"التكلفة المباشرة المسجلة":"Recorded direct cost")</th><td dir="ltr" data-direct-cost="@(financial.DirectCost?.ToString("0.000",CultureInfo.InvariantCulture))">@(financial.DirectCost?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+<tr><th>@(ar?"الهامش المباشر المبدئي":"Provisional direct margin")</th><td dir="ltr" data-item-margin="@(financial.RecordedMargin?.ToString("0.000",CultureInfo.InvariantCulture))">@(financial.RecordedMargin?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+</tbody></table>
+@if(Model.OrderFinancials is { } orderCost){
+<h3 class="h5">@(ar?"ملخص تكاليف الطلب":"Order direct cost summary")</h3>
+<table class="table table-sm"><tbody>
+<tr><th>@(ar?"إيراد البنود":"Order item revenue")</th><td dir="ltr" data-order-revenue="@orderCost.Revenue.ToString("0.000",CultureInfo.InvariantCulture)">@orderCost.Revenue.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>
+<tr><th>@(ar?"تكلفة المواد":"Recorded material cost")</th><td dir="ltr">@orderCost.MaterialCost.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>
+<tr><th>@(ar?"التكلفة المباشرة":"Recorded direct cost")</th><td dir="ltr" data-order-cost="@(orderCost.DirectCost?.ToString("0.000",CultureInfo.InvariantCulture))">@(orderCost.DirectCost?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+<tr><th>@(ar?"الهامش المبدئي":"Provisional direct margin")</th><td dir="ltr" data-order-margin="@(orderCost.RecordedMargin?.ToString("0.000",CultureInfo.InvariantCulture))">@(orderCost.RecordedMargin?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+</tbody></table>
+}else{<p>@(ar?"تكلفة المنتجات الجاهزة غير محسوبة":"Full order margin is unavailable for ready-made/mixed orders.")</p>}
+<p class="text-secondary">@(ar?"الهامش مبدئي؛ لا يشمل المصروفات العامة أو المبالغ المستردة أو التكاليف غير المسجلة.":"Provisional direct margin only, excluding overheads, refunds and unrecorded costs. Labour must be recorded for each item. No payroll or payment posting.")</p>
+}
 </section>}
 <p class="text-secondary">@(ar?"قماش العميل لا يخصم من مخزون المحل.":"Customer fabric is not deducted from shop inventory.")</p>
 </section>
