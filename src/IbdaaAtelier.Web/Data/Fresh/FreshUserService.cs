@@ -5,7 +5,11 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-// Isolated development services. No HTTP endpoints or runtime DI registration.
+// Isolated development user administration, shared by smoke tests and the authorized staff UI.
+public sealed record FreshStaffRow(int Id,string UserName,FreshRole Role,FreshPermission Permissions,FreshPermission Grantable,int Version,bool Active);
+public sealed record FreshStaffPage(IReadOnlyList<FreshStaffRow> Rows,int? NextBefore,FreshStaffRow? Selected);
+public sealed class FreshStaffConflictException : Exception { }
+
 public sealed class FreshUserService
 {
     private readonly string connectionString;
@@ -95,6 +99,36 @@ public sealed class FreshUserService
         if(!FreshAuthorization.Valid(identity)) throw new UnauthorizedAccessException();
         return identity;
     }
+    public static bool CanManageStaff(FreshAuthIdentity actor)=>
+        actor.Role==FreshRole.Owner && FreshAuthorization.Can(actor,FreshPermission.ManageUsers);
+    public async Task<FreshStaffPage> StaffAsync(FreshAuthIdentity session,int? before,int? selected,CancellationToken ct)
+    {
+        if(bootstrap||!CanManageStaff(session))throw new UnauthorizedAccessException();
+        await using var conn=await Open(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        if(await Load(conn,tx,session.UserId,ct)!=session)throw new UnauthorizedAccessException();
+        const string columns="UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive";
+        static FreshStaffRow Read(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),(FreshRole)rd.GetByte(2),(FreshPermission)rd.GetInt64(3),(FreshPermission)rd.GetInt64(4),rd.GetInt32(5),rd.GetBoolean(6));
+        var rows=new List<FreshStaffRow>();
+        await using(var cmd=new SqlCommand($"SELECT TOP(51) {columns} FROM dbo.Users WHERE Role IN(2,4,5) AND (@before IS NULL OR UserId<@before) ORDER BY UserId DESC",conn,tx))
+        {
+            cmd.Parameters.Add("@before",SqlDbType.Int).Value=(object?)before??DBNull.Value;
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            while(await rd.ReadAsync(ct))rows.Add(Read(rd));
+        }
+        int? next=rows.Count==51?rows[49].Id:null;
+        if(next.HasValue)rows.RemoveAt(50);
+        FreshStaffRow? detail=null;
+        if(selected.HasValue){
+            await using var cmd=new SqlCommand($"SELECT {columns} FROM dbo.Users WHERE UserId=@id AND Role IN(2,4,5)",conn,tx);
+            cmd.Parameters.Add("@id",SqlDbType.Int).Value=selected.Value;
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            if(await rd.ReadAsync(ct))detail=Read(rd);
+            else throw new UnauthorizedAccessException();
+        }
+        await tx.CommitAsync(ct);return new(rows,next,detail);
+    }
+
     public async Task<int> CreateUserAsync(FreshAuthIdentity session,string code,string userName,string name,string password,
         FreshRole role,CancellationToken ct=default)
     {
@@ -114,7 +148,7 @@ public sealed class FreshUserService
         return id;
     }
     public async Task<bool> ChangePermissionsAsync(FreshAuthIdentity session,int targetId,FreshPermission permissions,
-        FreshPermission grantable,CancellationToken ct=default)
+        FreshPermission grantable,CancellationToken ct=default,int? expectedVersion=null)
     {
         if(bootstrap || targetId==session.UserId) throw new UnauthorizedAccessException();
         await using var conn=await Open(ct);
@@ -126,6 +160,7 @@ public sealed class FreshUserService
         var target=first.UserId==targetId?first:second;
         if(actor!=session || !FreshAuthorization.CanChangePermissions(actor,target,permissions,grantable))
             throw new UnauthorizedAccessException();
+        if(expectedVersion.HasValue && target.AuthVersion!=expectedVersion.Value)throw new FreshStaffConflictException();
         if(target.Permissions==permissions && target.Grantable==grantable)
         { await tx.CommitAsync(ct); return false; }
         await using(var cmd=new SqlCommand("""

@@ -27,6 +27,10 @@
         {
             <a asp-controller="FreshProducts" asp-action="DeliverySettings" class="btn btn-primary mb-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
         }
+        @if (IbdaaAtelier.Web.Data.Fresh.FreshUserService.CanManageStaff(Model))
+        {
+            <a asp-action="Staff" class="btn btn-primary mb-3">@(ar?"الموظفون والصلاحيات":"Staff and permissions")</a>
+        }
         <p class="text-secondary">@(ar ? "بيئة التطوير فقط. حجز الطلبات والدفع والصندوق متاحة." : "Development only. Order booking, payment and register available.")</p>
         <form method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
             <button class="btn btn-outline-secondary" type="submit">@(ar ? "خروج من جميع الأجهزة" : "Sign out of all devices")</button>

@@ -75,4 +75,63 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
                 SameSite=SameSiteMode.Lax,Secure=true});
         return RedirectToAction(FreshHttpSession.Read(User) is null?nameof(Login):nameof(Workspace));
     }
+
+    [HttpGet]
+    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshUserService.CanManageStaff(actor))return StatusCode(403);
+        if(!ModelState.IsValid||before is <=0||id is <=0)return BadRequest();
+        try{ViewData["CanDelegate"]=FreshAuthorization.Can(actor,FreshPermission.DelegatePermissions);return View(await users.StaffAsync(actor,before,id,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateStaff(string? code,string? userName,string? name,string? password,FreshRole role,[FromServices] FreshUserService users,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshUserService.CanManageStaff(actor))return StatusCode(403);
+        if(!ModelState.IsValid||string.IsNullOrWhiteSpace(code)||string.IsNullOrWhiteSpace(userName)||string.IsNullOrWhiteSpace(name)||string.IsNullOrWhiteSpace(password))return BadRequest("Invalid employee fields.");
+        try{var id=await users.CreateUserAsync(actor,code,userName,name,password,role,ct);return RedirectToAction(nameof(Staff),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest("Invalid employee fields or password.");}
+        catch(Microsoft.Data.SqlClient.SqlException ex) when(ex.Number is 2601 or 2627){return Conflict("Employee code or username already exists.");}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveStaffPermissions(int id,int expectedVersion,long[] permissions,long[] grantable,[FromServices] FreshUserService users,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshUserService.CanManageStaff(actor)||!FreshAuthorization.Can(actor,FreshPermission.DelegatePermissions))return StatusCode(403);
+        static bool Bits(long[]? values)=>values is not null&&values.Length<=28&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
+        if(!ModelState.IsValid||id<=0||expectedVersion<=0||!Bits(permissions)||!Bits(grantable))return BadRequest("Invalid permission selection.");
+        var mask=(FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y);
+        var grant=(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y);
+        try{await users.ChangePermissionsAsync(actor,id,mask,grant,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshStaffConflictException){return Conflict("Employee changed; reload.");}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> StaffStatus(int id,int expectedVersion,bool active,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshUserService.CanManageStaff(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||expectedVersion<=0||!Request.Form.ContainsKey("active"))return BadRequest();
+        try{await lifecycle.SetActiveAsync(actor,id,active,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshStaffConflictException){return Conflict("Employee changed; reload.");}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetStaffPassword(int id,int expectedVersion,string? password,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshUserService.CanManageStaff(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||expectedVersion<=0||string.IsNullOrWhiteSpace(password))return BadRequest();
+        try{await lifecycle.ResetPasswordAsync(actor,id,password,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshStaffConflictException){return Conflict("Employee changed; reload.");}
+        catch(ArgumentException){return BadRequest("Password must have 12 to 256 characters.");}
+    }
 }

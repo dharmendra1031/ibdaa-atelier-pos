@@ -646,3 +646,41 @@ for client in (b,tailor,admin):
     check(req(client,setup)[0]==403,"Unauthorized shop setup")
     check(req(client,save_setup,dict(form,confirmed="true"))[0] in (400,403),"Unauthorized setup write")
 print("SHOP SETUP HTTP PASS: store, terminal create/edit, setup confirmation, duplicate, stale and access controls.")
+
+staff="/FreshAuth/Staff"
+s,_,body=req(owner_browser,staff);check(s==200 and "Staff and permissions" in body,"Staff page missing")
+def staff_form(page,kind):
+    form=re.search(r'<form[^>]*data-staff="'+kind+r'"[^>]*>(.*?)</form>',page,re.S).group(1)
+    return form
+pw=os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"]
+create={"code":"CI-HTTP-T","userName":"ci-http-tailor","name":"HTTP Test Tailor","password":pw,"role":"5","__RequestVerificationToken":token(staff_form(body,"create"))}
+check(req(owner_browser,"/FreshAuth/CreateStaff",dict(create,role="1"))[0]==403,"Second Owner creation accepted")
+check(req(owner_browser,"/FreshAuth/CreateStaff",dict(create,role="3"))[0]==403,"Unapproved Manager creation accepted")
+s,headers,_=req(owner_browser,"/FreshAuth/CreateStaff",create);check(s==302,"Staff creation failed")
+detail=headers["Location"]
+check(detail.startswith("/FreshAuth/Staff?id="),"Staff redirect")
+check(req(owner_browser,"/FreshAuth/CreateStaff",create)[0]==409,"Duplicate staff accepted")
+s,_,body=req(owner_browser,detail);check(s==200,"Staff detail")
+form=staff_form(body,"permissions")
+fields={"id":hidden(form,"id"),"expectedVersion":hidden(form,"expectedVersion"),"__RequestVerificationToken":token(form)}
+check(req(owner_browser,"/FreshAuth/SaveStaffPermissions",dict(fields,permissions=["2"]))[0]==403,"Tailor price escalation")
+check(req(owner_browser,"/FreshAuth/SaveStaffPermissions",dict(fields,permissions=["3"]))[0]==400,"Composite permission accepted")
+check(req(owner_browser,"/FreshAuth/SaveStaffPermissions",dict(fields,permissions=["8192","16384"]))[0]==302,"Tailor grant")
+check(req(owner_browser,"/FreshAuth/SaveStaffPermissions",dict(fields,permissions=["8192"]))[0]==409,"Stale permission accepted")
+s,_,body=req(owner_browser,detail)
+status=staff_form(body,"status")
+change={"id":hidden(status,"id"),"expectedVersion":hidden(status,"expectedVersion"),"active":"false","__RequestVerificationToken":token(status)}
+check(req(owner_browser,"/FreshAuth/StaffStatus",change)[0]==302,"Disable staff")
+check(req(owner_browser,"/FreshAuth/StaffStatus",dict(change,active="true"))[0]==409,"Stale status accepted")
+s,_,body=req(owner_browser,detail)
+reset=staff_form(body,"reset")
+resetFields={"id":hidden(reset,"id"),"expectedVersion":hidden(reset,"expectedVersion"),"password":pw,"__RequestVerificationToken":token(reset)}
+check(req(owner_browser,"/FreshAuth/ResetStaffPassword",resetFields)[0]==302,"Password reset")
+s,_,body=req(owner_browser,detail)
+status=staff_form(body,"status")
+check(hidden(status,"active")=="true","Reset activated disabled staff")
+check(req(owner_browser,"/FreshAuth/StaffStatus",{"id":hidden(status,"id"),"expectedVersion":hidden(status,"expectedVersion"),"active":"true","__RequestVerificationToken":token(status)})[0]==302,"Enable staff")
+for client in (b,tailor,admin):
+    check(req(client,staff)[0]==403,"Unauthorized staff list")
+check(req(browser(),staff)[0]==302,"Anonymous staff access")
+print("STAFF HTTP PASS: create, explicit grant, owner/tailor ceilings, stale updates, disable/reset/enable, scoped access.")

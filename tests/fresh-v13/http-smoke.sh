@@ -126,6 +126,7 @@ run_file catalogue-config-preflight.sql
     FreshAuth__ImageDirectory="$http_work/originals" \
     FreshAuth__NationalIdKey="$national_id_key" \
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
+    ConnectionStrings__FreshUserAdmin="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_useradmin;Password=$admin_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshLifecycle="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshCustomers="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_customer;Password=$customer_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     ConnectionStrings__FreshCatalogue="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_catalogue;Password=$catalogue_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
@@ -418,3 +419,5 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment-verify.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/delivery-settings-verify.sql"
 
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/shop-setup-verify.sql"
+
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/staff-http-verify.sql"

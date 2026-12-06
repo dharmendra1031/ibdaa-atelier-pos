@@ -44,16 +44,16 @@ public sealed class FreshAccountLifecycleService
         cmd.Parameters.Add("@json",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(changes);
         await cmd.ExecuteNonQueryAsync(ct);
     }
-    public Task<bool> SetActiveAsync(FreshAuthIdentity session,int targetId,bool active,CancellationToken ct=default)
-        => ChangeStaffAsync(session,targetId,active,null,ct);
-    public async Task ResetPasswordAsync(FreshAuthIdentity session,int targetId,string newPassword,CancellationToken ct=default)
+    public Task<bool> SetActiveAsync(FreshAuthIdentity session,int targetId,bool active,CancellationToken ct=default,int? expectedVersion=null)
+        => ChangeStaffAsync(session,targetId,active,null,ct,expectedVersion);
+    public async Task ResetPasswordAsync(FreshAuthIdentity session,int targetId,string newPassword,CancellationToken ct=default,int? expectedVersion=null)
     {
         if(newPassword.Length<12 || newPassword.Length>256 || string.IsNullOrWhiteSpace(newPassword))
             throw new ArgumentException("Password must have 12 to 256 characters.");
         var hash=new PasswordHasher<object>().HashPassword(new object(),newPassword);
-        await ChangeStaffAsync(session,targetId,null,hash,ct);
+        await ChangeStaffAsync(session,targetId,null,hash,ct,expectedVersion);
     }
-    private async Task<bool> ChangeStaffAsync(FreshAuthIdentity session,int targetId,bool? active,string? hash,CancellationToken ct)
+    private async Task<bool> ChangeStaffAsync(FreshAuthIdentity session,int targetId,bool? active,string? hash,CancellationToken ct,int? expectedVersion)
     {
         if(session.UserId==targetId || session.Role!=FreshRole.Owner || !FreshAuthorization.Can(session,FreshPermission.ManageUsers))
             throw new UnauthorizedAccessException();
@@ -66,6 +66,7 @@ public sealed class FreshAccountLifecycleService
         var target=first.Identity.UserId==targetId?first:second;
         if(!Current(actor,session) || target.Identity.Role is not (FreshRole.Admin or FreshRole.Cashier or FreshRole.Tailor)
             || !FreshAuthorization.Valid(target.Identity)) throw new UnauthorizedAccessException();
+        if(expectedVersion.HasValue && target.Identity.AuthVersion!=expectedVersion.Value)throw new FreshStaffConflictException();
         if(active.HasValue && target.Active==active.Value)
         { await tx.CommitAsync(ct); return false; }
         // Reset never activates a disabled employee. Disabling/reactivating also clears lockout.

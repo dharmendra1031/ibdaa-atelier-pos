@@ -50,6 +50,11 @@ public static class FreshAuthorization
             (actor.Permissions & permission) == permission;
     }
 
+    // SRS: material purchase/landed cost, wages and profit are strictly owner-only.
+    // Do not expose these fields through scoped operational reports or job-card DTOs.
+    public static bool CanViewMaterialCost(FreshAuthIdentity actor)=>
+        actor.Role==FreshRole.Owner && Can(actor,FreshPermission.ViewFullFinancialReports);
+
     // Assignment is a separate resource-level condition, not just a permission bit.
     public static bool CanAccessAssignedItem(FreshAuthIdentity actor, int? assignedTailorId, bool update)
         => actor.Role == FreshRole.Tailor && assignedTailorId == actor.UserId &&

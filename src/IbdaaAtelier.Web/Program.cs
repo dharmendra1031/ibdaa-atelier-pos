@@ -79,6 +79,9 @@ if (freshAuthEnabled)
         ?? throw new InvalidOperationException("FreshLifecycle connection is required.");
     builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
     builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
+    var userConnection=builder.Configuration.GetConnectionString("FreshUserAdmin")
+        ?? throw new InvalidOperationException("FreshUserAdmin connection is required.");
+    builder.Services.AddSingleton(new FreshUserService(userConnection));
     var customerConnection = builder.Configuration.GetConnectionString("FreshCustomers")
         ?? throw new InvalidOperationException("FreshCustomers connection is required.");
     var nationalIdKey=builder.Configuration["FreshAuth:NationalIdKey"]

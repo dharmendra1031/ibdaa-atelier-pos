@@ -43,6 +43,10 @@ Require(FreshAuthorization.CanAccessAssignedItem(tailor,tailor.UserId,false) &&
 Require(!FreshAuthorization.Can(tailor,FreshPermission.ViewPricesPayments) &&
     !FreshAuthorization.Can(tailor,FreshPermission.ViewCustomerContact) &&
     !FreshAuthorization.Can(tailor,FreshPermission.CreateShipment),"Tailor data restrictions");
+Require(FreshAuthorization.CanViewMaterialCost(owner),"Owner cost access");
+foreach(var actor in new[]{admin,cashier,tailor,emptyAdmin,owner with {Role=FreshRole.Manager},admin with {Permissions=FreshPermission.All}})
+    Require(!FreshAuthorization.CanViewMaterialCost(actor),"Non-owner cost access");
+Require(!FreshAuthorization.CanViewMaterialCost(owner with {Permissions=FreshPermission.None,Grantable=FreshPermission.None}),"Unassigned owner cost permission");
 Require(!FreshAuthorization.Can(owner,FreshPermission.All),"Multi-bit permission not accepted");
 Require(FreshAuthorization.CanChangePermissions(owner,cashier,FreshPermission.CreateOrder,FreshPermission.None),"Owner grant");
 Require(!FreshAuthorization.CanChangePermissions(owner,owner,FreshPermission.All,FreshPermission.None),"Self escalation");
