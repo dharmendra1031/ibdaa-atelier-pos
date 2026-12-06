@@ -34,9 +34,15 @@ dotnet run
 
 No migration, catalogue import or external website sync runs on application startup. `scripts/import_live_catalog.py` is a manual TEST-only sync for public sizes, colors, typed fields and size guides.
 
-## Current scope
+## Current scope (7 December 2026)
 
-This initial development build contains a premium responsive Bootstrap shell with English/Arabic switching, a read-only active product catalogue, category/gallery/size/measurement data models, guarded SQL catalogue schema and a read-only verification script. **Secure Login/Admin area, Product Category and Product Master forms, Sizes/Measurement setup and Customer Master are committed and compile in CI, but SQL/browser integration remains unverified. Checkout, payments, invoice printing, product gallery upload and website synchronization are not implemented yet.** No sample products or fabricated prices have been loaded.
+The FreshAuth application is **development-only** and requires explicit opt-in and dedicated restricted SQL connections. It is not interchangeable with the legacy runtime or its database. Use the isolated [fresh SQL and HTTPS acceptance harness](tests/fresh-v13/README.md) for verified setup; the legacy local instructions above do not install FreshAuth.
+
+Baseline commit `617e79e` passed actual SQL/HTTP integration covering customer and catalogue masters, POS booking, payment and register, purchase/material inventory, tailor job cards, QC/alteration, cost, ready-made sales, GCC delivery, shipment, dashboards and orders. Chromium verified gallery, POS cart, customer receipt, Arabic mobile and role-scoped dashboards. The original package supplied 191 gallery images for 45 products; originals are intentionally inactive until approved. Only synthetic fixtures were activated for tests. The integrated fresh test schema reaches 30 tables after operational overlays; the original 23-table baseline is not the final schema.
+
+Evidence: [build and RDLC CI](https://github.com/dharmendra1031/ibdaa-atelier-pos/actions/runs/47646518826), [fresh SQL/HTTP and Chromium CI](https://github.com/dharmendra1031/ibdaa-atelier-pos/actions/runs/47646518825).
+
+Release blockers: approved product prices/configuration and activation, production environment/SQL credential provisioning, approved shop and staff setup, clean installation and restore rehearsal, physical printers, full browser write lifecycle and client SRS acceptance. Recorded KNET/card and shipment statuses are not evidence of live payment gateway or courier integration. Do not expose the development runtime publicly or bypass its environment/security gate.
 
 All new persistent primary keys are numeric SQL `IDENTITY(1,1)`. Use the original website as the catalogue source, but import only after validating its platform, source data, permissions and image storage. Persist historical order-item snapshots when implementing billing.
 
@@ -46,7 +52,7 @@ All new persistent primary keys are numeric SQL `IDENTITY(1,1)`. Use the origina
 node --test tests/*.test.mjs
 ```
 
-CI currently runs a .NET 10 Release build and 27 lightweight source/schema contract checks. This does not replace real SQL database, authenticated browser, printer, performance or security integration acceptance before a release.
+CI runs a .NET 10 Release build, source/schema contracts, SQL integration and bilingual RDLC rendering; separate fresh SQL/HTTP and Chromium workflows exercise the development runtime. This does not replace real SQL database, authenticated browser, printer, performance or security integration acceptance before a release.
 
 The P0 UI uses the self-hosted Bootstrap 5.3.8 LTR/RTL CSS variants (MIT licensed) from `wwwroot/lib/bootstrap`, loading only one variant per request. No CDN or Bootstrap JavaScript bundle is loaded because the current screens do not need interactive Bootstrap components. The language-switch form uses the ASP.NET Core antiforgery tag helper and a strictly local redirect.
 

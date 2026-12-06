@@ -3,8 +3,12 @@ on:
   push:
     branches: [development]
     paths:
-      - 'tests/fresh-images/stage_gallery.py'
-      - 'tests/fresh-v13/browser-acceptance.py'
+      - 'src/**'
+      - 'database/**'
+      - 'tests/fresh-images/**'
+      - 'tests/fresh-v13/**'
+      - 'tests/Fresh*/**'
+      - '.github/workflows/fresh-v13-sql.yml'
       - '.github/workflows/original-gallery.yml'
   workflow_dispatch:
     inputs:

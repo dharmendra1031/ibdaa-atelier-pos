@@ -83,6 +83,20 @@ with sync_playwright() as pw:
     expect(pos.locator("[data-receipt-balance]")).to_have_text("0.000")
     capture(pos, "04-customer-receipt.png")
 
+    # Read-only browser acceptance against records committed by the HTTP suite.
+    goto(page, "/FreshAuth/Customers/Index?" + urlencode({"search": "96598760001"}))
+    expect(page.locator("tbody tr").filter(has_text="98760001")).to_have_count(1)
+    capture(page, "07-customer-register.png")
+    goto(page, "/FreshAuth/Pos/Orders?" + urlencode({"search": invoice}))
+    expect(page.locator("[data-order-register=true]")).to_be_visible()
+    expect(page.locator("[data-register-invoice]").filter(has_text=invoice)).to_have_count(1)
+    capture(page, "08-owner-order-register.png")
+    goto(page, "/FreshAuth/Pos/Orders?" + urlencode({"search": "CI-NO-SUCH-ORDER-ACCEPTANCE"}))
+    expect(page.locator("[data-register-empty=true]")).to_be_visible()
+    goto(pos, "/FreshAuth/Pos/Register")
+    expect(pos.locator("[data-register-id]")).to_be_visible()
+    capture(pos, "09-cash-register.png")
+
     mobile = context(browser, width=390, height=844)
     rtl = mobile.new_page()
     goto(rtl, "/FreshAuth/Workspace")
@@ -93,11 +107,21 @@ with sync_playwright() as pw:
     expect(rtl.locator("#product-grid button").first).to_be_visible()
     capture(rtl, "05-pos-mobile-arabic.png")
 
+    goto(rtl, "/FreshAuth/Pos/Orders?" + urlencode({"search": invoice}))
+    expect(rtl.locator("html")).to_have_attribute("dir", "rtl")
+    expect(rtl.locator("[data-register-invoice]").filter(has_text=invoice)).to_have_count(1)
+    capture(rtl, "10-arabic-order-register.png")
+
     tailor = context(browser, ".tailor")
     job = tailor.new_page()
     goto(job, "/FreshAuth/Workspace")
     expect(job.locator("[data-dashboard-tailor=true]")).to_be_visible()
     expect(job.locator('[data-kpi="collection"]')).to_have_count(0)
     capture(job, "06-tailor-dashboard.png")
+    goto(job, "/FreshAuth/JobCards/Index")
+    expect(job.get_by_role("heading", name="Tailor jobs")).to_be_visible()
+    capture(job, "11-tailor-jobs.png")
+    denied = job.goto(BASE + "/FreshAuth/Pos/Orders", wait_until="domcontentloaded")
+    assert denied is not None and denied.status == 403, "Tailor accessed financial order register"
     browser.close()
-print("BROWSER ACCEPTANCE PASS: original gallery, POS cart, receipt, Arabic mobile and role-scoped dashboards.")
+print("BROWSER ACCEPTANCE PASS: original gallery, POS cart, receipt, customer/order registers, cash register, Arabic mobile and tailor isolation.")

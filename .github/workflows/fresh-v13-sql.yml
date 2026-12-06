@@ -3,24 +3,10 @@ on:
   push:
     branches: [development]
     paths:
+      - 'src/**'
+      - 'database/**'
       - 'tests/fresh-v13/**'
-      - 'tests/FreshReadSmoke/**'
-      - 'tests/FreshAuthSmoke/**'
-      - 'tests/FreshUserSmoke/**'
-      - 'src/IbdaaAtelier.Web/Data/Fresh/**'
-      - 'src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs'
-      - 'src/IbdaaAtelier.Web/Controllers/FreshCustomersController.cs'
-      - 'src/IbdaaAtelier.Web/Controllers/FreshProductsController.cs'
-      - 'src/IbdaaAtelier.Web/Controllers/FreshPosController.cs'
-      - 'src/IbdaaAtelier.Web/Controllers/FreshJobCardsController.cs'
-      - 'src/IbdaaAtelier.Web/Views/FreshJobCards/**'
-      - 'src/IbdaaAtelier.Web/Views/FreshPos/**'
-      - 'src/IbdaaAtelier.Web/Views/FreshProducts/**'
-      - 'src/IbdaaAtelier.Web/Views/FreshCustomers/**'
-      - 'src/IbdaaAtelier.Web/Program.cs'
-      - 'src/IbdaaAtelier.Web/Views/Auth/Login.cshtml'
-      - 'src/IbdaaAtelier.Web/Views/Shared/_Layout.cshtml'
-      - 'src/IbdaaAtelier.Web/Views/FreshAuth/**'
+      - 'tests/Fresh*/**'
       - '.github/workflows/fresh-v13-sql.yml'
   workflow_dispatch:
 
