@@ -34,7 +34,7 @@ public sealed partial class FreshProductService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await CheckPos(conn,tx,actor,ct);
         await using var cmd=new SqlCommand("""
-            SELECT TOP(25) p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,p.RegularPrice,p.CategoryId,c.Name,c.NameAr,img.ImageId
+            SELECT TOP(36) p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,p.RegularPrice,p.CategoryId,c.Name,c.NameAr,img.ImageId
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
             OUTER APPLY(SELECT TOP(1) ImageId FROM dbo.ProductImages WHERE ProductId=p.ProductId AND IsActive=1 ORDER BY IsPrimary DESC,DisplayOrder,ImageId) img
             WHERE p.IsActive=1 AND c.IsActive=1 AND (@before IS NULL OR p.ProductId<@before) AND (@category IS NULL OR p.CategoryId=@category)

@@ -28,6 +28,7 @@ else if(m.Type==2){<input id="m-@m.Id" class="form-control" maxlength="500" requ
 else{<select id="m-@m.Id" class="form-select" required="@m.Required"><option value="">—</option>@foreach(var choice in m.Choices){<option>@choice</option>}</select>}
 </div>}
 </div>
-<p class="alert alert-info mt-3">@(ar?"اختيار المنتج والقياسات متاح؛ حفظ الطلب والدفع لم يتم ربطهما بعد.":"Product and measurement selection available; order posting and payment are not connected yet.")</p>
+<p class="alert alert-info mt-3">@(ar?"هذه معاينة فقط. افتح الطلب الجديد لإدخال القياسات النهائية والحفظ.":"This is a preview. Open a new order to enter final measurements and book the order.")</p>
+<a asp-action="Booking" asp-route-productId="@Model.Product.Id" class="btn btn-primary">@(ar?"طلب جديد":"New order")</a>
 <a asp-action="Index" class="btn btn-outline-secondary">@(ar?"المنتجات":"Products")</a>
 </section>

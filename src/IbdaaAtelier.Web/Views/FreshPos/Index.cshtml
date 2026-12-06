@@ -10,12 +10,13 @@
 @foreach(var c in cats){<option value="@c.Id" selected="@(category==c.Id)">@(ar?c.NameAr:c.Name)</option>}</select>
 <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
 </form>
+<p class="small text-secondary">@(ar?"المنتجات المعروضة (حتى ٣٦)":"Products on this page (up to 36)"): @Model.Count</p>
 <div class="fresh-catalogue-grid" data-pos-grid="true">
 @foreach(var x in Model){
 <a class="fresh-product-tile" asp-action="Booking" asp-route-productId="@x.Id" data-product-id="@x.Id">
 <span class="product-media">@if(x.ImageId is int image){<img src="@Url.Action("ProductPhoto",new{id=x.Id,imageId=image})" alt="@(ar?x.NameAr:x.Name)" loading="lazy"/>}else{<span class="pos-missing-photo">@(ar?"لا توجد صورة":"No photo")</span>}</span>
 <span class="fresh-tile-details"><small>@x.Code · @(ar?x.CategoryAr:x.Category)</small><strong>@(ar?x.NameAr:x.Name)</strong><b dir="ltr">@x.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</b></span></a>}
 </div>
-@if(Model.Count==25){<a class="btn btn-outline-primary mt-3" asp-action="Index" asp-route-search="@ViewData["Search"]" asp-route-categoryId="@category" asp-route-before="@Model[^1].Id">@(ar?"التالي":"Next")</a>}
+@if(Model.Count==36){<a class="btn btn-outline-primary mt-3" asp-action="Index" asp-route-search="@ViewData["Search"]" asp-route-categoryId="@category" asp-route-before="@Model[^1].Id">@(ar?"التالي":"Next")</a>}
 @if(Model.Count==0){<p class="text-secondary">@(ar?"لا توجد منتجات نشطة":"No active products")</p>}
 </section>

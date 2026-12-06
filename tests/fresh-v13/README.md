@@ -226,3 +226,6 @@ Owner bootstrap already grants all 28 permission bits and all grantable bits. Al
 
 ## Admin delegated staff UI
 The existing Staff & Permissions screen is accessible to Admin only with both ManageUsers and DelegatePermissions. List/detail scope is limited to active Cashier and Tailor accounts whose entire existing permission masks fit the Admin grantable mask; only eligible granted bits are editable. Owner retains employee creation, status, password reset and Admin management. Every save uses the existing transactional authorization and version checks. HTTP regression exercises actual scoped grant/revoke, denied escalation, stale save and account lifecycle denials. No new tables, no changes to role ceilings.
+
+## POS catalogue client UI
+Active products use 36-result server pages (not an unbounded grid), with next/previous cursor controls in booking and category buttons synchronized with the existing category selector. Switching pages clears unsaved item selection, not the cart. Existing photo and measurement validation stays unchanged. The obsolete item preview warning now links to actual booking. HTTP checks validate category isolation and cursor behavior using synthetic fixtures; 36 populated original tiles and visual browser acceptance still require actual catalogue activation.

@@ -58,12 +58,19 @@ jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]);jar
 b=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(jar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 s,_,page=req(b,"/FreshAuth/Pos/Booking")
 check(s==200 and "Book unpaid order" in page and 'data-pos-grid="true"' in page and 'fresh-billing-page' in page,"Booking screen")
+check('id="pos-category-buttons"' in page and 'id="previous-products"' in page and 'id="catalogue-page"' in page,"POS category and page controls")
 s,_,category_body=req(b,"/FreshAuth/Pos/BookingCategories");check(s==200 and len(json.loads(category_body))>0,"Active POS categories")
 s,_,body=req(b,"/FreshAuth/Pos/BookingCustomers?search=96598760001")
 check(s==200,"Booking customer search")
 customers=json.loads(body);check(len(customers)==1 and customers[0]["name"]=="CI Edited Customer","Customer mapping")
 s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?search=CI-SERVICE")
 check(s==200,"Booking product search");p=json.loads(body)[0]
+s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?categoryId="+str(p["categoryId"]))
+category_products=json.loads(body)
+check(s==200 and 0<len(category_products)<=36 and all(x["categoryId"]==p["categoryId"] for x in category_products),"POS category scoped page")
+check(any(x["id"]==p["id"] for x in category_products),"Category excludes matching service")
+s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?categoryId="+str(p["categoryId"])+"&before="+str(category_products[-1]["id"]))
+check(s==200 and all(x["id"]<category_products[-1]["id"] for x in json.loads(body)),"POS cursor pagination")
 s,_,body=req(b,"/FreshAuth/Pos/BookingItem?id="+str(p["id"]))
 check(s==200,"Booking item");item=json.loads(body);m=item["fields"][0]["id"]
 line={"productId":p["id"],"quantity":6,"sizeId":None,"colourId":None,"quotedPrice":p["price"],"measurements":[{"id":m,"value":"100.25"}]}

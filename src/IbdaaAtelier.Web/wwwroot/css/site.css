@@ -1709,3 +1709,7 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .fresh-payment-summary .col{padding:14px;border:1px solid var(--atelier-border);border-radius:8px;margin:4px;min-width:135px;}.fresh-payment-summary p{font-size:1.3rem;color:var(--atelier-primary);margin:6px 0 0;}
 .fresh-main h2[id]{scroll-margin-top:100px;}
 @media(max-width:1100px){.fresh-register-filter{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));}}
+
+.fresh-category-buttons{display:flex;gap:8px;flex-wrap:wrap;}
+[data-atelier-theme="website"] .fresh-category-buttons button[aria-pressed="true"]{background:var(--atelier-primary);color:#0A0A0A;border-color:var(--atelier-primary);}
+.fresh-category-buttons button{white-space:normal;text-align:start;}
