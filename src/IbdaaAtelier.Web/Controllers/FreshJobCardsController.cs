@@ -25,7 +25,7 @@ public sealed class FreshJobCardsController(FreshJobCardService jobs):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshJobCardService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{ViewData["CanUpdate"]=FreshJobCardService.CanUpdate(actor);return View(await jobs.ReadAsync(actor,id,null,ct));}
+        try{ViewData["CanUpdate"]=FreshJobCardService.CanUpdate(actor);ViewData["CanQC"]=FreshJobCardService.CanQC(actor);return View(await jobs.ReadAsync(actor,id,null,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(KeyNotFoundException){return NotFound();}
     }
@@ -40,6 +40,19 @@ public sealed class FreshJobCardsController(FreshJobCardService jobs):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(KeyNotFoundException){return NotFound();}
         catch(FreshProductConflictException){return Conflict("Job changed or transition not permitted. Reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> QualityCheck(long id,string expected,bool? pass,string? reason,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshJobCardService.CanQC(actor))return StatusCode(403);
+        if(!ModelState.IsValid||pass is null)return BadRequest();
+        try{await jobs.QualityCheckAsync(actor,id,expected,pass.Value,reason,ct);return RedirectToAction(nameof(Card),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(KeyNotFoundException){return NotFound();}
+        catch(FreshProductConflictException){return Conflict("Job changed or QC transition not permitted. Reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 }

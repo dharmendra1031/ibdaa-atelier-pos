@@ -92,7 +92,7 @@ card_body=re.search(r'<section[^>]*data-job-card="[^"]+"[^>]*>(.*?)</section>',b
 check("96598760001" not in body and "KWD" not in card_body and "UnitPrice" not in card_body and "CI Edited Customer" in card_body,"Job card contact, customer or financial projection")
 check('/FreshAuth/SetLanguage' in body and '/FreshAuth/Logout' in body,"Fresh route isolation")
 check(req(tailor,"/FreshAuth/JobCards/Card?id=9223372036854775807")[0]==404,"Unknown job access")
-check(req(cashier,card)[0]==403,"Cashier job card permission")
+check(req(cashier,card)[0]==200,"Booking cashier job card permission")
 check(req(admin,card)[0]==403,"Admin without order permission")
 s,body=req(owner,card);check(s==200,"Owner oversight")
 print("JOB CARD HTTP PASS: assigned tailor list, measurements, materials, owner oversight and restricted access.")
@@ -118,3 +118,23 @@ s,body=req(tailor,card)
 check(s==200 and 'data-production-status="4"' in body and 'data-production-update="true"' not in body,"QC handoff")
 check(req(tailor,update,dict(change3,next="5"))[0]==400,"Tailor QC bypass")
 print("TAILOR STATUS HTTP PASS: received, tailoring, ready for QC, replay, stale, stage skip and CSRF guards.")
+
+# QC and alteration must not create financial refunds or new orders.
+qc="/FreshAuth/JobCards/QualityCheck"
+s,body=req(cashier,card);check(s==200,"Cashier QC card")
+def qc_fields(page):
+    parser=Fields();parser.feed(re.search(r'<form[^>]*data-qc="true"[^>]*>(.*?)</form>',page,re.S).group(1));return parser.values
+decision=qc_fields(body)
+check(req(tailor,qc,dict(decision,**{"pass":"true","__RequestVerificationToken":change3["__RequestVerificationToken"]}))[0]==403,"Tailor QC permission")
+check(req(cashier,qc,dict(decision,**{"pass":"false","reason":""}))[0]==400,"Missing alteration reason")
+check(req(cashier,qc,dict(decision,**{"pass":"true","reason":"Checked"}))[0]==302,"Pass QC")
+check(req(cashier,qc,dict(decision,**{"pass":"true","reason":"Checked"}))[0]==409,"Stale QC replay")
+s,body=req(cashier,card);check('data-production-status="5"' in body,"Ready status")
+return_fields=qc_fields(body)
+check(req(cashier,qc,dict(return_fields,**{"pass":"false","reason":"Adjust sleeve"}))[0]==302,"Return for alteration")
+s,body=req(tailor,card);check('data-production-status="3"' in body,"Alteration returned to tailor")
+again=production(body);check(req(tailor,update,again)[0]==302,"Alteration ready for QC")
+s,body=req(cashier,card);final_qc=qc_fields(body)
+check(req(cashier,qc,dict(final_qc,**{"pass":"true","reason":"Rechecked"}))[0]==302,"Final QC")
+s,body=req(cashier,card);check('data-production-status="5"' in body,"Final ready status")
+print("QC HTTP PASS: cashier approval, alteration, tailor rework, stale and permission checks.")

@@ -3,7 +3,7 @@
 @{
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";var r=Model.Rows.Single();
  ViewData["Title"]=ar?"بطاقة العمل":"Tailor job card";
- string Stage(byte s)=>s switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"جاهز للفحص":"Ready for QC",_=>ar?"مرحلة لاحقة":"Later stage"};
+ string Stage(byte s)=>s switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"جاهز للفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>ar?"مرحلة لاحقة":"Later stage"};
  string Unit(byte u)=>u switch{1=>ar?"متر":"Meter",2=>ar?"قطعة":"Piece",_=>ar?"بكرة":"Spool"};
 }
 <section class="card p-3" data-job-card="@r.Id">
@@ -15,12 +15,20 @@
 </div>
 @if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
 <p data-production-status="@r.Status"><strong>@(ar?"الحالة":"Status"): @Stage(r.Status)</strong></p>
-@if(ViewData["CanUpdate"] is true && r.Status is >=1 and <=3){
+@if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="next" value="@(r.Status+1)"/>
 <button class="btn btn-success">@(ar?"تحديث إلى":"Mark") @Stage((byte)(r.Status+1))</button>
 </form>}
 @if(r.Status==4){<p class="text-success">@(ar?"بانتظار فحص الجودة":"Waiting for cashier quality check.")</p>}
+@if(ViewData["CanQC"] is true && r.OrderStatus is >=1 and <=3 && r.Status is 4 or 5){
+<form method="post" asp-action="QualityCheck" asp-antiforgery="true" data-qc="true" class="d-print-none border rounded p-3 mb-3">
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<label class="form-label" for="qc-reason">@(ar?"ملاحظات الفحص أو سبب التعديل (مطلوب عند الإرجاع)":"QC notes / alteration reason (required for return)")</label>
+<textarea id="qc-reason" name="reason" maxlength="500" class="form-control mb-2"></textarea>
+@if(r.Status==4){<button class="btn btn-success" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
+<button class="btn btn-outline-warning" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>
+</form>}
 <h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
 <table class="table table-sm"><tbody>@foreach(var m in Model.Measurements){<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td></tr>}</tbody></table>
 @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
