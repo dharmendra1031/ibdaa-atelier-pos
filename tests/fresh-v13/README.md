@@ -170,3 +170,6 @@ V54 corrected CI accepted 4/4. One many-to-many table ProductMaterials links mad
 
 ## V57: purchase drafts
 Reuse the existing purchase header and lines. Save and edit validated draft rows with no stock receipt, version check and stable request key. Confirmed receipt creates stock once; cancelled drafts remain auditable and release the invoice uniqueness guard. Reports and supplier comparison exclude unposted drafts. Drafts require valid supplier, invoice reference and at least one complete line; not a free-form partial form. Fresh-schema changes only, not an upgrade migration. Supplier financial settlement and POS consumption remain separate pending scope.
+
+## V58: read-only material preview in POS
+Show active product suggestions, quantity per garment multiplied by the current line quantity, physical stock and line shortage warning. Uses existing product mapping and stock movement tables. SQL checks current POS role/permission; no financial columns are returned. Preview is informational only, not a cart-wide availability guarantee, reservation, material selection persistence, or consumption. Posting behavior unchanged pending deduction timing and customer-supplied material rules. No new tables.

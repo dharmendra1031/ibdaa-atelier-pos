@@ -56,3 +56,19 @@ END;
 GO
 GRANT EXECUTE ON dbo.FreshProductMaterials TO ibdaa_ci_catalogue;
 GRANT EXECUTE ON dbo.FreshSaveProductMaterial TO ibdaa_ci_catalogue;
+
+GO
+CREATE OR ALTER PROCEDURE dbo.FreshPosMaterialSuggestions @actor int,@version int,@product int
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (PermissionMask&10)=10 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53402,'POS permission required',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType WHERE p.ProductId=@product AND p.IsActive=1 AND c.IsActive=1) THROW 53401,'Product unavailable',1;
+ SELECT m.MaterialId,m.MaterialCode,m.Name,m.NameAr,m.Colour,m.ColourAr,m.StockUnit,pm.SuggestedQuantity,
+ CONVERT(decimal(28,3),COALESCE(b.Balance,0)) AS Available
+ FROM dbo.ProductMaterials pm JOIN dbo.Materials m ON m.MaterialId=pm.MaterialId JOIN dbo.Products p ON p.ProductId=pm.ProductId
+ OUTER APPLY(SELECT SUM(s.QuantityDelta) AS Balance FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1 JOIN dbo.MaterialStockMovements s ON s.PurchaseLineId=l.PurchaseLineId WHERE l.MaterialId=m.MaterialId) b
+ WHERE pm.ProductId=@product AND p.ProductType IN(2,3) AND pm.IsActive=1 AND m.IsActive=1 ORDER BY m.MaterialCode;
+END;
+GO
+GRANT EXECUTE ON dbo.FreshPosMaterialSuggestions TO ibdaa_ci_catalogue;

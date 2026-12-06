@@ -49,3 +49,18 @@ check(req(owner,save,dict(current,active="false"))[0]==302,"Disable mapping")
 check(req(admin,path)[0]==403,"Unauthorized mapping")
 check(req(owner,save,{"product":product})[0]==400,"Missing CSRF")
 print("PRODUCT MATERIAL HTTP PASS: per-garment suggestion, unit validation, stale edit, disable and permissions.")
+
+# Active service suggestion, without stock writes.
+import json
+service=re.search(r'<option[^>]*value="(\d+)"[^>]*data-product="CI-SERVICE"',req(owner,path)[1]).group(1)
+s,body=req(owner,path+"?product="+service);check(s==200,"Service mapping")
+row=form(body,"CI-UI-MAT")
+check(req(owner,save,dict(row,qty="2.125",active="true"))[0]==302,"Active service mapping")
+endpoint="/FreshAuth/Pos/BookingMaterials?id="
+s,body=req(owner,endpoint+service);check(s==200,"POS material suggestions")
+rows=json.loads(body);check(len(rows)==1 and rows[0]["code"]=="CI-UI-MAT" and rows[0]["quantityPerPiece"]==2.125 and rows[0]["available"]==17.249,"POS material quantities")
+check(set(rows[0])=={"id","code","name","nameAr","colour","colourAr","unit","quantityPerPiece","available"},"Cost or unexpected fields exposed")
+check(req(owner,endpoint+product)[0]==400,"Inactive product suggestions accepted")
+check(req(owner,endpoint+"-1")[0]==400,"Invalid POS product")
+check(req(owner,"/FreshAuth/Pos/Booking")[0]==200,"Booking page")
+print("POS MATERIAL HTTP PASS: active suggestions, exact stock, no costs and inactive product rejection.")
