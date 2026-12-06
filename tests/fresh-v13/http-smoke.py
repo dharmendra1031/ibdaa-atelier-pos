@@ -611,3 +611,38 @@ for client in (b,tailor,admin):
     check(req(client,settings)[0]==403,"Unauthorized delivery settings")
 check(req(browser(),settings)[0]==302,"Anonymous delivery settings")
 print("DELIVERY SETTINGS HTTP PASS: six country policies, KWD precision, working calendar, stale updates, CSRF and role denials.")
+
+setup="/FreshAuth/Products/ShopSetup"
+save_setup="/FreshAuth/Products/SaveShopSetup"
+def setup_form(attr):
+    status,_,page=req(owner_browser,setup)
+    check(status==200,"Shop setup page")
+    body=re.search(r'<form[^>]*'+attr+r'[^>]*>(.*?)</form>',page,re.S).group(1)
+    return {"expected":hidden(body,"expected"),"operation":hidden(body,"operation"),"__RequestVerificationToken":token(body)},body
+form,_=setup_form('data-setup="store"')
+check(req(owner_browser,save_setup,dict(form,store="BAD CODE"))[0]==400,"Invalid store accepted")
+check(req(owner_browser,save_setup,{"operation":"1","store":"CI-STORE"})[0]==400,"Setup CSRF")
+check(req(owner_browser,save_setup,dict(form,store="CI-STORE"))[0]==302,"Store update")
+check(req(owner_browser,save_setup,dict(form,store="CI-STALE"))[0]==409,"Stale store update")
+form,body=setup_form('data-setup="store"')
+check('value="CI-STORE"' in body,"Store readback")
+form,_=setup_form('data-setup="terminal"')
+terminal=dict(form,terminalCode="CI-EXTRA",terminalName="CI Extra POS",paper="1",printer="")
+check(req(owner_browser,save_setup,dict(terminal,paper="9"))[0]==400,"Invalid paper type")
+check(req(owner_browser,save_setup,terminal)[0]==302,"Terminal creation")
+form,_=setup_form('data-setup="terminal"')
+check(req(owner_browser,save_setup,dict(terminal,**form))[0]==409,"Duplicate POS code")
+form,body=setup_form('data-terminal="CI-EXTRA"')
+edit=dict(form,terminalId=hidden(body,"terminalId"),terminalName="CI Edited POS",paper="2",printer="CI Printer")
+check(req(owner_browser,save_setup,edit)[0]==302,"Terminal edit")
+check(req(owner_browser,save_setup,edit)[0]==409,"Stale terminal edit")
+form,body=setup_form('data-terminal="CI-EXTRA"')
+check('value="CI Edited POS"' in body and 'value="CI Printer"' in body,"Terminal readback")
+form,_=setup_form('data-setup="confirm"')
+check(req(owner_browser,save_setup,dict(form,confirmed="false"))[0]==400,"Unconfirmed setup")
+check(req(owner_browser,save_setup,dict(form,confirmed="true"))[0]==302,"Shop confirmation")
+check("Setup confirmed" in req(owner_browser,setup)[2],"Setup confirmation missing")
+for client in (b,tailor,admin):
+    check(req(client,setup)[0]==403,"Unauthorized shop setup")
+    check(req(client,save_setup,dict(form,confirmed="true"))[0] in (400,403),"Unauthorized setup write")
+print("SHOP SETUP HTTP PASS: store, terminal create/edit, setup confirmation, duplicate, stale and access controls.")

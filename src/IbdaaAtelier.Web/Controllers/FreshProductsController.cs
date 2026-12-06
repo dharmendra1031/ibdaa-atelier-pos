@@ -337,4 +337,25 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(FreshProductConflictException){return Conflict("Calendar changed; reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
+
+    [HttpGet]
+    public async Task<IActionResult> ShopSetup([FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        try{return View(await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,string? terminalCode,string? terminalName,string? printer,byte? paper,int? terminalId,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid||operation is <1 or >4||(operation==4&&!confirmed))return BadRequest("Invalid setup request.");
+        try{await products.ShopSetupAsync(actor,operation,expected,store,terminalCode,terminalName,printer,paper,terminalId,configuration["FreshAuth:PosTerminalCode"],ct);return RedirectToAction(nameof(ShopSetup));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Setup changed or POS code already exists. Reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
 }

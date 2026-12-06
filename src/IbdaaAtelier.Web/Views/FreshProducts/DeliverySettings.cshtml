@@ -7,6 +7,7 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
+<a asp-action="ShopSetup" class="btn btn-outline-primary mb-2">@(ar?"إعداد المتجر ونقاط البيع":"Shop and POS setup")</a>
 <p>@(ar?"رمز المتجر":"Store code"): @Model.StoreCode</p>
 <p>@(ar?"نقاط البيع الحالية":"Configured POS terminals"): @string.Join(", ",Model.Terminals.Select(x=>x.Code+" — "+x.Name))</p>
 <h2 class="h5">@(ar?"سياسة التوصيل لكل دولة":"Country delivery policy")</h2>
