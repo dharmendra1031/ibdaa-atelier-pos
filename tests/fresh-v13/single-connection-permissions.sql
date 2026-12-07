@@ -12,8 +12,8 @@ ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_ci_single_app;
 DECLARE @grants TABLE (statement nvarchar(max));
 INSERT @grants
 SELECT DISTINCT
-    N'GRANT '+p.permission_name+N' ON OBJECT::'+QUOTENAME(SCHEMA_NAME(o.schema_id))+N'.'+QUOTENAME(o.name)
-    +CASE WHEN p.minor_id=0 THEN N'' ELSE N' ('+QUOTENAME(c.name)+N')' END
+    N'GRANT '+p.permission_name COLLATE DATABASE_DEFAULT+N' ON OBJECT::'+QUOTENAME(SCHEMA_NAME(o.schema_id)) COLLATE DATABASE_DEFAULT+N'.'+QUOTENAME(o.name) COLLATE DATABASE_DEFAULT
+    +CASE WHEN p.minor_id=0 THEN N'' ELSE N' ('+QUOTENAME(c.name) COLLATE DATABASE_DEFAULT+N')' END
     +N' TO '+QUOTENAME(@principal)+N';'
 FROM sys.database_permissions p
 JOIN sys.database_principals u ON u.principal_id=p.grantee_principal_id

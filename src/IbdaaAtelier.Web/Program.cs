@@ -93,6 +93,7 @@ if (freshAuthEnabled)
         imageDirectory = "ProductImages";
     if (!Path.IsPathFullyQualified(imageDirectory))
         imageDirectory = Path.GetFullPath(imageDirectory, builder.Environment.ContentRootPath);
+    Directory.CreateDirectory(imageDirectory);
     builder.Configuration["FreshAuth:ImageDirectory"] = imageDirectory;
     // One database connection for the installed application.
     // The existing isolated SQL regression harness may supply its scoped accounts in Development.

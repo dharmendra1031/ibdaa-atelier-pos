@@ -79,8 +79,9 @@ public sealed class FreshNationalIdProtector
     private readonly byte[] key;
     public FreshNationalIdProtector(string keyHex)
     {
-        key=Convert.FromHexString(keyHex);
-        if(key.Length!=32) throw new InvalidOperationException("A 256-bit National ID development key is required.");
+        if (keyHex.Length != 64 || !keyHex.All(Uri.IsHexDigit))
+            throw new InvalidOperationException("FreshAuth:NationalIdKey must contain the existing 256-bit key as 64 hexadecimal characters.");
+        key = Convert.FromHexString(keyHex);
     }
     public byte[] Protect(string input)
     {
