@@ -448,5 +448,10 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-verify.sql"
 if [[ -n "${IBDAA_BROWSER_OUTPUT:-}" ]]; then
   python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"
 fi
+# Actual restore rehearsal, after every functional and browser transaction.
+# Backup never leaves this disposable SQL Server container.
+[[ "$container" == ibdaa-fresh-ci-* ]]
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/backup-restore.sql"
+docker exec "$container" rm -f /var/opt/mssql/data/ibdaa-ci-acceptance.bak
 )
 unset customer_password catalogue_password
