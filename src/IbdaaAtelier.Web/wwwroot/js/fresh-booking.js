@@ -309,7 +309,7 @@
    const preview=await response.json(),current=payloadForm();current.set('preview','true');
    if(signature!==JSON.stringify(Array.from(current.entries())))return;
    if(!preview.quote||!Array.isArray(preview.lineDates)||preview.lineDates.length!==cart.length)throw Error('Invalid preview');
-   quote=preview.quote;el('delivery-quote-summary').textContent=t('Order delivery: ','تسليم الطلب: ')+preview.deliveryDate+' · '+Number(preview.grandTotal).toFixed(3)+' KWD\n'+preview.lineDates.map(x=>cart[x.lineIndex].label+': '+x.deliveryDate).join('\n');
+   quote=preview.quote;el('delivery-quote-summary').textContent=t('Order delivery: ','تسليم الطلب: ')+preview.deliveryDate+'\n'+preview.lineDates.map(x=>cart[x.lineIndex].label+': '+x.deliveryDate+' · '+(x.tailorId?(ar?(x.tailorNameAr||x.tailorName):x.tailorName):t('No tailoring required','لا يحتاج إلى خياطة'))).join('\n')+'\n'+t('Subtotal: ','المجموع الفرعي: ')+Number(preview.subtotal).toFixed(3)+' KWD\n'+t('Shipping: ','الشحن: ')+Number(preview.shippingCharge).toFixed(3)+' KWD\n'+t('Total: ','الإجمالي: ')+Number(preview.grandTotal).toFixed(3)+' KWD';
    el('delivery-quote').hidden=false;if(!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();message(t('Dates are estimates until confirmed.','المواعيد تقديرية حتى التأكيد'));
   }catch{message(t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}
   finally{busy=false;drawCart();}

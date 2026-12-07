@@ -590,6 +590,7 @@ with sync_playwright() as pw:
     pos.locator("#preview-delivery").click()
     expect(pos.locator("#delivery-quote")).to_be_visible()
     expect(pos.locator("#delivery-quote-summary")).to_contain_text("5.125 KWD")
+    expect(pos.locator("#delivery-quote-summary")).to_contain_text("Shipping: 0.000 KWD")
     expect(pos.locator("#book-submit")).to_be_disabled()
     pos.locator("#confirm-delivery").check()
     expect(pos.locator("#book-submit")).to_be_enabled()
@@ -606,6 +607,13 @@ with sync_playwright() as pw:
     capture(pos, "13-booked-order.png")
     pos.locator("#booking-payment").click()
     expect(pos.locator("#amount")).to_have_value("5.125")
+    pos.locator("#pay-half").click()
+    expect(pos.locator("#amount")).to_have_value("2.563")
+    pos.locator("#tendered").fill("3.000")
+    expect(pos.locator("#cash-change")).to_have_text("0.437 KWD")
+    pos.locator("#pay-full").click()
+    expect(pos.locator("#amount")).to_have_value("5.125")
+    expect(pos.locator("#cash-change")).to_have_text("0.000 KWD")
     expect(pos.locator("[data-handover=true]")).to_have_count(0)
 
     # These are synthetic references to simulated externally confirmed payments,

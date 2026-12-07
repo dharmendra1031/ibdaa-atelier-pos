@@ -20,6 +20,27 @@ GO
 IF OBJECT_ID(N'dbo.CK_MaterialStock_SaleItem',N'C') IS NULL
  ALTER TABLE dbo.MaterialStockMovements ADD CONSTRAINT CK_MaterialStock_SaleItem CHECK((MovementType=7 AND SaleOrderItemId IS NOT NULL) OR (MovementType<>7 AND SaleOrderItemId IS NULL));
 GO
+-- Internal inventory validation called only for carts containing ready-made items.
+-- No direct runtime grant; booking transaction owns validation and subsequent issue.
+CREATE OR ALTER PROCEDURE dbo.FreshValidateReadyStock @payload nvarchar(max)
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 THROW 52506,'Stock check requires booking transaction',1;
+ DECLARE @ready TABLE(product int PRIMARY KEY,requested int NOT NULL);
+ INSERT @ready SELECT p.ProductId,SUM(x.quantity)
+ FROM OPENJSON(@payload) j CROSS APPLY OPENJSON(j.[value]) WITH(productId int,quantity int) x
+ JOIN dbo.Products p ON p.ProductId=x.productId WHERE p.ProductType=1 GROUP BY p.ProductId;
+ IF EXISTS(SELECT 1 FROM @ready r JOIN dbo.ProductOptions o ON o.ProductId=r.product AND o.IsActive=1)
+ THROW 52506,'Ready-made variants require lot-level identity',1;
+ IF EXISTS(SELECT 1 FROM @ready q OUTER APPLY(
+ SELECT COALESCE(SUM(CASE WHEN b.Balance>0 THEN b.Balance ELSE 0 END),0) AS available
+ FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1
+ OUTER APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) b
+ WHERE l.ProductId=q.product AND l.StockUnit=2) a WHERE q.requested>a.available)
+ THROW 52506,'Insufficient ready-made stock',1;
+END;
+GO
 -- POS read-only availability, deliberately exposes no purchase cost.
 CREATE OR ALTER PROCEDURE dbo.FreshPosReadyStock @actor int,@version int,@product int
 AS

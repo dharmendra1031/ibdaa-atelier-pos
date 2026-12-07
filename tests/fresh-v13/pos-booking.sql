@@ -65,16 +65,9 @@ BEGIN
  OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.sizeId AND OptionType=1 AND IsActive=1))
  OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.colourId AND OptionType=2 AND IsActive=1)))
  THROW 52501,'Product or price changed; reload cart',1;
- -- Read-only availability check for preview and fresh confirmation, aggregated across duplicate product lines.
- -- Actual issue still owns lot locks, stock writes and rollback. Replayed orders returned above are never re-issued.
- IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product
- WHERE p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND IsActive=1))
- THROW 52506,'Ready-made variants require lot-level identity',1;
- IF EXISTS(
- SELECT 1 FROM (SELECT l.product,SUM(l.qty) AS requested FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=1 GROUP BY l.product) q
- OUTER APPLY(SELECT COALESCE(SUM(CASE WHEN b.Balance>0 THEN b.Balance ELSE 0 END),0) AS available FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1 OUTER APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) b WHERE l.ProductId=q.product AND l.StockUnit=2) a
- WHERE q.requested>a.available)
- THROW 52506,'Insufficient ready-made stock',1;
+ -- Ready-made inventory is installed separately; ordinary tailoring never reads stock tables.
+ IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=1)
+  EXEC dbo.FreshValidateReadyStock @payload;
  DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
  IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],'$.id')) IS NULL OR JSON_VALUE(j.[value],'$.value') IS NULL OR LEN(JSON_VALUE(j.[value],'$.value'))>500)
  THROW 52501,'Invalid measurement input',1;
@@ -163,11 +156,11 @@ BEGIN
    IF @due>@orderDue SET @orderDue=@due;
    SET @n+=1;
  END;
- DECLARE @lineDates nvarchar(max)=(SELECT n AS lineIndex,CONVERT(char(10),due,23) AS deliveryDate FROM @schedule ORDER BY n FOR JSON PATH);
+ DECLARE @lineDates nvarchar(max)=(SELECT s.n AS lineIndex,CONVERT(char(10),s.due,23) AS deliveryDate,s.tailor AS tailorId,u.Name AS tailorName,u.NameAr AS tailorNameAr FROM @schedule s LEFT JOIN dbo.Users u ON u.UserId=s.tailor ORDER BY s.n FOR JSON PATH);
  DECLARE @quote varchar(64)=CONVERT(varchar(64),HASHBYTES('SHA2_256',CONCAT(CONVERT(varchar(64),@fingerprint,2),N'|',@actor,N'|',@key,N'|',@countryCode,N'|',@total,N'|',CONVERT(char(10),@orderDue,23),N'|',@lineDates,N'|',@address)),2);
  IF @preview=1
  BEGIN
-   SELECT CAST(0 AS bigint),CAST('' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),@quote,@lineDates;
+   SELECT CAST(0 AS bigint),CAST('' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),@quote,@lineDates,@subtotal,@shipping;
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,'Delivery quote requires fresh confirmation',1;

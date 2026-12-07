@@ -153,7 +153,11 @@ run_file catalogue-config-preflight.sql
     exit 1
   fi
   run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-fixture.sql"
-  python3 "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-http.py"
+  if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-http.py"; then
+    echo "Booking acceptance failed; sanitized server diagnostics:"
+    grep -Eo 'Error Number:[[:space:]]*[0-9]+|Microsoft\.Data\.SqlClient\.SqlException|System\.(InvalidOperationException|ArgumentException|FormatException|InvalidCastException)' "$http_work/web.log" | tail -n 20 || true
+    exit 1
+  fi
   run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking-verify.sql"
   export IBDAA_TEST_INVOICE="$(cat "$IBDAA_BOOKING_COOKIE_FILE.invoice")"
   if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment-http.py"; then

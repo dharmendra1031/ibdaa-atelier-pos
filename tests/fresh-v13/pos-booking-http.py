@@ -82,7 +82,8 @@ check(item["product"]["price"]==5.125,"Item must return discounted selling price
 line={"productId":p["id"],"quantity":6,"sizeId":None,"colourId":None,"quotedPrice":p["price"],"measurements":[{"id":m,"value":"100.25","method":2}]}
 form={"requestKey":str(uuid.uuid4()),"customerId":customers[0]["id"],"payload":json.dumps([line,dict(line,measurements=[{"id":m,"value":"100.25","method":1}])]),"__RequestVerificationToken":token(page)}
 path="/FreshAuth/Pos/Book"
-check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[])])))[0]==400,"Missing measurement accepted")
+status,_,_=req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[])])))
+check(status==400,"Missing measurement must return 400; actual HTTP "+str(status))
 check(req(b,path,dict(form,payload=json.dumps([dict(line,quotedPrice=1)])))[0]==400,"Tampered price accepted")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,quotedPrice=6.125)])))[0]==400,"Regular price accepted instead of active discount")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"value":"200"}])])))[0]==400,"Out of range accepted")
@@ -90,6 +91,8 @@ check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"
 check(req(b,path,{"requestKey":form["requestKey"]})[0]==400,"Booking CSRF")
 s,_,body=req(b,path,dict(form,preview="true"));check(s==200,"Delivery preview: "+body[:200]);preview=json.loads(body)
 check(preview["id"]==0 and not preview["invoiceNumber"] and len(preview["lineDates"])==2 and preview["quote"],"Preview shape")
+check(preview["subtotal"]==61.5 and preview["shippingCharge"]==0,"Preview amount breakdown")
+check(all(x["tailorId"]>0 and x["tailorName"] for x in preview["lineDates"]),"Preview assigned tailor missing")
 check(req(b,path,form)[0]==412,"Unconfirmed booking accepted")
 check(req(b,path,dict(form,confirmedQuote="0"*64))[0]==412,"Invalid quote accepted")
 s,_,body=req(b,path,dict(form,preview="true"));check(s==200 and json.loads(body)["quote"]==preview["quote"],"Preview changed capacity")

@@ -78,3 +78,5 @@ See [POS deep audit](pos-deep-audit.md) for POS-01 through POS-43; all remain OP
 POS correction batch 01: scrollable cart, display-only item summary, new-order action, service controls, changed-price confirmation, manual material totals preserved. See POS audit for individual status. Browser refresh warning is not draft or committed-request recovery. CI pending.
 
 POS correction batch 02: mapped-material display and searchable extras; read-only ready-made stock and aggregate oversell guard at preview/commit; no variant stock redesign. CI pending.
+
+POS correction batch 03: isolate ready-made validation from early tailoring initialization, show quote allocation and subtotal/shipping; payment amount shortcuts and cash change. Batch 02 integration regression not yet verified fixed; see focused POS audit.
