@@ -71,3 +71,6 @@ Batch 04: order payment workspace now includes scoped order items, production st
 - Read-only/list filters apply only to loaded rows and must say so. No claim of server-wide search.
 - No new features outside SRS; product activation excluded by request.
 - Before demo: all critical acceptance tests pass, review actual screenshots and run an isolated client-like rehearsal. Track each subsequent commit and verified CI in this register.
+
+## Focused POS audit
+See [POS deep audit](pos-deep-audit.md) for POS-01 through POS-43; all remain OPEN until verified. Batch 04 c7f751e 5/5 CI passed; no new functional changes in this audit.
