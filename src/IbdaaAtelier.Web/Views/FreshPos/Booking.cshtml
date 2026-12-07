@@ -81,6 +81,7 @@
 </div>
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
 </div><button type="button" id="close-order-details" class="btn btn-primary w-100">@(ar?"تم":"Done")</button></dialog>
+<p id="booking-guidance" class="small text-secondary mb-1" role="status"></p>
 <button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"تأكيد":"Confirm")</button>
 <dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>

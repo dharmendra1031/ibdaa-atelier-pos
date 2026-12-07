@@ -33,7 +33,12 @@ BEGIN
  SELECT @country=c.CountryId,@name=c.Name,@ar=c.NameAr,@mobile=c.Mobile,@days=k.DeliveryDays,@countryCode=k.CountryCode,@shipping=k.ShippingCharge,@customerAddress=c.AddressJson,@hasNationalId=CASE WHEN c.ProtectedNationalId IS NULL THEN 0 ELSE 1 END
  FROM dbo.Customers c JOIN dbo.Countries k WITH(HOLDLOCK) ON k.CountryId=c.CountryId WHERE c.CustomerId=@customer AND k.IsActive=1;
  SELECT @terminal=TerminalId FROM dbo.PosTerminals WITH(HOLDLOCK) WHERE TerminalCode=@terminalCode AND IsActive=1;
- IF @country IS NULL OR @terminal IS NULL OR @days NOT BETWEEN 1 AND 180 OR (@fulfillment=1 AND @countryCode<>'KW') OR (@channel=2 AND @countryCode<>'KW') OR (@fulfillment=2 AND @shipping IS NULL) THROW 52504,'Country, shipping policy or terminal not configured',1;
+ IF @country IS NULL THROW 52504,'Customer or active country unavailable',1;
+ IF @terminal IS NULL THROW 52504,'Active POS terminal not configured',1;
+ IF @days IS NULL OR @days NOT BETWEEN 1 AND 180 THROW 52504,'Country delivery days not configured',1;
+ IF @fulfillment=1 AND @countryCode<>'KW' THROW 52504,'GCC customer requires delivery shipping',1;
+ IF @channel=2 AND @countryCode<>'KW' THROW 52504,'Home visit is available for Kuwait only',1;
+ IF @fulfillment=2 AND @shipping IS NULL THROW 52504,'Country shipping charge not configured',1;
  IF @fulfillment=2 AND @countryCode='KW' AND (@savedAddress=1 OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.area'))),'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.block'))),'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.street'))),'') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,'$.house'))),'') IS NULL) THROW 52501,'Kuwait shipping requires area, block, street and house',1;
  IF @fulfillment=2 AND @countryCode<>'KW'
  BEGIN

@@ -30,7 +30,8 @@ public sealed partial class FreshProductService
     public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
-        if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(terminal)||terminal.Length>20||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
+        if(string.IsNullOrWhiteSpace(terminal)||terminal.Length>20)throw new ArgumentException("POS terminal code is missing or invalid. Ask the administrator to configure this POS terminal.");
+        if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
         websiteRef=websiteRef?.Trim();notes=notes?.Trim();
         if(string.IsNullOrEmpty(websiteRef))websiteRef=null;
@@ -89,6 +90,30 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number==52507){throw new FreshBookingQuoteException();}
         catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 52503 or 1205){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506){throw new ArgumentException(ex.Number switch{52504=>"Working calendar, active POS terminal or delivery policy not configured.",52505=>"No available production capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."});}
+        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506)
+        {
+            // Only expose the known business-rule messages, never arbitrary SQL or infrastructure details.
+            var reason=ex.Errors.Cast<SqlError>().FirstOrDefault(e=>e.Number==ex.Number)?.Message;
+            var detail=reason switch
+            {
+                "Configure the working calendar first"=>"Configure and confirm the shop working calendar in Delivery Settings.",
+                "Calendar format not supported"=>"Review the shop calendar and holidays in Delivery Settings.",
+                "Calendar horizon exceeded"=>"Review the shop working calendar and delivery days.",
+                "Active POS terminal not configured"=>"The configured POS terminal is not active. Check POS Terminals and the server terminal code.",
+                "Customer or active country unavailable"=>"Customer or country is unavailable. Select an active customer country.",
+                "Country delivery days not configured"=>"Configure delivery days for the selected country.",
+                "Country shipping charge not configured"=>"Configure the shipping charge for the selected country.",
+                "GCC customer requires delivery shipping"=>"Select delivery / shipping for a GCC customer.",
+                "Home visit is available for Kuwait only"=>"Home Visit is available for Kuwait customers only.",
+                "Complete the GCC customer address first"=>"Complete the customer's GCC address in Customer Master.",
+                "Saudi National Address invalid"=>"Correct the customer's Saudi National Address in Customer Master.",
+                "Oman National ID required"=>"Oman customer National ID is missing.",
+                "Kuwait shipping requires area, block, street and house"=>"Enter area, block, street and house in Delivery details.",
+                "Required measurement missing"=>"Required measurement missing. Edit the item in the cart.",
+                "Product or price changed; reload cart"=>"Product or price changed. Edit the cart and confirm the updated price.",
+                _=>ex.Number switch{52504=>"Working calendar, active POS terminal or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."}
+            };
+            throw new ArgumentException(detail);
+        }
     }
 }

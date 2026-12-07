@@ -67,3 +67,6 @@ Cart auto-calculates delivery when customer, channel and applicable fulfillment 
 
 ## User-approved sales channel placement
 Single required Shop / Home Visit / Website dropdown alongside customer search, replacing catalogue channel buttons and duplicate delivery-dialog selector. On narrow mobile widths it wraps below search. Existing values 1/2/3, quote invalidation, frozen booking payload, website reference validation and SQL invoice prefixes unchanged. POS-04 CODE; browser and HTTP acceptance updated; CI pending.
+
+## Billing blocker diagnostics
+User reports customer created but billing blocked. Live client DB/browser unavailable. Source confirms ambiguous 52504 and 52501 mapping and payment controls participating in delivery validity. Split configuration checks; expose allowlisted business errors; show missing customer/channel/cart guidance; isolate delivery validation and disable inactive payment inputs. Retain existing calendar, terminal, capacity, stock, permissions and idempotency guards. New browser regression assertions. No data or policy bypass, CI pending. Actual customer-specific blocker unconfirmed.
