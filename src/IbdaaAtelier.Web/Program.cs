@@ -17,9 +17,11 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var freshOnly = builder.Configuration.GetValue<bool>("FreshAuth:FreshOnly");
-var freshAuthEnabled = freshOnly || (builder.Environment.IsDevelopment() &&
-    builder.Configuration.GetValue<bool>("FreshAuth:Enabled"));
+// A published application always runs the current system. The compatibility
+// path is restricted to development while the legacy regression suite is retired.
+var freshOnly = !builder.Environment.IsDevelopment() ||
+    builder.Configuration.GetValue<bool>("FreshAuth:FreshOnly");
+var freshAuthEnabled = freshOnly || builder.Configuration.GetValue<bool>("FreshAuth:Enabled");
 var mvc = builder.Services.AddControllersWithViews();
 if (freshOnly)
     mvc.ConfigureApplicationPartManager(manager =>
