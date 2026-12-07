@@ -301,6 +301,24 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         try{var page=await products.GalleryAsync(actor,id,offset,ct);return page is null?NotFound():View(page);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+    [HttpPost,ValidateAntiForgeryToken,RequestSizeLimit(6*1024*1024)]
+    public async Task<IActionResult> UploadDraftImage(int id,IFormFile? image,[FromServices] IConfiguration configuration,[FromServices] IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||image is null)return BadRequest("Select a WebP image.");
+        try
+        {
+            var (content,extension)=await files.ReadAsync(image,ct);
+            if(extension!=".webp")return BadRequest("Upload WebP only.");
+            await products.UploadDraftImageAsync(actor,id,content,configuration["FreshAuth:ImageDirectory"],ct);
+            return RedirectToAction(nameof(Gallery),new{id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(IOException){return BadRequest("Image storage is unavailable.");}
+    }
+
     [HttpGet]
     public async Task<IActionResult> GalleryImage(int id,int imageId,[FromServices] IConfiguration configuration,CancellationToken ct)
     {

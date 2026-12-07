@@ -91,7 +91,7 @@ BEGIN
  IF @type<>3 AND (SELECT COUNT(*) FROM dbo.ProductImages WHERE ProductId=@product AND IsPrimary=1)<>1
     THROW 52411,'One primary image required',1;
  IF EXISTS(SELECT 1 FROM dbo.ProductImages WHERE ProductId=@product AND
-    (ImagePath NOT LIKE N'uploads/ibdaa-seed/product-%.webp' OR ImagePath LIKE N'%..%' OR ImagePath LIKE N'%\%'))
+    ((ImagePath NOT LIKE N'uploads/ibdaa-seed/product-%.webp' AND ImagePath NOT LIKE N'uploads/ibdaa-manual/product-%.webp') OR ImagePath LIKE N'%..%' OR ImagePath LIKE N'%\%'))
     THROW 52411,'Unverified image mapping',1;
  DECLARE @ancestors TABLE(CategoryId int PRIMARY KEY);
  ;WITH tree AS (

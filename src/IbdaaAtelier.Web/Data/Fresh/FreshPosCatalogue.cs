@@ -91,14 +91,14 @@ public sealed partial class FreshProductService
         await CheckPos(conn,tx,actor,ct);
         FreshPosProduct product;int category;
         await using(var cmd=new SqlCommand("""
-            SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,p.RegularPrice,p.CategoryId
+            SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,p.RegularPrice,p.CategoryId,c.Name,c.NameAr
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
             WHERE p.ProductId=@id AND p.IsActive=1 AND c.IsActive=1
             """,conn,tx))
         {
             Id(cmd,"@id",id);await using var rd=await cmd.ExecuteReaderAsync(ct);
             if(!await rd.ReadAsync(ct))return null;
-            product=PosRow(rd);category=rd.GetInt32(6);
+            category=rd.GetInt32(6);product=PosRow(rd) with {CategoryId=category,Category=rd.GetString(7),CategoryAr=rd.GetString(8)};
         }
         var options=new List<FreshPosOption>();
         await using(var cmd=new SqlCommand("SELECT TOP(201) OptionId,OptionType,Name,NameAr FROM dbo.ProductOptions WHERE ProductId=@id AND IsActive=1 ORDER BY OptionType,DisplayOrder,OptionId",conn,tx))

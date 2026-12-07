@@ -106,6 +106,22 @@ with sync_playwright() as pw:
         img.evaluate("(img) => img.decode()")
         assert img.evaluate("(img) => img.naturalWidth > 0"), "Original image failed to decode"
     capture(page, "02-original-gallery.png")
+    assert page.locator("[data-draft-image-upload]").count()==0, "Original gallery must remain immutable"
+    # Reuse an already verified photograph only as isolated CI upload bytes; do not activate or change original products.
+    sample=page.request.get(imgs.first.get_attribute("src")).body()
+    goto(page,"/FreshAuth/Products/Index?search=CI-MADE")
+    page.get_by_role("link",name="CI-MADE",exact=True).click()
+    page.locator('a[href*="/Products/Gallery?"]').click()
+    expect(page.locator("[data-draft-image-upload=true]")).to_be_visible()
+    page.locator("#draft-image").set_input_files({"name":"ci-upload.webp","mimeType":"image/webp","buffer":sample})
+    page.get_by_role("button",name="Upload image").click()
+    uploaded=page.locator('img[src*="/Products/GalleryImage?"]')
+    expect(uploaded).to_have_count(1)
+    uploaded.first.evaluate("(img)=>img.decode()")
+    assert uploaded.first.evaluate("(img)=>img.naturalWidth>0"), "Uploaded image failed decode"
+    expect(page.locator("[data-image-id]").first).to_contain_text("Draft")
+    capture(page,"34-draft-image-upload.png")
+    print("DRAFT IMAGE BROWSER PASS: validated WebP upload, decoded preview, inactive draft and original gallery protected.")
 
     cashier = context(browser)
     pos = cashier.new_page()
@@ -399,7 +415,7 @@ with sync_playwright() as pw:
     expect(page.locator("#ProductType")).to_have_value("3")
     expect(page.locator("#RegularPrice")).to_have_value("2.000")
     page.locator("#EstimatedMinutes").fill("20") # Synthetic test duration only.
-    page.get_by_role("button",name="Save draft").click()
+    page.get_by_role("button",name="Save & configure").click()
     goto(page, "/FreshAuth/Products/AlterationReview")
     expect(page.locator('[data-service-proposal="IBD-ALT-01"]')).to_contain_text("Inactive draft")
     expect(page.locator("[data-create-service=true]")).to_have_count(9)
