@@ -242,3 +242,36 @@ BEGIN
 END;
 GO
 GRANT EXECUTE ON dbo.FreshChangeDeliveryDate TO ibdaa_ci_catalogue;
+
+GO
+-- Read-only material report, installed after order-linked stock movements exist.
+CREATE OR ALTER PROCEDURE dbo.FreshMaterialUsageReport
+ @actor int,@version int,@code varchar(30)=NULL,@before bigint=NULL,@from date=NULL,@to date=NULL
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53302,'Owner permission required',1;
+ IF (@before IS NOT NULL AND @before<=0) OR (@from IS NOT NULL AND @to IS NOT NULL AND @from>@to) OR @to='99991231' THROW 53301,'Invalid report filters',1;
+ DECLARE @start datetime2(0)=DATEADD(hour,-3,CONVERT(datetime2(0),@from)),@end datetime2(0)=DATEADD(hour,-3,DATEADD(day,1,CONVERT(datetime2(0),@to)));
+ SELECT MaterialCode,Name,NameAr FROM dbo.Materials ORDER BY MaterialCode;
+ ;WITH totals AS (
+ SELECT l.MaterialId,
+  SUM(s.QuantityDelta) AS Balance,
+  SUM(CASE WHEN s.MovementType=5 AND (@start IS NULL OR s.CreatedAtUtc>=@start) AND (@end IS NULL OR s.CreatedAtUtc<@end) THEN -s.QuantityDelta ELSE 0 END) AS Consumed,
+  SUM(CASE WHEN s.MovementType=6 AND (@start IS NULL OR s.CreatedAtUtc>=@start) AND (@end IS NULL OR s.CreatedAtUtc<@end) THEN s.QuantityDelta ELSE 0 END) AS Returned,
+  SUM(CASE WHEN s.MovementType=3 AND (@start IS NULL OR s.CreatedAtUtc>=@start) AND (@end IS NULL OR s.CreatedAtUtc<@end) THEN -s.QuantityDelta ELSE 0 END) AS Wasted
+ FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialStockMovements s ON s.PurchaseLineId=l.PurchaseLineId
+ WHERE l.MaterialId IS NOT NULL GROUP BY l.MaterialId)
+ SELECT m.MaterialCode,m.Name,m.NameAr,m.StockUnit,CONVERT(decimal(28,3),COALESCE(t.Consumed,0)),CONVERT(decimal(28,3),COALESCE(t.Returned,0)),CONVERT(decimal(28,3),COALESCE(t.Wasted,0)),CONVERT(decimal(28,3),COALESCE(t.Balance,0))
+ FROM dbo.Materials m LEFT JOIN totals t ON t.MaterialId=m.MaterialId
+ WHERE @code IS NULL OR m.MaterialCode=@code ORDER BY m.MaterialCode;
+ SELECT TOP(101) s.MovementId,m.MaterialCode,m.Name,m.NameAr,m.StockUnit,s.MovementType,s.QuantityDelta,s.CreatedAtUtc,h.SupplierInvoice,o.InvoiceNumber,i.OrderItemId,s.Reason
+ FROM dbo.MaterialStockMovements s JOIN dbo.MaterialPurchaseLines l ON l.PurchaseLineId=s.PurchaseLineId
+ JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId JOIN dbo.Materials m ON m.MaterialId=l.MaterialId
+ LEFT JOIN dbo.OrderItemMaterials p ON p.OrderItemMaterialId=s.OrderItemMaterialId LEFT JOIN dbo.OrderItems i ON i.OrderItemId=p.OrderItemId LEFT JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ WHERE s.MovementType IN(3,5,6) AND (@code IS NULL OR m.MaterialCode=@code)
+ AND (@before IS NULL OR s.MovementId<@before) AND (@start IS NULL OR s.CreatedAtUtc>=@start) AND (@end IS NULL OR s.CreatedAtUtc<@end)
+ ORDER BY s.MovementId DESC;
+END;
+GO
+GRANT EXECUTE ON dbo.FreshMaterialUsageReport TO ibdaa_ci_catalogue;

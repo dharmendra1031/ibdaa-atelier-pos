@@ -89,3 +89,15 @@ s,body=req(owner,"/FreshAuth/Pos/Orders?search="+ready_order["invoiceNumber"])
 check(s==200 and '/FreshAuth/Pos/Payment?invoice=' in body,"Owner register action missing")
 check(req(tailor,"/FreshAuth/Pos/Orders")[0]==403,"Tailor order register denied")
 print("ORDER REGISTER HTTP PASS: actual invoice, date and empty filters, owner/cashier scope, tailor denial.")
+
+# Material reporting reconciles the already posted lot ledger, not planned usage.
+report="/FreshAuth/Inventory/Usage?code=CI-UI-MAT"
+s,body=req(owner,report)
+check(s==200 and 'data-usage-code="CI-UI-MAT" data-consumed="2.500" data-returned="0.500" data-net="2.000" data-balance="15.249"' in body,"Material usage reconciliation")
+check('data-usage-movement="5"' in body and 'data-usage-movement="6"' in body and '/FreshAuth/JobCards/Card?id=' in body,"Order-linked movements")
+check('data-usage-code="CI-AQAD"' not in body and 'Customer linen' not in body,"Material filter/customer fabric")
+s,body=req(owner,report+"&from=2000-01-01&to=2000-01-02")
+check(s==200 and 'data-usage-code="CI-UI-MAT" data-consumed="0.000" data-returned="0.000" data-net="0.000" data-balance="15.249"' in body and 'data-usage-empty="true"' in body,"Period filter and current balance")
+check(req(owner,report+"&from=2020-01-02&to=2020-01-01")[0]==400,"Invalid date range")
+check(req(cashier,report)[0]==403 and req(tailor,report)[0]==403,"Owner-only material report")
+print("MATERIAL USAGE REPORT PASS: gross/return/net/stock, order linkage, date and material filters, permission isolation.")

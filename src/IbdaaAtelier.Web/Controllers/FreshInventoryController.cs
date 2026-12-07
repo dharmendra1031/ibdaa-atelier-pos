@@ -19,6 +19,16 @@ public sealed class FreshInventoryController(FreshProductService products):Contr
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
+    [HttpGet]
+    public async Task<IActionResult> Usage(string? code,DateOnly? from,DateOnly? to,long? before,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManagePurchases(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{return View(await products.MaterialUsageReportAsync(actor,code,from,to,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
     [HttpPost,ValidateAntiForgeryToken]
     public async Task<IActionResult> Adjust(Guid key,long line,long previous,byte kind,decimal qty,string reason,bool confirmed,CancellationToken ct)
     {
