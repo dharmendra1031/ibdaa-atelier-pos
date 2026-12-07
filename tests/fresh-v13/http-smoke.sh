@@ -434,11 +434,11 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/staff-http-verify.sql"
 
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/tailor-master-verify.sql"
 
-# V51: additive master schema, after the accepted 23-table regression baseline.
+# V51: additive master schema, after the accepted 22-table regression baseline.
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters-verify.sql"
 
-# Keep the same isolated server alive for the additive phase, after the 23/25-table baselines.
+# Keep the same isolated server alive for the additive phase, after the 22/24-table baselines.
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-inventory.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-http.py"

@@ -69,5 +69,5 @@ REVERT;
 IF NOT EXISTS(SELECT 1 FROM dbo.Materials WHERE MaterialId=@id AND Colour=N'Blue' AND StockUnit=1 AND LowStockThreshold=2.5 AND RowVersion<>@rv) THROW 53104,'Material state mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Materials)<>2 OR (SELECT COUNT(*) FROM dbo.MaterialSuppliers)<>3 THROW 53104,'Master count mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType IN(130,131) AND Remarks IN(N'Material.MasterSave',N'Material.SupplierSave'))<>6 THROW 53104,'Master audit mismatch',1;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>25 THROW 53104,'Expected exactly two new master tables',1;
-PRINT 'PASS: materials, three country sources, agent, stale/duplicate/security guards, audit, 25 tables';
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>24 THROW 53104,'Expected exactly two new master tables',1;
+PRINT 'PASS: materials, three country sources, agent, stale/duplicate/security guards, audit, 24 tables';

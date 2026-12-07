@@ -2,8 +2,8 @@ IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 53400,'Development only',1;
 DECLARE @p int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-MADE'),@m int=(SELECT MaterialId FROM dbo.Materials WHERE MaterialCode='CI-UI-MAT');
 IF @p IS NULL OR @m IS NULL OR (SELECT COUNT(*) FROM dbo.ProductMaterials)<>2 OR NOT EXISTS(SELECT 1 FROM dbo.ProductMaterials WHERE ProductId=@p AND MaterialId=@m AND SuggestedQuantity=2.500 AND IsActive=0) THROW 53404,'Mapping state mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=135 AND EntityId=@p AND Remarks=N'Material.ProductMapping')<>3 THROW 53404,'Mapping audit mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.MaterialStockMovements WHERE MovementType NOT IN(5,6))<>9 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>30 THROW 53404,'Mapping mutated stock or schema mismatch',1;
-PRINT 'PASS: one mapping, four tailor audits, prior non-production stock postings unchanged, 30 tables';
+IF (SELECT COUNT(*) FROM dbo.MaterialStockMovements WHERE MovementType NOT IN(5,6))<>9 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>29 THROW 53404,'Mapping mutated stock or schema mismatch',1;
+PRINT 'PASS: one mapping, four tailor audits, prior non-production stock postings unchanged, 29 tables';
 
 IF NOT EXISTS(SELECT 1 FROM dbo.ProductMaterials pm JOIN dbo.Products p ON p.ProductId=pm.ProductId WHERE p.ProductCode='CI-SERVICE' AND pm.MaterialId=@m AND pm.SuggestedQuantity=2.125 AND pm.IsActive=1) THROW 53404,'Service mapping mismatch',1;
 PRINT 'PASS: POS suggestion readback and unchanged stock ledger';
@@ -24,11 +24,11 @@ PRINT 'PASS: two QC approvals, one alteration, original job retained';
 IF (SELECT COUNT(*) FROM dbo.MaterialStockMovements WHERE MovementType=5)<>2 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=140 AND OrderItemId=@planItem AND Remarks=N'Production.MaterialConsumed')<>2 THROW 53505,'Consumption replay/audit mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.MaterialStockMovements s JOIN dbo.OrderItemMaterials m ON m.OrderItemMaterialId=s.OrderItemMaterialId JOIN dbo.MaterialPurchaseLines l ON l.PurchaseLineId=s.PurchaseLineId WHERE m.OrderItemId=@planItem AND m.MaterialCode='CI-UI-MAT' AND l.MaterialId=m.MaterialId AND s.QuantityDelta=-2.500) OR NOT EXISTS(SELECT 1 FROM dbo.MaterialStockMovements s JOIN dbo.OrderItemMaterials m ON m.OrderItemMaterialId=s.OrderItemMaterialId WHERE m.OrderItemId=@planItem AND m.MaterialCode='CI-AQAD' AND s.QuantityDelta=-2) THROW 53505,'Consumption quantities mismatch',1;
 IF EXISTS(SELECT 1 FROM dbo.MaterialStockMovements s JOIN dbo.OrderItemMaterials m ON m.OrderItemMaterialId=s.OrderItemMaterialId WHERE m.MaterialId IS NULL) OR (SELECT SUM(s.QuantityDelta) FROM dbo.MaterialStockMovements s JOIN dbo.MaterialPurchaseLines l ON l.PurchaseLineId=s.PurchaseLineId WHERE l.MaterialId=@m)<>15.249 THROW 53505,'Consumption balance mismatch',1;
-PRINT 'PASS: actual usage by purchase lot, customer fabric untouched, 30 tables';
+PRINT 'PASS: actual usage by purchase lot, customer fabric untouched, 29 tables';
 
 IF (SELECT COUNT(*) FROM dbo.MaterialStockMovements WHERE MovementType=6)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.MaterialStockMovements s JOIN dbo.OrderItemMaterials m ON m.OrderItemMaterialId=s.OrderItemMaterialId WHERE s.MovementType=6 AND m.OrderItemId=@planItem AND m.MaterialCode='CI-UI-MAT' AND s.QuantityDelta=0.500) THROW 53505,'Unused material return mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=140 AND OrderItemId=@planItem AND Remarks=N'Production.MaterialReturned')<>1 OR NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderItemId=@planItem AND RecordedLabourCost=4.000) OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=141 AND OrderItemId=@planItem AND Remarks=N'Production.LabourCostRecorded')<>1 THROW 53505,'Labour or return audit mismatch',1;
-PRINT 'PASS: integrated material return and direct manufacturing cost; 30 tables';
+PRINT 'PASS: integrated material return and direct manufacturing cost; 29 tables';
 
 IF (SELECT COUNT(*) FROM dbo.Orders WHERE SalesChannel=2 AND DeliveryNotes=N'Home appointment' AND InvoiceNumber LIKE 'IBD-H-%' AND FulfillmentType=1)<>1 THROW 53505,'Home order mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Orders o JOIN dbo.Countries c ON c.CountryId=o.CountryId WHERE o.WebsiteOrderRef='CI-WEB-001' AND o.SalesChannel=3 AND o.FulfillmentType=2 AND o.InvoiceNumber LIKE 'IBD-W-%' AND o.ShippingCharge=c.ShippingCharge AND o.GrandTotal=o.Subtotal+o.ShippingCharge AND JSON_VALUE(o.DeliveryAddressJson,'$.house')='3')<>1 THROW 53505,'Website delivery mismatch',1;
