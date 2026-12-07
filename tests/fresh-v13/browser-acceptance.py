@@ -127,7 +127,10 @@ with sync_playwright() as pw:
     assert rejected.value.status==400, "Invalid image accepted"
     page.goto(upload_url)
     page.locator("#draft-image").set_input_files({"name":"ci-upload.webp","mimeType":"image/webp","buffer":sample})
-    page.get_by_role("button",name="Upload image").click()
+    with page.expect_response(lambda r: "/UploadDraftImage" in r.url and r.request.method=="POST") as accepted:
+        page.get_by_role("button",name="Upload image").click()
+    assert accepted.value.status==302, "Valid image POST failed: HTTP "+str(accepted.value.status)+" "+accepted.value.text()[:300]
+    page.wait_for_url(upload_url)
     uploaded=page.locator('img[src*="/Products/GalleryImage?"]')
     expect(uploaded).to_have_count(1)
     uploaded.first.evaluate("(img)=>img.decode()")

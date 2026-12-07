@@ -41,6 +41,11 @@ AS
 BEGIN
  SET NOCOUNT ON;
  SET XACT_ABORT ON;
+ SET ANSI_PADDING ON;
+ SET ANSI_WARNINGS ON;
+ SET CONCAT_NULL_YIELDS_NULL ON;
+ SET ARITHABORT ON;
+ SET NUMERIC_ROUNDABORT OFF;
  DECLARE @prefix nvarchar(40)=N'uploads/ibdaa-manual/product-';
  IF @@TRANCOUNT=0 OR @path IS NULL OR LEN(@path)<>LEN(@prefix)+32+5 OR LEFT(@path,LEN(@prefix))<>@prefix OR RIGHT(@path,5)<>N'.webp'
     OR SUBSTRING(@path,LEN(@prefix)+1,32) COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9a-f]%'
