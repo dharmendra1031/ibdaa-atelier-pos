@@ -11,7 +11,7 @@ public sealed record FreshReceiptBrand(string Name,string NameAr,string Address,
     public bool Valid=>Name.Length is >=1 and <=150 && NameAr.Length is >=1 and <=150 && Address.Length<=500 && AddressAr.Length<=500 && Mobile.Length<=25 && Email.Length<=150 && Footer.Length<=500 && (Email.Length==0||new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(Email));
     public static FreshReceiptBrand Read(SqlDataReader r,int i)=>new(r.GetString(i),r.GetString(i+1),r.GetString(i+2),r.GetString(i+3),r.GetString(i+4),r.GetString(i+5),r.GetString(i+6));
 }
-public sealed record FreshShopSetupPage(string StoreCode,string Version,bool CalendarConfirmed,bool SetupComplete,string? ConfiguredCode,IReadOnlyList<FreshSetupTerminal> Terminals,FreshReceiptBrand Brand);
+public sealed record FreshShopSetupPage(string StoreCode,string Version,bool CalendarConfirmed,bool SetupComplete,string? ConfiguredCode,IReadOnlyList<FreshSetupTerminal> Terminals,FreshReceiptBrand Brand,bool ProfileSaved,int CountryCount,int ShippingConfigured,int ActiveTailors,int SkilledTailors);
 
 public sealed partial class FreshProductService
 {
@@ -53,7 +53,9 @@ public sealed partial class FreshProductService
                 var terminals=new List<FreshSetupTerminal>();
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))terminals.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.GetByte(4),rd.GetBoolean(5)));
-                result=new(code,version,confirmed,complete,configuredCode,terminals,receiptBrand);
+                await rd.NextResultAsync(ct);
+                if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Missing shop readiness.");
+                result=new(code,version,confirmed,complete,configuredCode,terminals,receiptBrand,rd.GetBoolean(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3),rd.GetInt32(4));
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
         }

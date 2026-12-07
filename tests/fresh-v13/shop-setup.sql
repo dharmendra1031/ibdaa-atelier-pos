@@ -18,6 +18,13 @@ BEGIN
    COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.name'),N''),N'IBDAA Atelier'),COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.nameAr'),N''),N'إبداع أتيليه'),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.address'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.addressAr'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.mobile'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.email'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.footer'),N'')
    FROM dbo.ShopSettings WHERE SettingsId=1;
    SELECT TerminalId,TerminalCode,TerminalName,PrinterName,PaperType,IsActive FROM dbo.PosTerminals ORDER BY TerminalId;
+   -- Readiness is derived, not another persisted setup state.
+   SELECT CONVERT(bit,CASE WHEN JSON_QUERY(SettingsJson,'$.receipt') IS NOT NULL AND LEN(COALESCE(JSON_VALUE(SettingsJson,'$.receipt.name'),N''))>0 AND LEN(COALESCE(JSON_VALUE(SettingsJson,'$.receipt.nameAr'),N''))>0 THEN 1 ELSE 0 END),
+   (SELECT COUNT(*) FROM dbo.Countries WHERE IsActive=1),
+   (SELECT COUNT(*) FROM dbo.Countries WHERE IsActive=1 AND ShippingCharge IS NOT NULL),
+   (SELECT COUNT(*) FROM dbo.Users WHERE Role=5 AND IsActive=1),
+   (SELECT COUNT(DISTINCT u.UserId) FROM dbo.Users u JOIN dbo.TailorSkills s ON s.TailorId=u.UserId WHERE u.Role=5 AND u.IsActive=1 AND u.DailyWorkMinutes>0 AND s.IsActive=1)
+   FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
  DECLARE @oldStore varchar(20),@settings nvarchar(max),@current binary(8),@mask tinyint;

@@ -381,7 +381,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        try{return View(await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
+        try{ViewData["CanBook"]=FreshProductService.CanBook(actor)&&FreshCustomerService.CanRead(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanManageUsers"]=FreshAuthorization.Can(actor,FreshPermission.ManageUsers);return View(await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
