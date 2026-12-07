@@ -80,7 +80,7 @@ else{
 @if(FreshProductService.CanManage(Model)){
 <a class="fresh-module-card" asp-controller="FreshProducts" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▦</span><strong>@(ar?"كتالوج المنتجات":"Product catalogue")</strong><small>@(ar?"الصور والمقاسات والأسعار":"Photos, sizes and prices")</small></a>}
 @if(FreshProductService.CanManageSettings(Model)){
-<a class="fresh-module-card" asp-controller="FreshProducts" asp-action="ShopSetup"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"المتجر ونقطة البيع":"Store and POS configuration")</small></a>}
+<a class="fresh-module-card" asp-controller="FreshProducts" asp-action="ShopProfile"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"بيانات المتجر والإيصال":"Store profile and receipt details")</small></a>}
 </div>
 
 @if(dashboard?.TodayOrders is not null){

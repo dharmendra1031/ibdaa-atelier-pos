@@ -1,0 +1,32 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshProductDetail
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    var measurements=ViewData["Measurements"] is true;
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=measurements?T("Measurement Master","القياسات"):T("Size & Colour Master","المقاسات والألوان");
+}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"] — @Model.Product.Code</h1>
+<p>@(ar?Model.Product.NameAr:Model.Product.Name)</p>
+@if(measurements){
+<div data-config-measurements="true">
+@if(!Model.Product.Active){<a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-primary mb-3">@T("Add measurement","قياس جديد")</a>}
+<div class="table-responsive"><table class="table"><thead><tr><th>@T("Field","القياس")</th><th>@T("Unit","الوحدة")</th><th>@T("Scope","النطاق")</th><th>@T("Type","النوع")</th><th>@T("Status","الحالة")</th><th></th></tr></thead>
+<tbody>@foreach(var m in Model.Fields.Take(200)){
+<tr><td>@(ar?m.NameAr:m.Name) @(m.Required?"*":"")</td><td>@m.Unit</td><td>@(m.CategoryScope?T("Category","الفئة"):T("Product","المنتج"))</td><td>@(m.InputType switch{1=>T("Numeric","رقمي"),2=>T("Text","نص"),_=>T("Selection","اختيار")})</td><td>@(m.Active?T("Active","نشط"):T("Draft","مسودة"))</td><td>@if(!Model.Product.Active&&!m.Active){<a asp-action="EditMeasurement" asp-route-id="@Model.Product.Id" asp-route-measurementId="@m.Id">@T("Edit","تعديل")</a>}</td></tr>
+}</tbody></table></div>
+@if(Model.Fields.Count>200){<p>@T("Showing first 200 fields","عرض أول ٢٠٠ حقل")</p>}
+</div>
+}else{
+<div data-config-options="true">
+@if(!Model.Product.Active){<a asp-action="AddOption" asp-route-id="@Model.Product.Id" class="btn btn-primary mb-3">@T("Add size / colour","إضافة مقاس أو لون")</a>}
+<div class="row g-3">@foreach(var type in new byte[]{1,2}){
+<div class="col-md-6"><h2 class="h5">@(type==1?T("Sizes","المقاسات"):T("Colours","الألوان"))</h2>
+<ul>@foreach(var o in Model.Options.Where(x=>x.Type==type).Take(200)){<li>@(ar?o.NameAr:o.Name) — @(o.Active?T("Active","نشط"):T("Draft","مسودة"))</li>}</ul></div>
+}</div>
+<a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@T("Size chart","جدول المقاسات") (@Model.ChartCount)</a>
+</div>
+}
+<a asp-action="@(measurements?"MeasurementMaster":"OptionMaster")" class="mt-3">@T("Back to master","الرجوع للقائمة")</a>
+</section>

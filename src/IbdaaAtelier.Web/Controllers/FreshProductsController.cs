@@ -20,6 +20,31 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(ArgumentException){return BadRequest();}
     }
     [HttpGet]
+    public Task<IActionResult> MeasurementMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,true,ct);
+    [HttpGet]
+    public Task<IActionResult> OptionMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,false,ct);
+    private async Task<IActionResult> ConfigurationList(string? search,int? before,bool measurements,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{ViewData["Measurements"]=measurements;return View("ConfigurationList",await products.SearchAsync(actor,search,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpGet]
+    public Task<IActionResult> MeasurementDetails(int id,CancellationToken ct)=>ConfigurationDetails(id,true,ct);
+    [HttpGet]
+    public Task<IActionResult> OptionDetails(int id,CancellationToken ct)=>ConfigurationDetails(id,false,ct);
+    private async Task<IActionResult> ConfigurationDetails(int id,bool measurements,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try{ViewData["Measurements"]=measurements;var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():View("ConfigurationDetails",detail);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
     public async Task<IActionResult> Detail(int id,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
@@ -410,21 +435,26 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     }
 
     [HttpGet]
-    public async Task<IActionResult> ShopSetup([FromServices] IConfiguration configuration,CancellationToken ct)
+    public Task<IActionResult> ShopSetup([FromServices] IConfiguration configuration,CancellationToken ct)=>ShopSettingsPage(configuration,ct,"all");
+    [HttpGet]
+    public Task<IActionResult> ShopProfile([FromServices] IConfiguration configuration,CancellationToken ct)=>ShopSettingsPage(configuration,ct,"shop");
+    [HttpGet]
+    public Task<IActionResult> PosTerminals([FromServices] IConfiguration configuration,CancellationToken ct)=>ShopSettingsPage(configuration,ct,"terminals");
+    private async Task<IActionResult> ShopSettingsPage(IConfiguration configuration,CancellationToken ct,string section)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        try{return View(await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
+        try{ViewData["SetupSection"]=section;return View("ShopSetup",await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,string? terminalCode,string? terminalName,string? printer,byte? paper,int? terminalId,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null)
+    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,string? terminalCode,string? terminalName,string? printer,byte? paper,int? terminalId,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null,string? section=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
         if(!ModelState.IsValid||operation is <1 or >5 or 4||operation==5&&!confirmed)return BadRequest("Invalid setup request.");
-        try{await products.ShopSetupAsync(actor,operation,expected,store,terminalCode,terminalName,printer,paper,terminalId,configuration["FreshAuth:PosTerminalCode"],ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(nameof(ShopSetup));}
+        try{await products.ShopSetupAsync(actor,operation,expected,store,terminalCode,terminalName,printer,paper,terminalId,configuration["FreshAuth:PosTerminalCode"],ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(section=="shop"?nameof(ShopProfile):section=="terminals"?nameof(PosTerminals):nameof(ShopSetup));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){return Conflict("Setup changed or POS code already exists. Reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

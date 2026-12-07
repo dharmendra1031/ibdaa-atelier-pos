@@ -1,22 +1,23 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshShopSetupPage
 @using System.Globalization
-@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"إعدادات المتجر ونقطة البيع":"Shop & POS settings";
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";var section=ViewData["SetupSection"] as string??"all";ViewData["Title"]=section=="shop"?(ar?"إعدادات المتجر":"Shop Settings"):section=="terminals"?(ar?"نقاط البيع":"POS Terminals"):(ar?"إعدادات المتجر ونقطة البيع":"Shop & POS settings");
  var terminalReady=Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode);
  string T(string en,string arabic)=>ar?arabic:en;
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
+@if(section!="terminals"){
 <h2 id="shop-profile" class="h5 mt-4">@T("Shop profile","بيانات المتجر")</h2>
 <p class="small">@T("Currency: KWD · Time zone: Kuwait (UTC+3)","العملة: KWD · توقيت الكويت (UTC+3)")</p>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="store">
-<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="1"/>
+<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="section" value="@section"/><input type="hidden" name="operation" value="1"/>
 <label>@(ar?"رمز المتجر":"Store code")<input name="store" class="form-control" value="@Model.StoreCode" maxlength="20" required/></label>
 <button class="btn btn-primary">@(ar?"حفظ":"Save")</button>
 </form>
 <p class="small mt-2">@(ar?"تغيير رمز المتجر لا يغير الفواتير السابقة.":"Store code is shop metadata; existing invoices and numbering remain unchanged.")</p>
 <h3 class="h6 mt-4">@(ar?"بيانات المتجر وإيصال العميل":"Business details and customer receipt")</h3>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="receipt">
-<input type="hidden" name="operation" value="5"/><input type="hidden" name="expected" value="@Model.Version"/>
+<input type="hidden" name="section" value="@section"/><input type="hidden" name="operation" value="5"/><input type="hidden" name="expected" value="@Model.Version"/>
 <div class="row g-3">
 <div class="col-md-6"><label class="w-100">@(ar?"اسم المتجر بالإنجليزية":"Business name (English)")<input name="businessName" value="@Model.Brand.Name" class="form-control" maxlength="150" required/></label></div>
 <div class="col-md-6"><label class="w-100">@(ar?"اسم المتجر بالعربية":"Business name (Arabic)")<input dir="rtl" name="businessNameAr" value="@Model.Brand.NameAr" class="form-control" maxlength="150" required/></label></div>
@@ -30,11 +31,13 @@
 <button class="btn btn-primary mt-2">@(ar?"حفظ بيانات الإيصال":"Save receipt details")</button>
 <p class="small text-secondary mt-2">@(ar?"تستخدم الطباعة بيانات المتجر الحالية دون تغيير مبالغ الطلبات السابقة.":"Prints use current shop details; historical order amounts remain unchanged.")</p>
 </form>
+}
+@if(section!="shop"){
 <h2 id="pos-terminals" class="h5 mt-4">@(ar?"نقاط البيع":"POS terminals")</h2>
 <p>@(ar?"نقطة البيع المحددة في إعداد التطبيق":"POS selected in application configuration"): <strong data-terminal-ready="@(terminalReady?"true":"false")">@(terminalReady?Model.ConfiguredCode:T("Not configured","غير مهيأة"))</strong></p>
 @foreach(var row in Model.Terminals){
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" class="border-bottom py-2" data-terminal="@row.Code">
-<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="3"/><input type="hidden" name="terminalId" value="@row.Id"/>
+<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="section" value="@section"/><input type="hidden" name="operation" value="3"/><input type="hidden" name="terminalId" value="@row.Id"/>
 <strong>@row.Code</strong> — @(row.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))
 @if(row.Active){
 <div class="row g-2">
@@ -46,7 +49,7 @@
 </form>}
 <h3 class="h6 mt-3">@(ar?"إضافة نقطة بيع":"Add POS terminal")</h3>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="terminal">
-<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="2"/>
+<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="section" value="@section"/><input type="hidden" name="operation" value="2"/>
 <label>@(ar?"الرمز":"Code")<input name="terminalCode" class="form-control" maxlength="20" required/></label>
 <label>@(ar?"الاسم":"Name")<input name="terminalName" class="form-control" maxlength="100" required/></label>
 <label>@(ar?"الطابعة":"Printer")<input name="printer" class="form-control" maxlength="150"/></label>
@@ -54,5 +57,6 @@
 <button class="btn btn-primary">@(ar?"إضافة":"Add")</button>
 </form>
 <p class="small mt-2">@(ar?"رمز نقطة البيع ثابت؛ استخدم رمزاً جديداً لإضافة نقطة بيع.":"POS codes are immutable. Add a new terminal for a new code; existing register history is preserved.")</p>
+}
 <a asp-action="DeliverySettings" class="mt-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
 </section>
