@@ -655,8 +655,12 @@ with sync_playwright() as pw:
     new_invoice = order["invoiceNumber"]
     assert new_invoice.startswith("IBD-S-"), "Selected shop channel not preserved in booking"
     assert new_invoice.startswith("IBD-S-") and str(order["grandTotal"]) == "5.125"
-    expect(pos.locator("#booking-payment")).to_be_visible()
-    expect(pos.locator("#booking-new")).to_be_visible()
+    expect(pos.locator("#booking-payment")).to_be_hidden()
+    expect(pos.locator("#booking-new")).to_have_count(0)
+    expect(pos.locator("#cart-lines tr")).to_have_count(0)
+    expect(pos.locator("#cart-total")).to_have_text("0.000")
+    expect(pos.locator("#customer-search")).to_have_value("")
+    expect(pos.locator("#order-channel")).to_have_value("")
     expect(pos.locator("#booking-receipt")).to_be_visible()
     invoice_page=invoice_popup.value
     invoice_page.wait_for_url("**/FreshAuth/Pos/Receipt?id="+str(order["id"]))
@@ -668,7 +672,7 @@ with sync_playwright() as pw:
     invoice_page.close()
     print("POS CHECKOUT PASS: payment autofill, 50% rounding, unpaid balance, actual saved invoice opens in a new tab after payment.")
     capture(pos, "13-booked-order.png")
-    pos.locator("#booking-payment").click()
+    goto(pos, "/FreshAuth/Pos/Payment?" + urlencode({"invoice": new_invoice}))
     expect(pos.locator("#amount")).to_have_value("3.125")
     pos.locator("#pay-half").click()
     expect(pos.locator("#amount")).to_have_value("1.563")

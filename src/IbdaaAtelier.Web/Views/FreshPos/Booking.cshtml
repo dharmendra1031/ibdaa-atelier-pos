@@ -102,7 +102,6 @@
 </form>
 @if(canReceipt){<a id="booking-receipt" asp-action="Receipt" target="_blank" rel="noopener" class="btn btn-outline-primary mt-2" hidden>@(ar?"فتح الفاتورة":"Open invoice")</a>}
 <a id="booking-payment" asp-action="Payment" class="btn btn-outline-success mt-2" hidden>@(ar?"تحصيل الدفعة":"Collect payment")</a>
-<a id="booking-new" asp-action="Booking" class="btn btn-outline-primary mt-2" hidden>@(ar?"طلب جديد":"New order")</a>
 <div id="booking-result" role="status" class="small mt-1" style="white-space:pre-wrap"></div></div>
 </section></div>
 </div>

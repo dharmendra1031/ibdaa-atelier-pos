@@ -366,12 +366,26 @@
   if(openAutomatically&&receiptTab&&!receiptTab.closed){try{receiptTab.location.replace(url.href);receiptTab=null;return;}catch{}}
   closeReceiptTab();
  }
- function finishBooking(paymentMessage,allowNew=true){
+ function resetCheckout(){
+  bookingForm.reset();
+  bookingForm.elements.requestKey.value=crypto.randomUUID();
+  root.dataset.paymentKey=crypto.randomUUID();
+  for(const control of bookingForm.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
+  frozenBooking=null;bookedOrder=null;completed=false;
+  cart=[];selectedCustomer=null;customer.replaceChildren();customer.disabled=false;
+  closeCustomerResults();searchInput.value='';customerStatus.textContent='';
+  el('selected-customer-name').textContent=t('No customer selected','لم يتم اختيار عميل');
+  el('selected-customer-mobile').textContent='';
+  const history=el('pos-customer-history');if(history)history.hidden=true;
+  channel.value='';fulfillment.value='1';
+  deliveryFields();invalidateQuote();checkoutSync();
+ }
+ function finishBooking(paymentMessage,{paymentRejected=false}={}){
   completed=true;uncertain=false;frozenPayment=null;el('delivery-quote-dialog').close();
-  const pay=el('booking-payment');pay.href=new URL(pay.href,location.href).pathname+'?invoice='+encodeURIComponent(bookedOrder.invoiceNumber);pay.hidden=false;
-  el('booking-new').hidden=!allowNew;
-  showReceipt(allowNew);
+  const pay=el('booking-payment');pay.href=new URL(pay.href,location.href).pathname+'?invoice='+encodeURIComponent(bookedOrder.invoiceNumber);pay.hidden=!paymentRejected;
+  showReceipt(!paymentRejected);
   message(t('Booked: ','تم الحفظ: ')+bookedOrder.invoiceNumber+'\n'+t('Delivery: ','التسليم: ')+bookedOrder.deliveryDate+'\n'+paymentMessage);
+  if(!paymentRejected)resetCheckout();
  }
  async function sendCheckoutPayment(){
   if(!frozenPayment||!bookedOrder)return;
@@ -379,10 +393,11 @@
   const payload=new FormData();for(const [key,value] of Object.entries(frozenPayment))payload.set(key,value);payload.set('orderId',bookedOrder.id);
   try{
    const response=await fetch(root.dataset.collect,{method:'POST',body:payload,credentials:'same-origin'});
-   if(response.status===400){const error=await response.text();finishBooking(t('Order saved; payment rejected. Review this invoice: ','تم حفظ الطلب؛ تعذر الدفع. راجع الفاتورة: ')+error,false);return;}
+   if(response.status===400){const error=await response.text();finishBooking(t('Order saved; payment rejected. Review this invoice: ','تم حفظ الطلب؛ تعذر الدفع. راجع الفاتورة: ')+error,{paymentRejected:true});return;}
    if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error('Unknown payment result');
    const paid=await response.json();if(!paid.transactionId)throw Error('Unknown payment result');
-   finishBooking(t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+Number(paid.outstanding).toFixed(3)+' KWD');
+   const outstanding=Number(paid.outstanding);
+   finishBooking(t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+outstanding.toFixed(3)+' KWD');
   }catch{closeReceiptTab();el('checkout-retry').hidden=false;message(t('Order saved: ','تم حفظ الطلب: ')+bookedOrder.invoiceNumber+' — '+t('Payment result unknown. Retry the same payment only.','نتيجة الدفع غير معروفة. أعد نفس الدفعة فقط.'));}
  }
  el('checkout-retry').onclick=async()=>{if(busy||!frozenPayment)return;reserveReceiptTab();busy=true;sync();try{await sendCheckoutPayment();}finally{busy=false;drawCart();}};

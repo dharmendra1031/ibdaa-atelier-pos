@@ -68,9 +68,9 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
             }
         };
     });
-// This is an isolated development feature; production configuration cannot enable it.
-var freshAuthEnabled = builder.Environment.IsDevelopment() &&
-    builder.Configuration.GetValue<bool>("FreshAuth:Enabled");
+var freshOnly = builder.Configuration.GetValue<bool>("FreshAuth:FreshOnly");
+var freshAuthEnabled = freshOnly || (builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue<bool>("FreshAuth:Enabled"));
 if (freshAuthEnabled)
 {
     var authConnection = builder.Configuration.GetConnectionString("FreshAuth")
@@ -135,7 +135,14 @@ if (args.Contains("--bootstrap-admin", StringComparer.OrdinalIgnoreCase))
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Home/Error");
+    if (freshOnly)
+        app.UseExceptionHandler(errorApp => errorApp.Run(context =>
+        {
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return context.Response.WriteAsync("An error occurred while processing the request.");
+        }));
+    else
+        app.UseExceptionHandler("/Home/Error");
     app.UseHsts();
 }
 
@@ -158,7 +165,15 @@ app.UseStaticFiles(new StaticFileOptions
 });
 app.Use(async (context,next) =>
 {
-    if (context.Request.Path.StartsWithSegments("/FreshAuth") && !freshAuthEnabled)
+    var path = context.Request.Path;
+    var freshPath = path.StartsWithSegments("/FreshAuth");
+    if (freshOnly && !freshPath && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) &&
+        (path == "/" || path == "/Auth/Login" || path == "/Auth/Login/"))
+    {
+        context.Response.Redirect(context.Request.PathBase + "/FreshAuth/Login");
+        return;
+    }
+    if ((freshPath && !freshAuthEnabled) || (freshOnly && !freshPath))
     {
         context.Response.StatusCode=StatusCodes.Status404NotFound;
         return;
