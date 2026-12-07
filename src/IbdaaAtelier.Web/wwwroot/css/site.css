@@ -1817,3 +1817,11 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 #item-loading:empty,#item-error:empty{display:none;}
 @media(max-width:640px){#item-fields{gap:8px;}#item-fields>*{grid-column:span 6;}.fresh-item-content,.fresh-item-header,.fresh-item-footer{padding:10px;}}
 @media(max-width:420px){#item-fields .fresh-item-option{grid-column:1/-1;}.fresh-fabric-row{grid-template-columns:minmax(0,1fr);}.fresh-item-actions{grid-template-columns:auto minmax(0,1fr);}.fresh-item-total{grid-column:1/-1;}}
+
+/* Common method selector with optional per-field controls; existing method values retained. */
+#item-fields :is(.fresh-common-method,.fresh-individual-methods){grid-column:1/-1;}
+.fresh-common-method .form-select{max-width:380px;}
+.fresh-individual-methods summary{cursor:pointer;color:var(--atelier-muted);font-size:.85rem;}
+.fresh-method-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:6px;}
+.fresh-method-grid>*{min-width:0;}
+@media(max-width:640px){.fresh-method-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
