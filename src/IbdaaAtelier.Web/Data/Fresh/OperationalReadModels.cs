@@ -12,7 +12,6 @@ public sealed class FreshCashRegisterSession
 {
     [Key]
     public long SessionId { get; set; }
-    public int TerminalId { get; set; }
     public int OpenedByUserId { get; set; }
     [Column(TypeName = "decimal(18,3)")]
     public decimal OpeningCash { get; set; }
@@ -114,7 +113,6 @@ public sealed class FreshBackgroundJob
     public byte JobType { get; set; }
     public long OrderId { get; set; }
     public long? OrderItemId { get; set; }
-    public int? TerminalId { get; set; }
     public byte Status { get; set; }
     public short Attempts { get; set; }
     [Column(TypeName = "datetime2(0)")]

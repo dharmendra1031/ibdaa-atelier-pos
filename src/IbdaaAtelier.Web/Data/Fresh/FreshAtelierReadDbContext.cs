@@ -17,7 +17,6 @@ public sealed class FreshAtelierReadDbContext(DbContextOptions<FreshAtelierReadD
     public DbSet<FreshCustomer> Customers => Set<FreshCustomer>();
     public DbSet<FreshUser> Users => Set<FreshUser>();
     public DbSet<FreshShopSettings> ShopSettings => Set<FreshShopSettings>();
-    public DbSet<FreshPosTerminal> PosTerminals => Set<FreshPosTerminal>();
 
     public DbSet<FreshOrder> Orders => Set<FreshOrder>();
     public DbSet<FreshOrderItem> OrderItems => Set<FreshOrderItem>();

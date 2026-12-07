@@ -18,7 +18,7 @@ void Require(bool condition, string message)
 }
 Require(await db.Database.SqlQueryRaw<string>("SELECT DB_NAME() AS [Value]").SingleAsync()
     == "IbdaaAtelier_Fresh_Dev", "Wrong database");
-Require(db.Model.GetEntityTypes().Count() == 23, "Read model count");
+Require(db.Model.GetEntityTypes().Count() == 22, "Read model count");
 Require(await db.Categories.CountAsync() == 5, "Categories");
 Require(await db.Products.CountAsync() == 45, "Products");
 Require(await db.MeasurementDefinitions.CountAsync() == 232, "Measurements");
@@ -77,9 +77,6 @@ Require(settings.SettingsId == 1 && settings.StoreCode == "CI-TEST-ONLY" &&
     settingsJson.RootElement.GetProperty("currency").GetString() == "KWD" &&
     !settingsJson.RootElement.GetProperty("setupComplete").GetBoolean() &&
     !settingsJson.RootElement.GetProperty("calendarConfirmed").GetBoolean(), "Shop settings mapping");
-var terminal = await db.PosTerminals.SingleAsync();
-Require(terminal.TerminalCode == "CI-POS" && terminal.TerminalName == "CI counter" &&
-    terminal.PaperType == 1 && terminal.PrinterName is null, "Terminal mapping");
 Require(!db.ChangeTracker.Entries().Any(), "Unexpected tracked master entities");
 // Verify the actual SELECT-only principal cannot read sensitive columns or mutate catalogue.
 await db.Database.OpenConnectionAsync();
@@ -88,7 +85,6 @@ foreach (var statement in new[] {
     "SELECT PasswordHash FROM dbo.Users",
     "SELECT Mobile FROM dbo.Users",
     "SELECT ProtectedNationalId FROM dbo.Customers",
-    "SELECT TokenHash FROM dbo.PosTerminals",
     "SELECT Fingerprint FROM dbo.TransactionRequests",
     "SELECT ShipmentRequestKey FROM dbo.Shipments",
     "SELECT AddressSnapshotJson FROM dbo.Shipments",
@@ -107,7 +103,7 @@ foreach (var statement in new[] {
     catch (SqlException ex) when (ex.Number == 229 || ex.Number == 230) { }
 }
 Require(!await db.Products.AnyAsync(p => p.IsActive), "Product activation must remain blocked");
-Console.WriteLine("EF MASTER READ PASS: customer, user metadata, shop settings, terminal; 15 sensitive access/write denials.");
+Console.WriteLine("EF MASTER READ PASS: customer, user metadata, shop settings; 14 sensitive access/write denials.");
 // Reference fixture plus synthetic benchmark rows are already committed in disposable SQL.
 Require(await db.Orders.LongCountAsync() == 100001, "Order count");
 Require(await db.OrderItems.LongCountAsync() == 300003, "Order item count");
@@ -160,7 +156,7 @@ var registers = await db.CashRegisterSessions.OrderBy(s => s.SessionId).ToListAs
 Require(registers.Count == 3 && registers.Select(s => s.ExpectedCash).SequenceEqual(new decimal?[] {13m,7m,3m}) &&
     registers.All(s => s.ExpectedCash == s.CountedCash && s.ClosedAtUtc >= s.OpenedAtUtc &&
         s.ClosedByUserId == owner.UserId && s.OpenedByUserId == owner.UserId &&
-        s.TerminalId == terminal.TerminalId && s.ApprovedAtUtc is null && s.ApprovedByUserId is null), "Register closures");
+        s.ApprovedAtUtc is null && s.ApprovedByUserId is null), "Register closures");
 foreach (var register in registers)
 {
     var movements = await db.FinancialTransactions.Where(t => t.RegisterSessionId == register.SessionId && t.PaymentMethod == 1).ToListAsync();
@@ -191,14 +187,14 @@ Require(jobs.Count == 3, "Job count");
 var receiptJob = jobs.Single(j => j.JobType == 1);
 var cardJob = jobs.Single(j => j.JobType == 2);
 var notificationJob = jobs.Single(j => j.JobType == 3);
-Require(receiptJob.Status == 1 && receiptJob.Attempts == 0 && receiptJob.TerminalId == terminal.TerminalId &&
+Require(receiptJob.Status == 1 && receiptJob.Attempts == 0 &&
     receiptJob.OrderItemId is null && receiptJob.LeaseUntilUtc is null, "Pending receipt metadata");
-Require(cardJob.Status == 2 && cardJob.Attempts == 1 && cardJob.TerminalId == terminal.TerminalId &&
+Require(cardJob.Status == 2 && cardJob.Attempts == 1 &&
     cardJob.OrderItemId == measured.OrderItemId && cardJob.LeaseUntilUtc.HasValue &&
     cardJob.CompletedAtUtc is null, "Claimed job metadata");
-Require(notificationJob.Status == 3 && notificationJob.Attempts == 1 && notificationJob.TerminalId is null &&
+Require(notificationJob.Status == 3 && notificationJob.Attempts == 1 &&
     notificationJob.CompletedAtUtc.HasValue && notificationJob.LeaseUntilUtc is null &&
     notificationJob.ExternalReference == "CI-NOT-SENT", "Synthetic completed job metadata");
 Require(!db.ChangeTracker.Entries().Any(), "Unexpected tracked operational entities");
 Console.WriteLine("EF OPERATIONS READ PASS: three reconciled registers, tailor skills and capacity, synthetic draft shipment, audit metadata and three job states.");
-Console.WriteLine("EF READ SMOKE PASS: 23 mapped tables; read-only context and SQL permissions verified.");
+Console.WriteLine("EF READ SMOKE PASS: 22 mapped tables; read-only context and SQL permissions verified.");

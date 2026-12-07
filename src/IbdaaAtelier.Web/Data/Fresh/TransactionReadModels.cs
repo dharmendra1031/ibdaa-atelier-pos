@@ -27,7 +27,6 @@ public sealed class FreshOrder
     public byte SalesChannel { get; set; }
     [Column(TypeName = "varchar(100)")]
     public string? WebsiteOrderRef { get; set; }
-    public int TerminalId { get; set; }
     public int CashierId { get; set; }
     [Column(TypeName = "date")]
     public DateOnly DeliveryDate { get; set; }

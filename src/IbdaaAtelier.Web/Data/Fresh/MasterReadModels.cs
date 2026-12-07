@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 // Read projections intentionally omit password hashes, encrypted national IDs,
-// employee mobile numbers and terminal token hashes. Never serialize these
+// employee mobile numbers. Never serialize these
 // models directly to a public endpoint. Application authorization is separate.
 [Table("Customers", Schema = "dbo")]
 public sealed class FreshCustomer
@@ -98,19 +98,4 @@ public sealed class FreshShopSettings
     [Timestamp]
     [Column(TypeName = "rowversion")]
     public byte[] RowVersion { get; set; } = [];
-}
-
-[Table("PosTerminals", Schema = "dbo")]
-public sealed class FreshPosTerminal
-{
-    [Key]
-    public int TerminalId { get; set; }
-    [Column(TypeName = "varchar(20)")]
-    public string TerminalCode { get; set; } = null!;
-    [Column(TypeName = "nvarchar(100)")]
-    public string TerminalName { get; set; } = null!;
-    [Column(TypeName = "nvarchar(150)")]
-    public string? PrinterName { get; set; }
-    public byte PaperType { get; set; }
-    public bool IsActive { get; set; }
 }
