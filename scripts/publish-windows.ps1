@@ -17,17 +17,29 @@ $names = @($config.ConnectionStrings.PSObject.Properties.Name)
 if ($names.Count -ne 1 -or $names[0] -ne 'AtelierDb' -or [string]::IsNullOrWhiteSpace($config.ConnectionStrings.AtelierDb)) {
     throw 'Exactly one configured connection string, AtelierDb, is required.'
 }
+# Use the framework connection-string parser available in Windows PowerShell and pwsh.
+# Explicit accessor methods avoid PowerShell's dictionary-property adapter.
 try {
-    $connection = New-Object System.Data.SqlClient.SqlConnectionStringBuilder
-    $connection.ConnectionString = $config.ConnectionStrings.AtelierDb
+    $connection = [System.Data.Common.DbConnectionStringBuilder]::new()
+    $connection.set_ConnectionString([string]$config.ConnectionStrings.AtelierDb)
 } catch {
     throw 'Invalid AtelierDb SQL connection string.'
 }
-if ([string]::IsNullOrWhiteSpace($connection.DataSource) -or
-    [string]::IsNullOrWhiteSpace($connection.InitialCatalog) -or
-    $connection.InitialCatalog -in @('master','model','msdb','tempdb') -or
-    (!$connection.IntegratedSecurity -and
-        ([string]::IsNullOrWhiteSpace($connection.UserID) -or $connection.UserID -eq 'sa'))) {
+function Read-ConnectionValue([string[]]$Aliases) {
+    $value = ''
+    foreach ($key in $connection.Keys) {
+        if ($key -in $Aliases) { $value = [string]$connection.get_Item($key) }
+    }
+    return $value
+}
+$server = Read-ConnectionValue @('Server','Data Source','Address','Addr','Network Address')
+$database = Read-ConnectionValue @('Database','Initial Catalog')
+$user = Read-ConnectionValue @('User ID','UID','User')
+$integrated = (Read-ConnectionValue @('Integrated Security','Trusted_Connection')) -in @('true','yes','sspi')
+if ([string]::IsNullOrWhiteSpace($server) -or
+    [string]::IsNullOrWhiteSpace($database) -or
+    $database.Trim() -in @('master','model','msdb','tempdb') -or
+    (!$integrated -and ([string]::IsNullOrWhiteSpace($user) -or $user.Trim() -eq 'sa'))) {
     throw 'Configure the existing application database and non-admin SQL or Windows account.'
 }
 if ($config.FreshAuth.NationalIdKey -cnotmatch '^[0-9a-fA-F]{64}$') {
