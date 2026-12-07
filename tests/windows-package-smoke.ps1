@@ -55,8 +55,11 @@ try {
         $base = $null
         for ($i=0; $i -lt 100; $i++) {
             if ($process.HasExited) { break }
-            $match = [regex]::Match([string](Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue), 'Now listening on:\s+(http://127\.0\.0\.1:\d+)')
-            if ($match.Success) { $base = $match.Groups[1].Value; break }
+            $startupOutput = Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue
+            if (![string]::IsNullOrEmpty($startupOutput)) {
+                $match = [regex]::Match($startupOutput, 'Now listening on:\s+(http://127\.0\.0\.1:\d+)')
+                if ($match.Success) { $base = $match.Groups[1].Value; break }
+            }
             Start-Sleep -Milliseconds 200
         }
         if (!$base) { throw "Extracted Windows application startup $attempt failed." }
