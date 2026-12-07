@@ -498,5 +498,21 @@ with sync_playwright() as pw:
         capture(review,filename)
         review_context.close()
     print("ALTERATION REVIEW PASS: 14 proposals, 4 inspection prices, saved inactive service, POS exclusion, permissions, tablet and RTL mobile.")
+    # Administrative availability change only; the delivered order remains historical.
+    goto(page,"/FreshAuth/Products/Index?search=CI-SERVICE")
+    page.get_by_role("link",name="CI-SERVICE",exact=True).click()
+    deactivate=page.locator("[data-product-deactivate=true]")
+    expect(deactivate).to_be_visible()
+    deactivate.locator('input[name=confirmed]').check()
+    with page.expect_response(lambda r: "/Products/Deactivate" in r.url and r.request.method=="POST") as deactivated:
+        deactivate.locator("button").click()
+    assert deactivated.value.status==302,"Product deactivation failed"
+    expect(page.locator("[data-product-deactivate=true]")).to_have_count(0)
+    page.locator('a[href*="/Products/ActivationReview?"]').click()
+    expect(page.locator('[data-check="release"]')).to_have_attribute("data-result","blocked")
+    page.locator('input[name=confirmed]').check()
+    page.get_by_role("button",name="Activate product",exact=True).click()
+    expect(page.locator("[data-product-deactivate=true]")).to_be_visible()
+    print("PRODUCT AVAILABILITY BROWSER PASS: confirmed deactivation and existing activation review, no product deletion.")
     browser.close()
 print("BROWSER ACCEPTANCE PASS: original gallery, POS cart, receipt, customer/order registers, cash register, Arabic mobile and tailor isolation.")

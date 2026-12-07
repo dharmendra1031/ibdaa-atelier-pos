@@ -341,6 +341,18 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     }
 
     [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> Deactivate(int id,string? version,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||!confirmed||string.IsNullOrWhiteSpace(version))return BadRequest("Confirm product deactivation.");
+        try{await products.DeactivateAsync(actor,id,version,ct);return RedirectToAction(nameof(Detail),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Product state changed. Reload the details.");}
+        catch(ArgumentException){return BadRequest("Invalid product version.");}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
     public async Task<IActionResult> Activate(int id,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);

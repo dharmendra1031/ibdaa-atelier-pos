@@ -110,3 +110,27 @@ BEGIN
 END;
 GO
 GRANT EXECUTE ON dbo.FreshActivateProduct TO ibdaa_ci_catalogue;
+
+GO
+CREATE OR ALTER PROCEDURE dbo.FreshDeactivateProduct
+ @product int,@actor int,@version int,@rowVersion binary(8)
+AS
+BEGIN
+ SET NOCOUNT ON;
+ SET XACT_ABORT ON;
+ SET ANSI_PADDING ON;
+ SET ANSI_WARNINGS ON;
+ SET CONCAT_NULL_YIELDS_NULL ON;
+ SET ARITHABORT ON;
+ SET NUMERIC_ROUNDABORT OFF;
+ IF @@TRANCOUNT=0 THROW 52416,'Outer transaction required',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version
+    AND Role IN(1,2) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask & 262144)=262144)
+    THROW 52412,'Catalogue permission required',1;
+ UPDATE dbo.Products SET IsActive=0 WHERE ProductId=@product AND IsActive=1 AND RowVersion=@rowVersion;
+ IF @@ROWCOUNT<>1 THROW 52416,'Product state changed',1;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+ VALUES(@actor,117,4,@product,N'Product.Deactivate',N'{"active":false,"historyPreserved":true}');
+END;
+GO
+GRANT EXECUTE ON dbo.FreshDeactivateProduct TO ibdaa_ci_catalogue;

@@ -472,6 +472,37 @@ PRINT 'DRAFT IMAGE SQL PREFLIGHT PASS: restricted principal, primary image, one-
 SQL
 } > draft-image-preflight.sql
 run_file draft-image-preflight.sql
+# Verify deactivation without permanently changing the existing acceptance fixtures.
+{ cat concurrent-prefix.sql; cat <<'SQL'
+DECLARE @product int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND IsActive=1);
+DECLARE @actor int=(SELECT TOP(1) UserId FROM dbo.Users WHERE Role=1 AND IsActive=1 ORDER BY UserId);
+DECLARE @version int=(SELECT AuthVersion FROM dbo.Users WHERE UserId=@actor);
+DECLARE @row binary(8)=(SELECT RowVersion FROM dbo.Products WHERE ProductId=@product);
+DECLARE @orders int=(SELECT COUNT(*) FROM dbo.OrderItems WHERE ProductId=@product);
+IF @product IS NULL OR @actor IS NULL OR @orders=0 THROW 52417,'Missing deactivation fixture',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshDeactivateProduct @product,@actor,@version,@row;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductId=@product AND IsActive=0)
+    THROW 52417,'Product not deactivated',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE ProductId=@product AND IsActive=1)
+    THROW 52417,'Product measurements changed',1;
+ ROLLBACK;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ REVERT;
+ THROW;
+END CATCH;
+REVERT;
+IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductId=@product AND IsActive=1)
+ OR (SELECT COUNT(*) FROM dbo.OrderItems WHERE ProductId=@product)<>@orders
+ THROW 52417,'Deactivation rollback or history mismatch',1;
+PRINT 'PRODUCT DEACTIVATION SQL PASS: restricted principal, inactive product, preserved measurements and rollback.';
+SQL
+} > product-deactivate-preflight.sql
+run_file product-deactivate-preflight.sql
 if [[ -n "${IBDAA_BROWSER_OUTPUT:-}" ]]; then
   if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"; then
     # Emit only exception type and numeric SQL error, not request headers or secrets.
