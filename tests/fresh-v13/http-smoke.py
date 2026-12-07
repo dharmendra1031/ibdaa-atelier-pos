@@ -267,10 +267,12 @@ s,_,body=req(owner_browser,"/FreshAuth/Workspace")
 check(s==200 and "/FreshAuth/Products/Index" in body,"Catalogue workspace link missing")
 s,_,body=req(owner_browser,"/FreshAuth/Products/Index")
 check(s==200 and len(re.findall(r"/FreshAuth/Products/Detail\?id=\d+",body))==25,"Catalogue first page count")
+seed_products=re.findall(r'href="[^"]*/Products/Detail\?id=(\d+)"[^>]*>([^<]+)</a>',body)
 next_paths=re.findall(r'href="([^"]*before=[^"]+)"',body)
 check(len(next_paths)==1,"Catalogue next page missing")
 s,_,body=req(owner_browser,html.unescape(next_paths[0]))
 check(s==200 and len(re.findall(r"/FreshAuth/Products/Detail\?id=\d+",body))==20,"Catalogue second page count")
+seed_products+=re.findall(r'href="[^"]*/Products/Detail\?id=(\d+)"[^>]*>([^<]+)</a>',body)
 s,_,body=req(owner_browser,"/FreshAuth/Products/Index?search=IBD-WEB-001")
 links=re.findall(r'href="([^"]*/Products/Detail\?id=\d+)"',body)
 check(s==200 and len(links)==1 and "Al Fursan Djellaba" in body,"Catalogue search mismatch")
@@ -287,6 +289,43 @@ class ProductInputs(HTMLParser):
         a=dict(attrs)
         if tag=="input" and a.get("name") in ("ProductId","Version","Name","NameAr","RegularPrice","DiscountPrice","__RequestVerificationToken"):
             self.fields[a["name"]]=a.get("value","")
+# Review every original before any synthetic edits or activations.
+# This is evidence of the imported seed, not owner approval or current website prices.
+import json as seed_json
+from pathlib import Path as SeedPath
+check(len(seed_products)==45 and len({pid for pid,code in seed_products})==45
+      and len({html.unescape(code).strip() for pid,code in seed_products})==45,
+      "Original catalogue identity or pagination mismatch")
+seed_review=[]
+for pid,raw_code in seed_products:
+    code=html.unescape(raw_code).strip()
+    s,_,markup=req(owner_browser,"/FreshAuth/Products/Edit?id="+pid)
+    check(s==200,"Original draft unavailable: "+code)
+    parser=ProductInputs();parser.feed(markup)
+    fields=parser.fields
+    check(all(fields.get(k) for k in ("Name","NameAr","RegularPrice","Version"))
+          and fields.get("ProductId")==pid,"Original draft data missing: "+code)
+    s,_,markup=req(owner_browser,"/FreshAuth/Products/ActivationReview?id="+pid)
+    results=dict(re.findall(r'data-check="([^"]+)" data-result="([^"]+)"',markup))
+    check(s==200 and len(results)==14 and set(results.values())<={"pass","blocked"}
+          and results.get("release")=="blocked" and results.get("manual-review")=="blocked",
+          "Original publication review mismatch: "+code)
+    seed_review.append({"code":code,"name":fields["Name"],"name_ar":fields["NameAr"],
+                        "regular_price_kwd":fields["RegularPrice"],
+                        "discount_price_kwd":fields.get("DiscountPrice") or None,
+                        "checks":results,"client_approved":False})
+if os.environ.get("IBDAA_ORIGINAL_PACKAGE"):
+    package=seed_json.loads((SeedPath(os.environ["IBDAA_ORIGINAL_PACKAGE"])/"report.json").read_text())
+    package_codes={image["product_code"] for image in package["records"] if image["product_code"]}
+    check(package_codes=={row["code"] for row in seed_review},"Original package/catalogue identity mismatch")
+if os.environ.get("IBDAA_BROWSER_OUTPUT"):
+    folder=SeedPath(os.environ["IBDAA_BROWSER_OUTPUT"])
+    folder.mkdir(parents=True,exist_ok=True)
+    (folder/"original-catalogue-review.json").write_text(seed_json.dumps({
+        "source":"isolated CI seed before test edits; not approved live prices",
+        "count":len(seed_review),"products":sorted(seed_review,key=lambda row:row["code"])
+    },ensure_ascii=False,indent=2),encoding="utf-8")
+print("ORIGINAL CATALOGUE REVIEW PASS: 45 distinct inactive drafts, 14 checks each; no product approval or activation.")
 def product_form():
     status,_,markup=req(owner_browser,product_edit)
     check(status==200,"Product edit inaccessible")
