@@ -61,8 +61,22 @@ def login(b, name, password, expected=302):
         check(any("secure" in c and "httponly" in c and "samesite=lax" in c and "path=/freshauth" in c for c in fresh),"Cookie flags")
     return body
 anon=browser()
-s,_,legacy=req(anon,"/Auth/Login")
-check(s==200 and 'action="/Language/Set"' in legacy and 'action="/Auth/Login"' in legacy,"Legacy login routes changed")
+fresh_only = os.environ.get("IBDAA_FRESH_ONLY") == "1"
+if fresh_only:
+    for alias in ("/", "/Auth/Login", "/Auth/Login/"):
+        s,h,_=req(anon,alias)
+        check(s==302 and h.get("Location")=="/FreshAuth/Login", "Login alias failed: "+alias)
+    for retired in ("/Admin", "/Catalog", "/Categories", "/Customers", "/Home",
+                    "/Invoices", "/Language/Set", "/Orders", "/OrderStatus", "/Payments",
+                    "/Pos", "/ProductImages", "/ProductSetup", "/Products", "/Refunds",
+                    "/Register", "/Reports", "/Services", "/ShopSettings", "/Users",
+                    "/api/print-agent/next"):
+        check(req(anon,retired)[0]==404, "Legacy GET route exposed: "+retired)
+        check(req(anon,retired,{})[0]==404, "Legacy POST route exposed: "+retired)
+    check(req(anon,"/Auth/Login",{})[0]==404, "Legacy login POST exposed")
+else:
+    s,_,legacy=req(anon,"/Auth/Login")
+    check(s==200 and 'action="/Language/Set"' in legacy and 'action="/Auth/Login"' in legacy,"Legacy login routes changed")
 s,h,_=req(anon,"/FreshAuth/Workspace")
 check(s==302 and h.get("Location","").startswith(BASE+"/FreshAuth/Login"),"Anonymous workspace accepted")
 s,_,_=req(anon,"/FreshAuth/Login",{"UserName":"ci-auth-owner","Password":"wrong"})
@@ -80,7 +94,10 @@ for client in (a,b):
     check(not re.search(r'(?:href|action)="(?:/Pos|/Admin)(?:[/?"#])',body),"Legacy workspace links leaked")
     check('href="/FreshAuth/Pos/Index"' in body,"Fresh POS workspace link missing")
 s,h,_=req(a,"/Pos")
-check(s==302 and "/Auth/Login" in h.get("Location",""),"Fresh session entered legacy POS")
+if fresh_only:
+    check(s==404,"Fresh session entered retired legacy POS")
+else:
+    check(s==302 and "/Auth/Login" in h.get("Location",""),"Fresh session entered legacy POS")
 s,_,_=req(a,"/FreshAuth/Logout",{})
 check(s==400,"Logout missing CSRF accepted")
 s,_,body=req(a,"/FreshAuth/Workspace")
