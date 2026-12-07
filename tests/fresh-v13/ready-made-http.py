@@ -45,11 +45,17 @@ receipt={"key":pf["key"],"__RequestVerificationToken":pf["__RequestVerificationT
 check(req(owner,"/FreshAuth/Purchases/Receive",receipt)[0]==302,"Ready-made receipt")
 s,body=req(cashier,"/FreshAuth/Pos/BookingProducts?search=CI-READY");rp=json.loads(body)[0]
 ready_line={"productId":rp["id"],"quantity":2,"sizeId":None,"colourId":None,"quotedPrice":rp["price"],"measurements":[]}
+def confirm_quote(b,form):
+    status,markup=req(b,book_path,dict(form,preview="true"))
+    check(status==200,"Delivery preview failed: "+markup[:200])
+    form["confirmedQuote"]=json.loads(markup)["quote"]
+    return form
 ready_form=dict(channel_form,requestKey=str(uuid.uuid4()),channel="1",notes="",payload=json.dumps([ready_line]))
-check(req(cashier,book_path,dict(ready_form,payload=json.dumps([dict(ready_line,quantity=4)])))[0]==400,"Ready-made oversell")
+check(req(cashier,book_path,confirm_quote(cashier,dict(ready_form,payload=json.dumps([dict(ready_line,quantity=4)]))))[0]==400,"Ready-made oversell")
+confirm_quote(cashier,ready_form)
 s,body=req(cashier,book_path,ready_form);check(s==200,"Ready-made sale "+str(s)+" "+body[:160]);ready_order=json.loads(body)
 s,body=req(cashier,book_path,ready_form);check(s==200 and json.loads(body)["replayed"],"Ready-made replay")
-check(req(cashier,book_path,dict(ready_form,requestKey=str(uuid.uuid4())))[0]==400,"Ready-made remaining stock guard")
+check(req(cashier,book_path,confirm_quote(cashier,dict(ready_form,requestKey=str(uuid.uuid4()))))[0]==400,"Ready-made remaining stock guard")
 s,body=req(cashier,"/FreshAuth/Pos/Payment?invoice="+ready_order["invoiceNumber"]);check(s==200 and 'data-order-ready="true"' in body,"Ready-made no tailor required")
 s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-READY" data-stock-balance="1.000"' in body,"Ready-made balance")
 print("READY-MADE HTTP PASS: received 3, sold 2 once, oversell rollback, no tailor, one left.")

@@ -8,12 +8,14 @@ public sealed record FreshBookingMeasurement(int Id,string Value);
 public sealed record FreshBookingMaterial(int? MaterialId,string? CustomerFabric,decimal Quantity);
 public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FreshBookingMaterial[]? Materials=null);
-public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed);
+public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate);
+public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null);
+public sealed class FreshBookingQuoteException:Exception{}
 public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(terminal)||terminal.Length>20||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
@@ -63,13 +65,16 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@address",SqlDbType.NVarChar,4000).Value=(object?)address??DBNull.Value;
             cmd.Parameters.Add("@notes",SqlDbType.NVarChar,500).Value=(object?)notes??DBNull.Value;
             cmd.Parameters.Add("@savedAddress",SqlDbType.Bit).Value=savedAddress;
+            cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
+            cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
             FreshBookedOrder result;
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
-                result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4));
+                result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4),preview?rd.GetString(5):null,preview?JsonSerializer.Deserialize<FreshBookingLineDate[]>(rd.GetString(6),BookingJson):null);
             }
             await tx.CommitAsync(ct);return result;
         }
+        catch(SqlException ex) when(ex.Number==52507){throw new FreshBookingQuoteException();}
         catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 52503 or 1205){throw new FreshBookingConflictException();}
         catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506){throw new ArgumentException(ex.Number switch{52504=>"Shop/calendar/terminal or delivery policy not ready.",52505=>"No available production capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."});}

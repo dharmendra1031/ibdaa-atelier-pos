@@ -74,8 +74,14 @@ s,body=req(cashier,"/FreshAuth/Pos/BookingItem?id="+service);check(s==200,"Item"
 extra=next(r for r in rows if r["code"]=="CI-AQAD")
 line={"productId":int(service),"quantity":1,"sizeId":None,"colourId":None,"quotedPrice":item["product"]["price"],"measurements":[{"id":item["fields"][0]["id"],"value":"100.25"}],"materials":[{"materialId":fabric_row["id"],"customerFabric":None,"quantity":2.375},{"materialId":extra["id"],"customerFabric":None,"quantity":2},{"materialId":None,"customerFabric":"Customer linen","quantity":3.25}]}
 book={"requestKey":str(uuid.uuid4()),"customerId":customer,"payload":json.dumps([line]),"__RequestVerificationToken":csrf}
+def confirm_quote(b,form):
+    status,markup=req(b,"/FreshAuth/Pos/Book",dict(form,preview="true"))
+    check(status==200,"Delivery preview failed: "+markup[:200])
+    form["confirmedQuote"]=json.loads(markup)["quote"]
+    return form
 bad=dict(line,materials=[dict(line["materials"][1],quantity=1.5)])
-check(req(cashier,"/FreshAuth/Pos/Book",dict(book,payload=json.dumps([bad])))[0]==400,"Fractional accessory accepted")
+check(req(cashier,"/FreshAuth/Pos/Book",confirm_quote(cashier,dict(book,payload=json.dumps([bad]))))[0]==400,"Fractional accessory accepted")
+confirm_quote(cashier,book)
 s,body=req(cashier,"/FreshAuth/Pos/Book",book);check(s==200,"Material booking status "+str(s));order=json.loads(body)
 s,body=req(cashier,"/FreshAuth/Pos/Book",book);check(s==200 and json.loads(body)["id"]==order["id"] and json.loads(body)["replayed"],"Material booking replay")
 print("ORDER MATERIAL PLAN HTTP PASS: modified fabric, extra accessory, customer fabric and booking replay.")
@@ -215,6 +221,7 @@ s,body=req(cashier,"/FreshAuth/Pos/BookingItem?id="+str(service_product["id"]));
 channel_line={"productId":service_product["id"],"quantity":1,"sizeId":None,"colourId":None,"quotedPrice":service_product["price"],"measurements":[{"id":measure,"value":"100.25"}]}
 channel_form={"requestKey":str(uuid.uuid4()),"customerId":customer_id,"payload":json.dumps([channel_line]),"__RequestVerificationToken":channel_token,"channel":"2","fulfillment":"1","notes":"Home appointment"}
 book_path="/FreshAuth/Pos/Book"
+confirm_quote(cashier,channel_form)
 s,body=req(cashier,book_path,channel_form);check(s==200,"Home order "+str(s));home=json.loads(body)
 check(home["invoiceNumber"].startswith("IBD-H-"),"Home invoice prefix")
 check(req(cashier,book_path,dict(channel_form,notes="changed"))[0]==409,"Changed channel replay")
@@ -228,6 +235,7 @@ def shipping_policy(code,days,charge):
     parser=Fields();parser.feed(re.search(r'<form[^>]*data-country="'+code+r'"[^>]*>(.*?)</form>',markup,re.S).group(1))
     return req(owner,"/FreshAuth/Products/SaveCountryPolicy",dict(parser.values,days=days,shipping=charge))[0]
 check(shipping_policy("KW","10","2.125")==302,"Configure Kuwait shipping")
+confirm_quote(cashier,web)
 s,body=req(cashier,book_path,web);check(s==200,"Website delivery booking "+str(s)+" "+body[:160]);website=json.loads(body)
 check(website["invoiceNumber"].startswith("IBD-W-") and website["grandTotal"]>=service_product["price"],"Website invoice and shipping")
 check(req(cashier,book_path,dict(web,requestKey=str(uuid.uuid4())))[0]==409,"Duplicate website order")
@@ -242,6 +250,7 @@ check(s==200 and json.loads(body)[0]["countryCode"]=="SA","Saudi customer search
 sa=json.loads(body)[0]
 gcc=dict(channel_form,requestKey=str(uuid.uuid4()),customerId=sa["id"],channel="3",fulfillment="2",websiteRef="CI-WEB-SA-001",savedAddress="true")
 check(req(cashier,book_path,dict(gcc,fulfillment="1"))[0]==400,"GCC pickup blocked")
+confirm_quote(cashier,gcc)
 s,body=req(cashier,book_path,gcc);check(s==200,"Saudi booking "+str(s)+" "+body[:160]);sa_order=json.loads(body)
 check(Decimal(str(sa_order["grandTotal"]))==Decimal(str(service_product["price"]))+Decimal("4.500"),"Saudi shipping charge")
 s,body=req(cashier,book_path,gcc);check(s==200 and json.loads(body)["replayed"],"GCC replay")

@@ -30,7 +30,7 @@
 <hr/><h2 class="h5">@(ar?"السلة":"Order cart")</h2>
 <div class="table-responsive"><table class="table"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
-<p>@(ar?"يحدد النظام موعد التسليم حسب التقويم والطاقة الإنتاجية عند الحفظ. لا يتم تحصيل دفعة هنا.":"Delivery is calculated from calendar and production capacity on save. No payment is collected here.")</p>
+<p>@(ar?"راجع مواعيد التسليم حسب التقويم والطاقة الإنتاجية ثم أكد الحجز. لا يتم تحصيل دفعة هنا.":"Preview delivery dates using the current calendar and production capacity, then confirm before booking. No payment is collected here.")</p>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
 <div class="border rounded p-3 mb-3">
@@ -47,6 +47,11 @@
 <p class="small">@(ar?"تضاف رسوم التوصيل المحددة في الإعدادات عند الحفظ.":"Configured delivery charge is added on save.")</p>
 </div>
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
+</div>
+<button type="button" class="btn btn-outline-primary mb-2" id="preview-delivery" disabled>@(ar?"معاينة موعد التسليم":"Preview delivery dates")</button>
+<div id="delivery-quote" hidden class="border rounded p-2 mb-2">
+<div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
+<label class="d-block"><input id="confirm-delivery" type="checkbox"/> @(ar?"تم تأكيد الموعد مع العميل":"Customer/Admin confirms delivery dates")</label>
 </div>
 <button class="btn btn-success" id="book-submit" disabled>@(ar?"حفظ الطلب غير المدفوع":"Book unpaid order")</button>
 </form>

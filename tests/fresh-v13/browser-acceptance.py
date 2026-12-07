@@ -68,7 +68,8 @@ with sync_playwright() as pw:
     pos.locator("#find-customer").click()
     expect(pos.locator("#customer-list option")).to_have_count(2)
     pos.locator("#customer-list").select_option(index=1)
-    expect(pos.locator("#book-submit")).to_be_enabled()
+    expect(pos.locator("#preview-delivery")).to_be_enabled()
+    expect(pos.locator("#book-submit")).to_be_disabled()
     capture(pos, "03-pos-cart.png")
     pos.locator("#product-search").fill("CI-READY")
     pos.locator("#find-product").click()
@@ -151,6 +152,12 @@ with sync_playwright() as pw:
     pos.locator("#find-customer").click()
     expect(pos.locator("#customer-list option")).to_have_count(2)
     pos.locator("#customer-list").select_option(index=1)
+    pos.locator("#preview-delivery").click()
+    expect(pos.locator("#delivery-quote")).to_be_visible()
+    expect(pos.locator("#delivery-quote-summary")).to_contain_text("5.125 KWD")
+    expect(pos.locator("#book-submit")).to_be_disabled()
+    pos.locator("#confirm-delivery").check()
+    expect(pos.locator("#book-submit")).to_be_enabled()
     with pos.expect_response(lambda response: "/FreshAuth/Pos/Book" == response.url.split(BASE)[-1]
                              and response.request.method == "POST") as booked_response:
         pos.locator("#book-submit").click()

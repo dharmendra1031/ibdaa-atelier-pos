@@ -3,7 +3,7 @@ SET QUOTED_IDENTIFIER ON;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52500,'Development only',1;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@terminalCode varchar(20),@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@terminalCode varchar(20),@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -18,6 +18,7 @@ BEGIN
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
  IF @request IS NOT NULL
  BEGIN
+   IF @preview=1 THROW 52503,'Booking request already committed',1;
    IF @storedActor<>@actor OR @storedType<>1 OR @storedHash<>@fingerprint THROW 52503,'Request conflict',1;
    SELECT OrderId,InvoiceNumber,DeliveryDate,GrandTotal,CAST(1 AS bit) FROM dbo.Orders WHERE CreationRequestId=@request;
    RETURN;
@@ -97,16 +98,11 @@ BEGIN
  -- Refresh locked calendar/capacity, never interpret an unknown leave schema as available.
  UPDATE t SET cap=u.DailyWorkMinutes,offMask=u.WeeklyOffMask,leave=u.LeaveJson FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id;
  DELETE t FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id WHERE u.IsActive=0 OR u.Role<>5 OR t.cap IS NULL OR t.cap<=0 OR (t.leave IS NOT NULL AND (LEFT(LTRIM(t.leave),1)<>'[' OR EXISTS(SELECT 1 FROM OPENJSON(t.leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)));
- INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@fingerprint);
- SET @request=SCOPE_IDENTITY();
- DECLARE @serial bigint=NEXT VALUE FOR dbo.InvoiceSerialSequence,@invoice varchar(30);
- SET @invoice=CONCAT('IBD-',CASE @channel WHEN 1 THEN 'S' WHEN 2 THEN 'H' ELSE 'W' END,'-',CASE WHEN @serial<100000 THEN RIGHT('00000'+CONVERT(varchar(20),@serial),5) ELSE CONVERT(varchar(20),@serial) END);
- INSERT dbo.Orders(InvoiceSerial,InvoiceNumber,CreationRequestId,CustomerId,CountryId,CustomerName,CustomerNameAr,CustomerMobile,SalesChannel,TerminalId,CashierId,DeliveryDate,FulfillmentType,Subtotal,GrandTotal,InvoiceSnapshotJson,WebsiteOrderRef,DeliveryAddressJson,DeliveryNotes,ShippingCharge)
- VALUES(@serial,@invoice,@request,@customer,@country,@name,@ar,@mobile,@channel,@terminal,@actor,@baseline,@fulfillment,@subtotal,@total,N'{}',@webRef,@address,@notes,@shipping);
- SET @order=SCOPE_IDENTITY();
  DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date;
  DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @best TABLE(day date PRIMARY KEY,minutes smallint);
+ DECLARE @schedule TABLE(n int PRIMARY KEY,tailor int NULL,work int NULL,due date NOT NULL);
+ DECLARE @planned TABLE(n int,tailor int,day date,minutes smallint,PRIMARY KEY(n,day));
  WHILE @n<(SELECT COUNT(*) FROM @lines)
  BEGIN
    SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId FROM @lines WHERE n=@n;
@@ -132,6 +128,7 @@ BEGIN
              AND NOT EXISTS(SELECT 1 FROM OPENJSON(COALESCE(@leave,N'[]')) WHERE TRY_CONVERT(date,[value],23)=@date)
            BEGIN
              SELECT @used=COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WHERE TailorId=@candidate AND WorkDate=@date AND Status IN(1,2);
+             SELECT @used+=COALESCE(SUM(CONVERT(int,minutes)),0) FROM @planned WHERE tailor=@candidate AND day=@date;
              SET @take=CASE WHEN @cap-@used<@remaining THEN @cap-@used ELSE @remaining END;
              IF @take>0 BEGIN INSERT @trial VALUES(@date,@take);SET @remaining-=@take;END;
            END;
@@ -148,6 +145,32 @@ BEGIN
      IF @tailor IS NULL THROW 52505,'No eligible production capacity within horizon',1;
      IF @finish>@due SET @due=@finish;
    END;
+   INSERT @schedule VALUES(@n,@tailor,@bestWork,@due);
+   INSERT @planned SELECT @n,@tailor,day,minutes FROM @best;
+   IF @due>@orderDue SET @orderDue=@due;
+   SET @n+=1;
+ END;
+ DECLARE @lineDates nvarchar(max)=(SELECT n AS lineIndex,CONVERT(char(10),due,23) AS deliveryDate FROM @schedule ORDER BY n FOR JSON PATH);
+ DECLARE @quote varchar(64)=CONVERT(varchar(64),HASHBYTES('SHA2_256',CONCAT(CONVERT(varchar(64),@fingerprint,2),N'|',@actor,N'|',@key,N'|',@countryCode,N'|',@total,N'|',CONVERT(char(10),@orderDue,23),N'|',@lineDates,N'|',@address)),2);
+ IF @preview=1
+ BEGIN
+   SELECT CAST(0 AS bigint),CAST('' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),@quote,@lineDates;
+   RETURN;
+ END;
+ IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,'Delivery quote requires fresh confirmation',1;
+ INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@fingerprint);
+ SET @request=SCOPE_IDENTITY();
+ DECLARE @serial bigint=NEXT VALUE FOR dbo.InvoiceSerialSequence,@invoice varchar(30);
+ SET @invoice=CONCAT('IBD-',CASE @channel WHEN 1 THEN 'S' WHEN 2 THEN 'H' ELSE 'W' END,'-',CASE WHEN @serial<100000 THEN RIGHT('00000'+CONVERT(varchar(20),@serial),5) ELSE CONVERT(varchar(20),@serial) END);
+ INSERT dbo.Orders(InvoiceSerial,InvoiceNumber,CreationRequestId,CustomerId,CountryId,CustomerName,CustomerNameAr,CustomerMobile,SalesChannel,TerminalId,CashierId,DeliveryDate,FulfillmentType,Subtotal,GrandTotal,InvoiceSnapshotJson,WebsiteOrderRef,DeliveryAddressJson,DeliveryNotes,ShippingCharge)
+ VALUES(@serial,@invoice,@request,@customer,@country,@name,@ar,@mobile,@channel,@terminal,@actor,@baseline,@fulfillment,@subtotal,@total,N'{}',@webRef,@address,@notes,@shipping);
+ SET @order=SCOPE_IDENTITY();
+ SET @n=0;
+ WHILE @n<(SELECT COUNT(*) FROM @lines)
+ BEGIN
+   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId FROM @lines WHERE n=@n;
+   SELECT @type=ProductType FROM dbo.Products WHERE ProductId=@product;
+   SELECT @tailor=tailor,@bestWork=work,@due=due FROM @schedule WHERE n=@n;
    INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,SizeOptionId,ColorOptionId,SizeName,SizeNameAr,ColorName,ColorNameAr,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate)
    SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,p.RegularPrice,p.RegularPrice*@qty,@tailor,@bestWork,@due
    FROM dbo.Products p LEFT JOIN dbo.ProductOptions s ON s.OptionId=@size LEFT JOIN dbo.ProductOptions c ON c.OptionId=@colour WHERE p.ProductId=@product;
@@ -158,8 +181,7 @@ BEGIN
    INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,InputType,NumericValue,TextValue)
    SELECT @item,m.MeasurementId,m.Name,m.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
    FROM @values v JOIN dbo.MeasurementDefinitions m ON m.MeasurementId=v.id WHERE v.n=@n;
-   INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes) SELECT @item,@tailor,day,minutes FROM @best;
-   IF @due>@orderDue SET @orderDue=@due;
+   INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes) SELECT @item,tailor,day,minutes FROM @planned WHERE n=@n;
    SET @n+=1;
  END;
  DECLARE @snapshot nvarchar(max)=(SELECT @invoice AS invoiceNumber,@name AS customerName,@mobile AS customerMobile,@orderDue AS deliveryDate,@total AS grandTotal,@channel AS salesChannel,@fulfillment AS fulfillmentType,@webRef AS websiteOrderRef,@subtotal AS subtotal,@shipping AS shippingCharge,JSON_QUERY(@address) AS deliveryAddress,@notes AS deliveryNotes,
