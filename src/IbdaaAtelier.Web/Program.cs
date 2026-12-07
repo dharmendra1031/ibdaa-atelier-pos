@@ -147,7 +147,7 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
-if (freshAuthEnabled && string.IsNullOrWhiteSpace(app.Configuration["FreshAuth:NationalIdKey"]))
+if (freshAuthEnabled && !FreshNationalIdProtector.IsValidKey(app.Configuration["FreshAuth:NationalIdKey"]))
     app.Logger.LogWarning("National ID changes are disabled until the existing encryption key is restored.");
 
 if (args.Contains("--bootstrap-admin", StringComparer.OrdinalIgnoreCase))

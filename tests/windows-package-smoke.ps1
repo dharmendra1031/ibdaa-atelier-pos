@@ -24,7 +24,7 @@ try {
     # Startup-only fixture deliberately points at a closed loopback SQL port.
     # Real SQL login and transactions are covered by the separate SQL integration suite.
     $config.ConnectionStrings.AtelierDb = 'Server=127.0.0.1,1;Database=IbdaaAtelier_StartupFixture;User ID=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=1;'
-    $config.FreshAuth.NationalIdKey = ''
+    $config.FreshAuth.NationalIdKey = 'invalid-key-fixture'
     $config.FreshAuth.PosTerminalCode = 'FIXTURE-POS'
     $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $settings
     & (Join-Path $root 'scripts\publish-windows.ps1') -Settings $settings -ProductImages $images -OutputDirectory $output
@@ -63,6 +63,9 @@ try {
             Start-Sleep -Milliseconds 200
         }
         if (!$base) { throw "Extracted Windows application startup $attempt failed." }
+        if ($startupOutput -notmatch 'National ID changes are disabled') {
+            throw 'Expected warning for invalid National ID key.'
+        }
         $login = Invoke-WebRequest "$base/FreshAuth/Login"
         if ($login.StatusCode -ne 200 -or $login.Content -notmatch '/FreshAuth/Login') { throw 'Current login page missing.' }
         if ((Invoke-WebRequest "$base/css/site.css").StatusCode -ne 200) { throw 'CSS missing.' }

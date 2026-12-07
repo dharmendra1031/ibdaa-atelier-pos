@@ -48,7 +48,7 @@ if (!$integrated -and $user.Trim() -eq 'sa') {
 if ([string]::IsNullOrWhiteSpace($config.FreshAuth.NationalIdKey)) {
     Write-Warning 'National ID entry and country transitions involving Oman are disabled until the original key is restored.'
 } elseif ($config.FreshAuth.NationalIdKey -cnotmatch '^[0-9a-fA-F]{64}$') {
-    throw 'The configured NationalIdKey is invalid. Do not replace an existing key.'
+    Write-Warning 'National ID writes disabled: configured key is invalid. Restore the original key when available.'
 }
 if ($config.FreshAuth.PosTerminalCode -notmatch '^[A-Za-z0-9_-]{1,20}$') {
     throw 'The existing POS terminal code is required.'
@@ -91,7 +91,7 @@ Write-Host "Package: $zip"
 Write-Host 'Contains private settings. Transfer and store securely; do not upload to GitHub.'
 Write-Host 'Packaging checks passed. Actual database login and billing must still be verified on the target environment.'
 ) {
-    throw 'The configured NationalIdKey is invalid. Do not replace an existing key.'
+    Write-Warning 'National ID writes disabled: configured key is invalid. Restore the original key when available.'
 }
 if ($config.FreshAuth.PosTerminalCode -notmatch '^[A-Za-z0-9_-]{1,20}$') {
     throw 'The existing POS terminal code is required.'

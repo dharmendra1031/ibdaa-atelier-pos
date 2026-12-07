@@ -78,12 +78,15 @@ public sealed class FreshNationalIdProtector
 {
     private readonly byte[]? key;
     public bool IsConfigured => key is not null;
+    public static bool IsValidKey(string? keyHex) =>
+        keyHex is { Length: 64 } && keyHex.All(Uri.IsHexDigit);
+
     public FreshNationalIdProtector(string? keyHex)
     {
-        if (string.IsNullOrWhiteSpace(keyHex)) return;
-        if (keyHex.Length != 64 || !keyHex.All(Uri.IsHexDigit))
-            throw new InvalidOperationException("FreshAuth:NationalIdKey must contain the existing 256-bit key as 64 hexadecimal characters.");
-        key = Convert.FromHexString(keyHex);
+        // Never substitute a new key or store National IDs unencrypted.
+        // Invalid or missing configuration disables ID writes, not application startup.
+        if (keyHex is not null && IsValidKey(keyHex))
+            key = Convert.FromHexString(keyHex);
     }
     public byte[] Protect(string input)
     {
