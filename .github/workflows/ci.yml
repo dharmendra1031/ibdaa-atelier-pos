@@ -80,3 +80,17 @@ jobs:
           path: tests/InvoiceSmoke/output/*-TEST.pdf
           if-no-files-found: warn
           retention-days: 7
+
+  windows-package:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and extract the Windows ZIP, verify startup and restart
+        shell: pwsh
+        run: ./tests/windows-package-smoke.ps1
