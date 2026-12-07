@@ -25,7 +25,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{var model=await products.DetailAsync(actor,id,ct);return model is null?NotFound():View(model);}
+        try{ViewData["CanManageMaterials"]=FreshProductService.CanManageMaterials(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);var model=await products.DetailAsync(actor,id,ct);return model is null?NotFound():View(model);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet]
@@ -112,7 +112,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         {
             var category=await products.CategoryAsync(actor,categoryId,ct);
             if(category is null)return NotFound();
-            ViewData["CategoryName"]=category.Name;
+            ViewData["CategoryName"]=category.Name;ViewData["CategoryType"]=category.Type;
             var form=new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:(byte)1};
             if(proposal is not null)
             {
@@ -130,6 +130,9 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        var selectedCategory=await products.CategoryAsync(actor,form.CategoryId,ct);
+        if(selectedCategory is null)return BadRequest("Invalid category.");
+        ViewData["CategoryName"]=selectedCategory.Name;ViewData["CategoryType"]=selectedCategory.Type;
         var proposed=FreshProductService.AlterationProposals.SingleOrDefault(p=>string.Equals(p.Code,form.ProductCode?.Trim(),StringComparison.OrdinalIgnoreCase));
         if(proposed is not null)
         {

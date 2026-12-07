@@ -8,7 +8,7 @@
  <h1 class="h3">@ViewData["Title"]</h1>
  <p>@(Model.CategoryScope?(ar?"قياس الفئة":"Category measurement"):(ar?"قياس المنتج":"Product measurement")) #@Model.ScopeId</p>
  <p>@(ar?"يحفظ كمسودة غير نشطة":"Saved as inactive draft")</p>
- <form asp-action="AddMeasurement" method="post" asp-antiforgery="true">
+ <form data-measurement-create="true" asp-action="AddMeasurement" method="post" asp-antiforgery="true">
  <input asp-for="ScopeId" type="hidden"/><input asp-for="CategoryScope" type="hidden"/>
  <div asp-validation-summary="All" class="text-danger"></div>
  <div class="row g-3">
@@ -16,14 +16,16 @@
  <div class="col-md-6"><label asp-for="InputType">@(ar?"نوع الإدخال":"Input type")</label><select asp-for="InputType" class="form-select"><option value="1">@(ar?"رقمي":"Numeric")</option><option value="2">@(ar?"نص":"Text")</option><option value="3">@(ar?"اختيار":"Selection")</option></select></div>
  <div class="col-md-6"><label asp-for="Name">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control"/></div>
  <div class="col-md-6"><label asp-for="NameAr">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control"/></div>
- <div class="col-md-4"><label asp-for="Unit">@(ar?"الوحدة (رقمي فقط)":"Unit (numeric only)")</label><select asp-for="Unit" class="form-select"><option value="">—</option><option value="cm">cm</option><option value="in">in</option><option value="mm">mm</option></select></div>
- <div class="col-md-4"><label asp-for="MinValue">@(ar?"الحد الأدنى":"Minimum")</label><input asp-for="MinValue" type="number" step="0.01" min="0" class="form-control"/></div>
- <div class="col-md-4"><label asp-for="MaxValue">@(ar?"الحد الأعلى":"Maximum")</label><input asp-for="MaxValue" type="number" step="0.01" min="0" class="form-control"/></div>
- <div class="col-12"><label asp-for="Choices">@(ar?"الخيارات (كل خيار في سطر)":"Choices (one per line; selection only)")</label><textarea asp-for="Choices" rows="3" class="form-control"></textarea></div>
+ <div class="col-md-4" data-numeric-field><label asp-for="Unit">@(ar?"الوحدة (رقمي فقط)":"Unit (numeric only)")</label><select asp-for="Unit" class="form-select"><option value="">—</option><option value="cm">cm</option><option value="in">in</option><option value="mm">mm</option></select></div>
+ <div class="col-md-4" data-numeric-field><label asp-for="MinValue">@(ar?"الحد الأدنى":"Minimum")</label><input asp-for="MinValue" type="number" step="0.01" min="0" class="form-control"/></div>
+ <div class="col-md-4" data-numeric-field><label asp-for="MaxValue">@(ar?"الحد الأعلى":"Maximum")</label><input asp-for="MaxValue" type="number" step="0.01" min="0" class="form-control"/></div>
+ <div class="col-12" data-selection-field><label asp-for="Choices">@(ar?"الخيارات (كل خيار في سطر)":"Choices (one per line; selection only)")</label><textarea asp-for="Choices" rows="3" class="form-control"></textarea></div>
  <div class="col-md-6"><label asp-for="DisplayOrder">@(ar?"الترتيب":"Display order")</label><input asp-for="DisplayOrder" type="number" min="0" class="form-control"/></div>
  <div class="col-md-6"><label><input asp-for="IsRequired" type="checkbox"/> @(ar?"مطلوب":"Required")</label></div>
  </div>
  <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ المسودة":"Save draft")</button>
- <a asp-action="Categories" class="btn btn-outline-secondary mt-3">@(ar?"رجوع":"Back")</a>
+ @if(Model.CategoryScope){<a asp-action="Categories" class="btn btn-outline-secondary mt-3">@(ar?"رجوع للفئات":"Back to categories")</a>}else{<a asp-action="Detail" asp-route-id="@Model.ScopeId" class="btn btn-outline-secondary mt-3">@(ar?"رجوع للمنتج":"Back to product")</a>}
  </form>
 </section>
+
+<script src="~/js/fresh-product-configuration.js" asp-append-version="true"></script>

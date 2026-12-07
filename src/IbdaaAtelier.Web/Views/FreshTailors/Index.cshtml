@@ -29,7 +29,7 @@
 </tbody></table></div></div>
 <div class="table-responsive"><table class="table table-sm">
 <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
-<tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
+<tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code" data-tailor-active="@(t.Active?"true":"false")"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
 </table></div>
 @if(Model.Selected is {} c){
 <h2 class="h5">@T("Tailor calendar","تقويم الخياط") — @(Model.Tailors.FirstOrDefault(x=>x.Id==c.Id)?.Name)</h2>
