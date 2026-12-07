@@ -13,7 +13,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{ViewData["Search"]=search;ViewData["CategoryId"]=categoryId;ViewData["Categories"]=await products.PosCategoriesAsync(actor,ct);return View(await products.PosSearchAsync(actor,search,before,ct,categoryId));}
+        try{ViewData["Search"]=search;ViewData["CategoryId"]=categoryId;ViewData["Categories"]=await products.PosCategoriesAsync(actor,ct);return View(await products.PosSearchAsync(actor,search,before,ct,categoryId,mode));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -48,7 +48,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpGet]
-    public async Task<IActionResult> BookingProducts(string? search,CancellationToken ct,int? before=null,int? categoryId=null)
+    public async Task<IActionResult> BookingProducts(string? search,CancellationToken ct,int? before=null,int? categoryId=null,string? mode=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);

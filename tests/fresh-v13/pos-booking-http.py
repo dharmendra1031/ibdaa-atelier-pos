@@ -65,6 +65,10 @@ check(s==200,"Booking customer search")
 customers=json.loads(body);check(len(customers)==1 and customers[0]["name"]=="CI Edited Customer","Customer mapping")
 s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?search=CI-SERVICE")
 check(s==200,"Booking product search");p=json.loads(body)[0]
+for mode in ("products","services"):
+    s,_,mode_body=req(b,"/FreshAuth/Pos/BookingProducts?search=SERVICE&mode="+mode)
+    check(s==200 and (any(x["id"]==p["id"] for x in json.loads(mode_body))==(mode=="services")),"Product mode and substring search")
+check(req(b,"/FreshAuth/Pos/BookingProducts?mode=invalid")[0]==400,"Invalid catalogue mode accepted")
 s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?categoryId="+str(p["categoryId"]))
 category_products=json.loads(body)
 check(s==200 and 0<len(category_products)<=36 and all(x["categoryId"]==p["categoryId"] for x in category_products),"POS category scoped page")

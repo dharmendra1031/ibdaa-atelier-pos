@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshPosProduct(int Id,string Code,string Name,string NameAr,byte Type,decimal Price,int CategoryId=0,string? Category=null,string? CategoryAr=null,int? ImageId=null);
-public sealed record FreshPosCategory(int Id,string Name,string NameAr);
+public sealed record FreshPosCategory(int Id,string Name,string NameAr,byte Type);
 public sealed record FreshPosOption(int Id,byte Type,string Name,string NameAr);
 public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,string[] Choices,decimal? Suggested);
 public sealed record FreshPosMaterialSuggestion(int Id,string Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal QuantityPerPiece,decimal Available);
@@ -25,11 +25,11 @@ public sealed partial class FreshProductService
             throw new UnauthorizedAccessException();
     }
     private static FreshPosProduct PosRow(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetByte(4),rd.GetDecimal(5));
-    public async Task<IReadOnlyList<FreshPosProduct>> PosSearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct,int? categoryId=null)
+    public async Task<IReadOnlyList<FreshPosProduct>> PosSearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct,int? categoryId=null,string? mode=null)
     {
         search=search?.Trim()??"";
-        if(search.Length>100||before is <=0||categoryId is <=0)throw new ArgumentException("Invalid search");
-        var pattern=search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
+        if(search.Length>100||before is <=0||categoryId is <=0||mode is not (null or "all" or "products" or "services"))throw new ArgumentException("Invalid search");
+        var pattern="%"+search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await CheckPos(conn,tx,actor,ct);
@@ -38,10 +38,11 @@ public sealed partial class FreshProductService
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
             OUTER APPLY(SELECT TOP(1) ImageId FROM dbo.ProductImages WHERE ProductId=p.ProductId AND IsActive=1 ORDER BY IsPrimary DESC,DisplayOrder,ImageId) img
             WHERE p.IsActive=1 AND c.IsActive=1 AND (@before IS NULL OR p.ProductId<@before) AND (@category IS NULL OR p.CategoryId=@category)
+              AND (@mode='all' OR (@mode='products' AND p.ProductType IN(1,2)) OR (@mode='services' AND p.ProductType=3))
               AND (p.ProductCode LIKE @pattern ESCAPE '~' OR p.Name LIKE @pattern ESCAPE '~' OR p.NameAr LIKE @pattern ESCAPE '~')
             ORDER BY p.ProductId DESC;
             """,conn,tx);
-        Id(cmd,"@before",before);Id(cmd,"@category",categoryId);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,201).Value=pattern;
+        Id(cmd,"@before",before);Id(cmd,"@category",categoryId);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,202).Value=pattern;cmd.Parameters.Add("@mode",SqlDbType.VarChar,8).Value=mode??"all";
         var list=new List<FreshPosProduct>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))list.Add(PosRow(rd) with {CategoryId=rd.GetInt32(6),Category=rd.GetString(7),CategoryAr=rd.GetString(8),ImageId=rd.IsDBNull(9)?null:rd.GetInt32(9)});
         await tx.CommitAsync(ct);return list;
@@ -50,9 +51,9 @@ public sealed partial class FreshProductService
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);await CheckPos(conn,tx,actor,ct);
-        await using var cmd=new SqlCommand("SELECT c.CategoryId,c.Name,c.NameAr FROM dbo.Categories c WHERE c.IsActive=1 AND EXISTS(SELECT 1 FROM dbo.Products p WHERE p.CategoryId=c.CategoryId AND p.IsActive=1) ORDER BY c.Name,c.CategoryId",conn,tx);
+        await using var cmd=new SqlCommand("SELECT c.CategoryId,c.Name,c.NameAr,c.CategoryType FROM dbo.Categories c WHERE c.IsActive=1 AND EXISTS(SELECT 1 FROM dbo.Products p WHERE p.CategoryId=c.CategoryId AND p.IsActive=1) ORDER BY c.Name,c.CategoryId",conn,tx);
         var rows=new List<FreshPosCategory>();
-        await using(var rd=await cmd.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2)));
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3)));
         await tx.CommitAsync(ct);return rows;
     }
     public async Task<FreshGalleryImage?> PosImageAsync(FreshAuthIdentity actor,int productId,int imageId,CancellationToken ct)
