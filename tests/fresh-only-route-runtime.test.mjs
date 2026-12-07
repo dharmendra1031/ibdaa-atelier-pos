@@ -12,7 +12,7 @@ const web = fileURLToPath(new URL("../src/IbdaaAtelier.Web/", import.meta.url));
 const fixtureConnection = user =>
     "Server=127.0.0.1,1;Database=IbdaaAtelier_Fresh_Dev;User ID=" + user + ";Connect Timeout=1;";
 
-test("FreshOnly starts without legacy database and blocks legacy MVC routes", { timeout: 60000 }, async () => {
+test("Current runtime starts without mode switches or legacy database and blocks legacy MVC routes", { timeout: 60000 }, async () => {
     const child = spawn("dotnet", ["bin/Release/net10.0/IbdaaAtelier.Web.dll"], {
         cwd: web,
         env: {
@@ -21,7 +21,8 @@ test("FreshOnly starts without legacy database and blocks legacy MVC routes", { 
             DOTNET_ENVIRONMENT: "Production",
             ASPNETCORE_URLS: "http://127.0.0.1:0",
             ASPNETCORE_HTTPS_PORT: "",
-            FreshAuth__FreshOnly: "true",
+            FreshAuth__FreshOnly: "false",
+            FreshAuth__Enabled: "false",
             ConnectionStrings__AtelierDb: "",
             ConnectionStrings__FreshAuth: fixtureConnection("ibdaa_ci_auth"),
             ConnectionStrings__FreshLifecycle: fixtureConnection("ibdaa_ci_lifecycle"),
