@@ -52,6 +52,14 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     }
 
     [HttpGet]
+    public async Task<IActionResult> AlterationReview(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        try{return View(await products.AlterationReviewAsync(actor,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet]
     public async Task<IActionResult> Categories(int? before,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
@@ -61,7 +69,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet]
-    public async Task<IActionResult> CreateCategory(int? parentId,CancellationToken ct)
+    public async Task<IActionResult> CreateCategory(int? parentId,CancellationToken ct,bool alteration=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
@@ -69,6 +77,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         try
         {
             var form=new FreshCategoryCreateForm{ParentId=parentId};
+            if(alteration&&parentId is null){form.CategoryType=2;form.Name=FreshProductService.AlterationCategoryName;form.NameAr=FreshProductService.AlterationCategoryNameAr;}
             if(parentId is int id)
             {
                 var parent=await products.CategoryAsync(actor,id,ct);
@@ -94,7 +103,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         return View(form);
     }
     [HttpGet]
-    public async Task<IActionResult> Create(int categoryId,CancellationToken ct)
+    public async Task<IActionResult> Create(int categoryId,CancellationToken ct,string? proposal=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
@@ -104,7 +113,15 @@ public sealed class FreshProductsController(FreshProductService products):Contro
             var category=await products.CategoryAsync(actor,categoryId,ct);
             if(category is null)return NotFound();
             ViewData["CategoryName"]=category.Name;
-            return View(new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:(byte)1});
+            var form=new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:(byte)1};
+            if(proposal is not null)
+            {
+                var service=FreshProductService.AlterationProposals.SingleOrDefault(p=>p.Code==proposal);
+                if(service is null||service.From||category.Type!=2||category.ParentId.HasValue||category.Name!=FreshProductService.AlterationCategoryName)return BadRequest("Fixed-price alteration draft only.");
+                form.ProductCode=service.Code;form.Name=service.Name;form.NameAr=service.NameAr;form.RegularPrice=service.Price;
+                ViewData["AlterationProposal"]=true;
+            }
+            return View(form);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
@@ -113,6 +130,15 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        var proposed=FreshProductService.AlterationProposals.SingleOrDefault(p=>string.Equals(p.Code,form.ProductCode?.Trim(),StringComparison.OrdinalIgnoreCase));
+        if(proposed is not null)
+        {
+            ViewData["AlterationProposal"]=true;
+            if(proposed.From)ModelState.AddModelError("","Inspection-based price support is required / يجب تحديد السعر بعد الفحص");
+            if(form.ProductType!=3||form.EstimatedMinutes is null or <=0)ModelState.AddModelError("","Service type and confirmed duration are required / نوع الخدمة والمدة مطلوبان");
+            var category=await products.CategoryAsync(actor,form.CategoryId,ct);
+            if(category is null||category.Type!=2||category.ParentId.HasValue||category.Name!=FreshProductService.AlterationCategoryName)ModelState.AddModelError("","Select the alteration service category / اختر فئة خدمات التعديل");
+        }
         if(!ModelState.IsValid)return View(form);
         try
         {

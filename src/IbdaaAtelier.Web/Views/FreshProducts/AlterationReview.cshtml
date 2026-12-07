@@ -1,0 +1,28 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshAlterationReview
+@using System.Globalization
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"خدمات التعديل والإصلاح":"Alteration & Repair Services";}
+<section class="card p-3" data-alteration-review="true">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-primary">@(ar?"المنتجات":"Product Master")</a></div>
+<p class="text-secondary">@(ar?"مقترح العميل بتاريخ ٦ ديسمبر ٢٠٢٦ — الأسعار غير معتمدة":"Client proposal — 6 December 2026. Prices are not approved.")</p>
+<div class="fresh-kpi-grid mb-3">
+<div class="fresh-kpi"><small>@(ar?"الخدمات":"Services")</small><strong>14</strong></div>
+<div class="fresh-kpi"><small>@(ar?"سعر مقترح ثابت":"Fixed-price proposals")</small><strong>10</strong></div>
+<div class="fresh-kpi"><small>@(ar?"سعر بعد الفحص":"Inspection-based prices")</small><strong>4</strong></div>
+</div>
+@if(Model.CategoryId is null){<p class="alert alert-info">@(ar?"أنشئ فئة الخدمات أولاً. تبقى الفئة غير نشطة حتى المراجعة.":"Create the service category first. It stays inactive until reviewed.") <a asp-action="CreateCategory" asp-route-alteration="true" class="btn btn-outline-primary btn-sm">@(ar?"إنشاء الفئة":"Create service category")</a></p>}
+<div class="row g-3">
+@foreach(var service in Model.Proposals){
+var existing=Model.Existing.FirstOrDefault(x=>x.Code==service.Code);
+<div class="col-12 col-md-6 col-xl-4" data-service-proposal="@service.Code">
+<div class="border rounded p-3 h-100 d-flex flex-column gap-2">
+<small class="text-secondary" dir="ltr">@service.Code</small>
+<strong>@(ar?service.NameAr:service.Name)</strong>
+<div dir="ltr"><span>@(service.From?(ar?"من ":"From "):"")</span><strong>@service.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</strong></div>
+@if(service.From){<small class="text-secondary" data-inspection-price="true">@(ar?"يحدد السعر النهائي بعد الفحص.":"Final price requires garment inspection; booking support pending.")</small>}
+@if(existing is not null){<p class="mb-0">@(ar?"السعر المسجل":"Saved price"): <span dir="ltr">@existing.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</span> · @(existing.Active?(ar?"نشط":"Active"):(ar?"مسودة":"Inactive draft"))</p><a asp-action="Detail" asp-route-id="@existing.Id" class="btn btn-outline-primary mt-auto">@(ar?"عرض التفاصيل":"Review saved item")</a>}
+else if(!service.From&&Model.CategoryId.HasValue){<a asp-action="Create" asp-route-categoryId="@Model.CategoryId" asp-route-proposal="@service.Code" class="btn btn-outline-primary mt-auto" data-create-service="true">@(ar?"إنشاء مسودة":"Create inactive draft")</a>}
+else if(!service.From){<small class="text-secondary">@(ar?"الفئة مطلوبة":"Service category required")</small>}
+</div>
+</div>}
+</div>
+</section>

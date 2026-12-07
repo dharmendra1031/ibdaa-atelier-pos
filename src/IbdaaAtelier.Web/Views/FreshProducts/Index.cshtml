@@ -8,6 +8,7 @@
     <h1 class="h3">@ViewData["Title"]</h1>
     <a asp-action="Categories" class="btn btn-outline-primary align-self-start">@(ar?"الفئات":"Categories / New product")</a>
     <p>@(ar?"مراجعة الكتالوج قبل التفعيل":"Review imported catalogue before activation")</p>
+    <div class="mb-2"><a asp-action="AlterationReview" class="btn btn-outline-primary">@(ar?"خدمات التعديل والإصلاح":"Alteration & Repair Services")</a></div>
     <form method="get" asp-action="Index" class="d-flex gap-2 my-3">
         <input name="search" value="@Model.Search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" placeholder="@(ar?"الاسم أو الرمز":"Name or product code")"/>
         <button class="btn btn-primary">@(ar?"بحث":"Search")</button>

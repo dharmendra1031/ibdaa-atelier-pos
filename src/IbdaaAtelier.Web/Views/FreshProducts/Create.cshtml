@@ -8,6 +8,7 @@
     <h1 class="h3">@ViewData["Title"]</h1>
     <p>@(ar?"الفئة":"Category"): @ViewData["CategoryName"] (#@Model.CategoryId)</p>
     <p>@(ar?"المنتج غير نشط حتى اكتمال المراجعة":"Product stays inactive until reviewed")</p>
+    @if(ViewData["AlterationProposal"] is true){<div class="alert alert-info" data-alteration-draft="true">@(ar?"السعر مقترح وليس معتمداً. أدخل مدة العمل المتفق عليها قبل حفظ المسودة.":"Proposed price, not approved. Enter the agreed production duration before saving this inactive draft.")</div><p><a asp-action="AlterationReview">@(ar?"قائمة الخدمات":"Back to service review")</a></p>}
     <form asp-action="Create" method="post" asp-antiforgery="true">
         <input asp-for="CategoryId" type="hidden"/>
         <div asp-validation-summary="All" class="text-danger"></div>
