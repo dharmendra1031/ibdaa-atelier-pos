@@ -1,9 +1,9 @@
 @model Guid
 @using System.Globalization
 @using IbdaaAtelier.Web.Data.Fresh
-@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var canCollect=FreshHttpSession.Read(User) is {} paymentActor&&FreshProductService.CanCollect(paymentActor);}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
- data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
+ data-collect="@Url.Action("Collect")" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 <div id="order-source-buttons" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"قناة البيع":"Sales channel")">
@@ -65,6 +65,7 @@
 <div class="d-flex justify-content-between align-items-center gap-2 mt-2"><h2 class="h5 mb-0">@(ar?"السلة":"Order cart")</h2><span id="cart-count" class="small text-secondary"></span></div>
 <div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <div class="fresh-checkout-footer"><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
+<p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span></p>
 <button type="button" id="open-order-details" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Order source & delivery")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
@@ -83,12 +84,23 @@
 </div>
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
 </div><button type="button" id="close-order-details" class="btn btn-primary w-100">@(ar?"تم":"Done")</button></dialog>
-<button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"معاينة موعد التسليم":"Preview delivery dates")</button>
-<dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد التسليم":"Review delivery dates")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
+<button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"تأكيد":"Confirm")</button>
+<dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
-<label class="d-block"><input id="confirm-delivery" type="checkbox"/> @(ar?"تم تأكيد الموعد مع العميل":"Customer/Admin confirms delivery dates")</label>
+<div id="checkout-payment" class="border-top mt-2 pt-2">
+<label class="d-block">@(ar?"الدفع":"Payment")<select id="checkout-method" class="form-select"><option value="">@(ar?"اختر الدفع":"Choose payment")</option>
+@if(canCollect){<option value="1">@(ar?"نقداً":"Cash")</option><option value="2">KNET</option><option value="3">@(ar?"بطاقة":"Card")</option>}
+<option value="0">@(ar?"حفظ بدون دفع":"Book unpaid")</option></select></label>
+<div id="checkout-paid-fields" hidden>
+<label class="d-block mt-2">@(ar?"الدفعة":"Amount (KWD)")<input type="number" id="checkout-amount" class="form-control" min="0.001" step="0.001"/></label>
+<div class="d-flex gap-2 mt-1"><button type="button" id="checkout-half" class="btn btn-outline-primary btn-sm">50%</button><button type="button" id="checkout-full" class="btn btn-outline-primary btn-sm">@(ar?"كامل":"Full")</button></div>
+<div id="checkout-cash-fields"><label class="d-block mt-2">@(ar?"المبلغ المستلم":"Cash received (KWD)")<input type="number" id="checkout-tendered" class="form-control" min="0.001" step="0.001"/></label><p class="small mb-1">@(ar?"الباقي":"Change"): <strong id="checkout-change">—</strong></p></div>
+<div id="checkout-reference-fields" hidden><label class="d-block mt-2">@(ar?"مرجع عملية الدفع المؤكدة":"Confirmed external terminal reference")<input id="checkout-reference" class="form-control" maxlength="100"/></label><p class="small">@(ar?"سجل دفعة مؤكدة فقط.":"Record only an already confirmed external payment.")</p></div>
 </div>
-<div class="d-flex gap-2"><button type="button" id="close-delivery-quote" class="btn btn-outline-primary">@(ar?"رجوع":"Back")</button><button class="btn btn-success flex-fill" id="book-submit" disabled>@(ar?"تأكيد الطلب":"Confirm order")</button></div><p id="quote-result" role="status" class="small mb-0" style="white-space:pre-wrap"></p></dialog>
+<p class="small mt-2">@(ar?"المتبقي":"Outstanding"): <strong id="checkout-balance">—</strong></p>
+</div>
+</div>
+<div class="d-flex gap-2"><button type="button" id="close-delivery-quote" class="btn btn-outline-primary">@(ar?"رجوع":"Back")</button><button class="btn btn-success flex-fill" id="book-submit" disabled>@(ar?"تأكيد الطلب":"Confirm order")</button></div><button type="button" class="btn btn-outline-primary mt-2" id="checkout-retry" hidden>@(ar?"إعادة محاولة نفس الدفعة":"Retry same payment")</button><p id="quote-result" role="status" class="small mb-0" style="white-space:pre-wrap"></p></dialog>
 </form>
 <a id="booking-payment" asp-action="Payment" class="btn btn-outline-success mt-2" hidden>@(ar?"تحصيل الدفعة":"Collect payment")</a>
 <a id="booking-new" asp-action="Booking" class="btn btn-outline-primary mt-2" hidden>@(ar?"طلب جديد":"New order")</a>

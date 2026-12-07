@@ -80,3 +80,5 @@ POS correction batch 01: scrollable cart, display-only item summary, new-order a
 POS correction batch 02: mapped-material display and searchable extras; read-only ready-made stock and aggregate oversell guard at preview/commit; no variant stock redesign. CI pending.
 
 POS correction batch 03: isolate ready-made validation from early tailoring initialization, show quote allocation and subtotal/shipping; payment amount shortcuts and cash change. Batch 02 integration regression not yet verified fixed; see focused POS audit.
+
+User-directed POS workflow: automatic date under cart, Confirm opens tailor and payment dialog; explicit advance/unpaid/full payment, existing booking and ledger APIs; no new tables. CI pending. Known payment rejection must continue existing invoice, never book again. Refresh recovery remains open.

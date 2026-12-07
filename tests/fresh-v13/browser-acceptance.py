@@ -1,3 +1,4 @@
+import re
 """Real Chromium acceptance, using disposable test sessions and synthetic business writes at the end."""
 import http.cookiejar
 import os
@@ -587,12 +588,16 @@ with sync_playwright() as pw:
     expect(pos.locator("#cart-total")).to_have_text("5.125")
     print("CUSTOMER COUNTRY UI PASS: six countries, Saudi input validation, Oman-only protected ID, Kuwait optional address, POS creation and preserved cart.")
     pos.locator('[data-channel="1"]').click()
+    expect(pos.locator("#cart-delivery-date")).to_have_text(re.compile(r"^\d{4}-\d{2}-\d{2}$"))
     pos.locator("#preview-delivery").click()
     expect(pos.locator("#delivery-quote")).to_be_visible()
     expect(pos.locator("#delivery-quote-summary")).to_contain_text("5.125 KWD")
     expect(pos.locator("#delivery-quote-summary")).to_contain_text("Shipping: 0.000 KWD")
     expect(pos.locator("#book-submit")).to_be_disabled()
-    pos.locator("#confirm-delivery").check()
+    pos.locator("#checkout-method").select_option("2")
+    pos.locator("#checkout-amount").fill("2.000")
+    pos.locator("#checkout-reference").fill("CI-BROWSER-POPUP-ADV")
+    expect(pos.locator("#checkout-balance")).to_have_text("3.125 KWD")
     expect(pos.locator("#book-submit")).to_be_enabled()
     with pos.expect_response(lambda response: "/FreshAuth/Pos/Book" == response.url.split(BASE)[-1]
                              and response.request.method == "POST") as booked_response:
@@ -606,13 +611,13 @@ with sync_playwright() as pw:
     expect(pos.locator("#booking-new")).to_be_visible()
     capture(pos, "13-booked-order.png")
     pos.locator("#booking-payment").click()
-    expect(pos.locator("#amount")).to_have_value("5.125")
+    expect(pos.locator("#amount")).to_have_value("3.125")
     pos.locator("#pay-half").click()
-    expect(pos.locator("#amount")).to_have_value("2.563")
-    pos.locator("#tendered").fill("3.000")
+    expect(pos.locator("#amount")).to_have_value("1.563")
+    pos.locator("#tendered").fill("2.000")
     expect(pos.locator("#cash-change")).to_have_text("0.437 KWD")
     pos.locator("#pay-full").click()
-    expect(pos.locator("#amount")).to_have_value("5.125")
+    expect(pos.locator("#amount")).to_have_value("3.125")
     expect(pos.locator("#cash-change")).to_have_text("0.000 KWD")
     expect(pos.locator("[data-handover=true]")).to_have_count(0)
 
@@ -628,7 +633,8 @@ with sync_playwright() as pw:
         assert paid_response.value.status == 200, "Browser payment failed"
         pos.wait_for_load_state("domcontentloaded")
 
-    collect("2.000", "CI-BROWSER-ADV-" + new_invoice)
+    # Advance is already posted in the checkout dialog using the same payment API.
+    expect(pos.locator('[data-payment-entry="2.000"]')).to_have_count(1)
     expect(pos.locator("#amount")).to_have_value("3.125", timeout=10000)
     capture(pos, "14-advance-payment.png")
 
