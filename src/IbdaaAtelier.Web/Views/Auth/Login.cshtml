@@ -1,15 +1,15 @@
 @model IbdaaAtelier.Web.Models.Security.LoginForm
 @using System.Globalization
 @{
-    ViewData["Title"] = "Sign in";
     var isArabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+    ViewData["Title"] = isArabic ? "تسجيل الدخول" : "Sign in";
     var fresh = ViewContext.RouteData.Values["controller"]?.ToString() == "FreshAuth";
 }
 <section class="auth-wrap">
     <div class="auth-showcase" aria-hidden="true">
         <span class="auth-showcase-mark">IBDAA <small>ATELIER</small><em>@(isArabic ? "أزياء · خياطة · تعديلات" : "Fashion · Tailoring · Alteration")</em></span>
         <div class="auth-showcase-content">
-            <span class="eyebrow">IBDAA ATELIER · KUWAIT</span>
+            <span class="eyebrow">@(isArabic ? "إبداع أتيليه · الكويت" : "IBDAA ATELIER · KUWAIT")</span>
             <h2>@(isArabic ? "مرحباً بكم في" : "Welcome to")<br />IBDAA Atelier</h2>
             <p class="auth-showcase-subtitle">@(isArabic ? "نظام إدارة المتجر" : "Shop Management System")</p>
             <p>@(isArabic ? "إدارة الخياطة والتعديلات من مكان واحد." : "A complete, elegant solution to manage your tailoring and alteration business.")</p>
@@ -28,7 +28,7 @@
                     @(isArabic ? "English" : "العربية")
                 </button>
             </form>
-            <span class="eyebrow">IBDAA ATELIER · SECURE ACCESS</span>
+            <span class="eyebrow">@(isArabic ? "إبداع أتيليه · دخول آمن" : "IBDAA ATELIER · SECURE ACCESS")</span>
             <h1 class="h2 mt-3 mb-2">@(isArabic ? "تسجيل الدخول إلى إبداع أتيليه" : "Sign In to IBDAA Atelier")</h1>
             <p class="text-secondary mb-4">@(isArabic ? "سجّل الدخول للوصول إلى مساحة العمل المخصصة لك." : "Access your workspace to manage your shop.")</p>
             <form id="loginForm" asp-controller="@(fresh ? "FreshAuth" : "Auth")" asp-action="Login" method="post" asp-antiforgery="true">

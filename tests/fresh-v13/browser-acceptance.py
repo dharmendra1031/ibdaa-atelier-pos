@@ -29,6 +29,33 @@ def capture(page, filename):
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch()
+    # Inspect the real anonymous entry point before using authenticated fixtures.
+    # No passwords or credentials are entered or captured.
+    for width,height,arabic,filename in [
+        (1440,1000,False,"41-login-english.png"),
+        (390,844,True,"42-login-arabic-mobile.png")
+    ]:
+        login_context=browser.new_context(ignore_https_errors=True,viewport={"width":width,"height":height},locale="en-US")
+        login_page=login_context.new_page()
+        goto(login_page,"/FreshAuth/Login")
+        if arabic:
+            login_page.locator('.login-language-switch button[value="ar-KW"]').click()
+            expect(login_page.locator("html")).to_have_attribute("dir","rtl")
+            expect(login_page).to_have_title("تسجيل الدخول · IBDAA Atelier")
+        else:
+            expect(login_page.locator("html")).to_have_attribute("dir","ltr")
+            expect(login_page).to_have_title("Sign in · IBDAA Atelier")
+        expect(login_page.locator("#UserName")).to_be_visible()
+        expect(login_page.locator("#Password")).to_have_attribute("type","password")
+        login_page.locator("#toggleLoginPassword").click()
+        expect(login_page.locator("#Password")).to_have_attribute("type","text")
+        login_page.locator("#toggleLoginPassword").click()
+        expect(login_page.locator("#Password")).to_have_attribute("type","password")
+        expect(login_page.locator("#loginForm button[type=submit]")).to_be_enabled()
+        assert login_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "Login horizontal overflow"
+        capture(login_page,filename)
+        login_context.close()
+    print("LOGIN PRESENTATION PASS: anonymous English desktop, Arabic mobile, localized title and password visibility toggle.")
     owner = context(browser, ".owner")
     page = owner.new_page()
     goto(page, "/FreshAuth/Workspace")
