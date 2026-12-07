@@ -49,7 +49,7 @@ settings["ConnectionStrings"]["AtelierDb"]=(
     "Server="+os.environ["IBDAA_SINGLE_DB_SERVER"]+";Database=IbdaaAtelier_Fresh_Dev;"
     "User ID=ibdaa_ci_single_app;Password="+os.environ["IBDAA_SINGLE_SQL_PASSWORD"]+";"
     "Encrypt=True;TrustServerCertificate=True;")
-settings["FreshAuth"]={"ImageDirectory":"ProductImages","PosTerminalCode":"CI-POS","NationalIdKey":"invalid-key-fixture"}
+settings["FreshAuth"]={"ImageDirectory":"ProductImages","NationalIdKey":"invalid-key-fixture"}
 settings["Kestrel"]={"Endpoints":{"Https":{"Url":"https://127.0.0.1:5444","Certificate":{
     "Path":str(root/"dev.pfx"),"Password":os.environ["IBDAA_SINGLE_CERT_PASSWORD"]}}}}
 file.write_text(json.dumps(settings))
