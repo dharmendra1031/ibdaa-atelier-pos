@@ -620,21 +620,35 @@ with sync_playwright() as pw:
     expect(pos.locator("#delivery-quote-summary")).to_contain_text("Shipping: 0.000 KWD")
     expect(pos.locator("#book-submit")).to_be_disabled()
     pos.locator("#checkout-method").select_option("1")
+    expect(pos.locator("#checkout-amount")).to_have_value("5.125")
+    expect(pos.locator("#checkout-tendered")).to_have_value("5.125")
+    expect(pos.locator("#checkout-balance")).to_have_text("0.000 KWD")
+    pos.locator("#checkout-half").click()
+    expect(pos.locator("#checkout-amount")).to_have_value("2.563")
+    expect(pos.locator("#checkout-tendered")).to_have_value("2.563")
+    expect(pos.locator("#checkout-balance")).to_have_text("2.562 KWD")
+    pos.locator("#checkout-full").click()
+    expect(pos.locator("#checkout-amount")).to_have_value("5.125")
     pos.locator("#checkout-tendered").fill("0")
     expect(pos.locator("#book-submit")).to_be_disabled()
     pos.locator("#checkout-method").select_option("0")
     expect(pos.locator("#checkout-tendered")).to_be_disabled()
     expect(pos.locator("#checkout-amount")).to_be_disabled()
+    expect(pos.locator("#checkout-amount")).to_have_value("0.000")
+    expect(pos.locator("#checkout-balance")).to_have_text("5.125 KWD")
     expect(pos.locator("#book-submit")).to_be_enabled()
     pos.locator("#checkout-method").select_option("2")
+    expect(pos.locator("#checkout-amount")).to_have_value("5.125")
+    expect(pos.locator("#checkout-reference")).to_have_value("")
     expect(pos.locator("#checkout-tendered")).to_be_disabled()
     pos.locator("#checkout-amount").fill("2.000")
     pos.locator("#checkout-reference").fill("CI-BROWSER-POPUP-ADV")
     expect(pos.locator("#checkout-balance")).to_have_text("3.125 KWD")
     expect(pos.locator("#book-submit")).to_be_enabled()
-    with pos.expect_response(lambda response: "/FreshAuth/Pos/Book" == response.url.split(BASE)[-1]
-                             and response.request.method == "POST") as booked_response:
-        pos.locator("#book-submit").click()
+    with pos.expect_popup() as invoice_popup:
+        with pos.expect_response(lambda response: "/FreshAuth/Pos/Book" == response.url.split(BASE)[-1]
+                                 and response.request.method == "POST") as booked_response:
+            pos.locator("#book-submit").click()
     booking = booked_response.value
     assert booking.status == 200, "Browser booking failed: " + booking.text()[:300]
     order = booking.json()
@@ -643,6 +657,16 @@ with sync_playwright() as pw:
     assert new_invoice.startswith("IBD-S-") and str(order["grandTotal"]) == "5.125"
     expect(pos.locator("#booking-payment")).to_be_visible()
     expect(pos.locator("#booking-new")).to_be_visible()
+    expect(pos.locator("#booking-receipt")).to_be_visible()
+    invoice_page=invoice_popup.value
+    invoice_page.wait_for_url("**/FreshAuth/Pos/Receipt?id="+str(order["id"]))
+    expect(invoice_page.locator("[data-receipt]")).to_have_attribute("data-receipt",new_invoice)
+    expect(invoice_page.locator("[data-receipt-total]")).to_have_text("5.125")
+    expect(invoice_page.locator("[data-receipt-paid]")).to_have_text("2.000")
+    expect(invoice_page.locator("[data-receipt-balance]")).to_have_text("3.125")
+    capture(invoice_page,"13a-auto-open-invoice.png")
+    invoice_page.close()
+    print("POS CHECKOUT PASS: payment autofill, 50% rounding, unpaid balance, actual saved invoice opens in a new tab after payment.")
     capture(pos, "13-booked-order.png")
     pos.locator("#booking-payment").click()
     expect(pos.locator("#amount")).to_have_value("3.125")

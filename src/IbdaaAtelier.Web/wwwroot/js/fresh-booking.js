@@ -26,7 +26,7 @@
   el('cart-total').textContent=(total/1000).toFixed(3);scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
  }
  const channel=el('order-channel'),fulfillment=el('order-fulfillment');
- let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, quoteSignature=null, frozenPayment=null, bookedOrder=null;
+ let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, quoteSignature=null, frozenPayment=null, bookedOrder=null, receiptTab=null;
  function invalidateQuote(){
   quote=null;quoteData=null;quoteSignature=null;quoteVersion++;clearTimeout(quoteTimer);el('delivery-quote').hidden=true;
   if(el('delivery-quote-dialog').open&&!busy&&!uncertain)el('delivery-quote-dialog').close();
@@ -317,11 +317,13 @@
   checkoutAmount.disabled=locked||!method||method==='0';
   checkoutTendered.disabled=locked||method!=='1';
   checkoutReference.disabled=locked||!method||method==='0'||method==='1';
+  el('checkout-half').setAttribute('aria-pressed',String(!!method&&method!=='0'&&amount===Math.max(1,Math.round(total/2))&&amount!==total));
+  el('checkout-full').setAttribute('aria-pressed',String(!!method&&method!=='0'&&amount===total));
   el('checkout-balance').textContent=Number.isFinite(amount)&&amount>=0&&amount<=total?money(total-amount):'—';
   const cash=fils(checkoutTendered.value);el('checkout-change').textContent=Number.isFinite(cash)&&Number.isFinite(amount)&&cash>=amount?money(cash-amount):'—';sync();
  }
  function presetCheckout(n){checkoutAmount.value=(n/1000).toFixed(3);checkoutTendered.value=checkoutAmount.value;checkoutSync();}
- checkoutMethod.onchange=()=>{if(quoteData&&checkoutMethod.value!=='0')presetCheckout(fils(quoteData.grandTotal));else checkoutSync();};
+ checkoutMethod.onchange=()=>{checkoutReference.value='';if(quoteData&&checkoutMethod.value)presetCheckout(checkoutMethod.value==='0'?0:fils(quoteData.grandTotal));else checkoutSync();};
  checkoutAmount.oninput=()=>{checkoutTendered.value=checkoutAmount.value;checkoutSync();};checkoutTendered.oninput=checkoutReference.oninput=checkoutSync;
  el('checkout-half').onclick=()=>presetCheckout(Math.max(1,Math.round(fils(quoteData.grandTotal)/2)));el('checkout-full').onclick=()=>presetCheckout(fils(quoteData.grandTotal));
  bookingForm.addEventListener('input',e=>{if(!e.target.closest('#checkout-payment')&&!busy&&!uncertain)invalidateQuote();});
@@ -352,10 +354,23 @@
   }catch{if(version===quoteVersion){el('cart-delivery-date').textContent=t('Date unavailable — retry','الموعد غير متاح — أعد المحاولة');message(t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}}
  }
  el('preview-delivery').onclick=()=>requestQuote(true);
+ // Reserve the tab during a real user click, not after asynchronous fetch (popup blockers).
+ function reserveReceiptTab(){
+  if(!root.dataset.receipt||receiptTab&&!receiptTab.closed)return;
+  try{receiptTab=window.open('about:blank','_blank');if(receiptTab){receiptTab.opener=null;receiptTab.document.body.textContent=t('Saving invoice…','جار حفظ الفاتورة…');}}catch{receiptTab=null;}
+ }
+ function closeReceiptTab(){try{if(receiptTab&&!receiptTab.closed)receiptTab.close();}catch{}receiptTab=null;}
+ function showReceipt(openAutomatically){
+  const link=el('booking-receipt');if(!link||!bookedOrder)return;
+  const url=new URL(root.dataset.receipt,location.href);url.searchParams.set('id',String(bookedOrder.id));link.href=url.href;link.hidden=false;
+  if(openAutomatically&&receiptTab&&!receiptTab.closed){try{receiptTab.location.replace(url.href);receiptTab=null;return;}catch{}}
+  closeReceiptTab();
+ }
  function finishBooking(paymentMessage,allowNew=true){
   completed=true;uncertain=false;frozenPayment=null;el('delivery-quote-dialog').close();
   const pay=el('booking-payment');pay.href=new URL(pay.href,location.href).pathname+'?invoice='+encodeURIComponent(bookedOrder.invoiceNumber);pay.hidden=false;
   el('booking-new').hidden=!allowNew;
+  showReceipt(allowNew);
   message(t('Booked: ','تم الحفظ: ')+bookedOrder.invoiceNumber+'\n'+t('Delivery: ','التسليم: ')+bookedOrder.deliveryDate+'\n'+paymentMessage);
  }
  async function sendCheckoutPayment(){
@@ -368,12 +383,12 @@
    if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error('Unknown payment result');
    const paid=await response.json();if(!paid.transactionId)throw Error('Unknown payment result');
    finishBooking(t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+Number(paid.outstanding).toFixed(3)+' KWD');
-  }catch{el('checkout-retry').hidden=false;message(t('Order saved: ','تم حفظ الطلب: ')+bookedOrder.invoiceNumber+' — '+t('Payment result unknown. Retry the same payment only.','نتيجة الدفع غير معروفة. أعد نفس الدفعة فقط.'));}
+  }catch{closeReceiptTab();el('checkout-retry').hidden=false;message(t('Order saved: ','تم حفظ الطلب: ')+bookedOrder.invoiceNumber+' — '+t('Payment result unknown. Retry the same payment only.','نتيجة الدفع غير معروفة. أعد نفس الدفعة فقط.'));}
  }
- el('checkout-retry').onclick=async()=>{if(busy||!frozenPayment)return;busy=true;sync();try{await sendCheckoutPayment();}finally{busy=false;drawCart();}};
+ el('checkout-retry').onclick=async()=>{if(busy||!frozenPayment)return;reserveReceiptTab();busy=true;sync();try{await sendCheckoutPayment();}finally{busy=false;drawCart();}};
  el('book-form').onsubmit=async e=>{
   e.preventDefault();if(busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout())))return;
-  busy=true;uncertain=true;customer.disabled=true;quoteVersion++;clearTimeout(quoteTimer);drawCart();
+  reserveReceiptTab();busy=true;uncertain=true;customer.disabled=true;quoteVersion++;clearTimeout(quoteTimer);drawCart();
   if(!frozenBooking){
    frozenBooking=payloadForm();frozenBooking.set('confirmedQuote',quote);
    if(checkoutMethod.value!=='0'){frozenPayment={requestKey:root.dataset.paymentKey,amount:checkoutAmount.value,method:checkoutMethod.value,tendered:checkoutMethod.value==='1'?checkoutTendered.value:'',reference:checkoutMethod.value==='1'?'':checkoutReference.value.trim(),__RequestVerificationToken:frozenBooking.get('__RequestVerificationToken')};}
@@ -382,6 +397,7 @@
   try{
    const response=await fetch(e.target.action,{method:'POST',body:frozenBooking,credentials:'same-origin'});
    if(!response.ok){
+    closeReceiptTab();
     if(response.status===400||response.status===412){uncertain=false;el('delivery-quote-dialog').close();customer.disabled=false;frozenBooking=null;frozenPayment=null;for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;deliveryFields();busy=false;checkoutSync();invalidateQuote();}
     message(await response.text());return;
    }
@@ -390,7 +406,7 @@
    completed=true;
    if(frozenPayment)await sendCheckoutPayment();
    else finishBooking(t('Unpaid: ','غير مدفوع: ')+Number(bookedOrder.grandTotal).toFixed(3)+' KWD');
-  }catch{message(t('Connection interrupted. Retry same booking without changing cart.','انقطع الاتصال. أعد المحاولة بنفس السلة.'));}
+  }catch{closeReceiptTab();message(t('Connection interrupted. Retry same booking without changing cart.','انقطع الاتصال. أعد المحاولة بنفس السلة.'));}
   finally{busy=false;drawCart();}
  };
  window.addEventListener('beforeunload',e=>{if(uncertain||(!completed&&(cart.length||itemDialog.open))){e.preventDefault();e.returnValue='';}});
