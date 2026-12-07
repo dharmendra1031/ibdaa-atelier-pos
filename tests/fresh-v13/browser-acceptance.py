@@ -131,7 +131,35 @@ with sync_playwright() as pw:
     # Full write lifecycle, after all HTTP/SQL fixture reconciliation.
     # Never run these synthetic transactions against a persistent client database.
     goto(page, "/FreshAuth/Customers/Create")
-    page.locator("#CountryCode").select_option("KW")
+    expect(page.locator("#NationalId")).to_be_hidden()
+    expect(page.locator("#City")).to_be_hidden()
+    expect(page.locator("#Area")).to_be_visible()
+    for code,prefix in [("SA","+966"),("AE","+971"),("BH","+973"),("QA","+974"),("OM","+968"),("KW","+965")]:
+        page.locator("#CountryCode").select_option(code)
+        expect(page.locator("[data-dial-prefix]").first).to_have_text(prefix)
+        if code=="KW":
+            expect(page.locator("#Area")).to_be_visible()
+            expect(page.locator("#City")).to_be_hidden()
+            assert not page.locator("#House").evaluate("(el)=>el.required")
+        else:
+            expect(page.locator("#Area")).to_be_hidden()
+            expect(page.locator("#City")).to_be_visible()
+            assert page.locator("#City").evaluate("(el)=>el.required")== (code!="OM")
+        if code=="OM":
+            expect(page.locator("#NationalId")).to_be_visible()
+            assert page.locator("#NationalId").evaluate("(el)=>el.required")
+        else:
+            expect(page.locator("#NationalId")).to_be_hidden()
+        if code=="SA":
+            expect(page.locator("#ShortAddress")).to_be_visible()
+            page.locator("#House").fill("123")
+            assert not page.locator("#House").evaluate("(el)=>el.checkValidity()")
+            page.locator("#House").fill("1234")
+            page.locator("#House").fill("")
+            capture(page,"26-customer-saudi.png")
+        else:
+            expect(page.locator("#ShortAddress")).to_be_hidden()
+    capture(page,"27-customer-kuwait.png")
     page.locator("#Name").fill("CI Browser Lifecycle")
     page.locator("#NameAr").fill("عميل اختبار المتصفح")
     page.locator("#Mobile").fill("98760199")
@@ -152,10 +180,15 @@ with sync_playwright() as pw:
     expect(pos.locator("#add-line")).to_be_enabled()
     pos.locator("#add-line").click()
     expect(pos.locator("#cart-total")).to_have_text("5.125")
-    pos.locator("#customer-search").fill("96598760199")
-    pos.locator("#find-customer").click()
-    expect(pos.locator("#customer-list option")).to_have_count(2)
-    pos.locator("#customer-list").select_option(index=1)
+    pos.locator("#new-pos-customer").click()
+    expect(pos.locator("#pos-customer-dialog")).to_be_visible()
+    pos.locator("#Name").fill("CI POS New Customer")
+    pos.locator("#Mobile").fill("98760198")
+    pos.locator("#pos-customer-save").click()
+    expect(pos.locator("#pos-customer-dialog")).to_be_hidden()
+    expect(pos.locator("#customer-list option:checked")).to_contain_text("CI POS New Customer")
+    expect(pos.locator("#cart-total")).to_have_text("5.125")
+    print("CUSTOMER COUNTRY UI PASS: six countries, Saudi input validation, Oman-only protected ID, Kuwait optional address, POS creation and preserved cart.")
     pos.locator("#preview-delivery").click()
     expect(pos.locator("#delivery-quote")).to_be_visible()
     expect(pos.locator("#delivery-quote-summary")).to_contain_text("5.125 KWD")
@@ -283,6 +316,13 @@ with sync_playwright() as pw:
     expect(report_page.locator("[data-material-report=true]")).to_be_visible()
     assert report_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "Material report horizontal overflow"
     capture(report_page,"25-material-usage-arabic-mobile.png")
+    goto(report_page,"/FreshAuth/Customers/Create")
+    expect(report_page.locator("html")).to_have_attribute("dir","rtl")
+    report_page.locator("#CountryCode").select_option("OM")
+    expect(report_page.locator("#NationalId")).to_be_visible()
+    expect(report_page.locator("#Area")).to_be_hidden()
+    assert report_page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "Customer form horizontal overflow"
+    capture(report_page,"28-customer-arabic-mobile.png")
     report_mobile.close()
     # Client proposal: desktop, tablet and Arabic mobile, using the owner role.
     goto(page, "/FreshAuth/Products/AlterationReview")

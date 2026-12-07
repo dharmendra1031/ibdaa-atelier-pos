@@ -26,7 +26,7 @@
 <h2 class="h5">@(ar?"العميل":"Customer")</h2><label for="customer-search">@(ar?"بحث عن العميل":"Customer search")</label>
 <div class="input-group"><input id="customer-search" class="form-control" maxlength="100"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
 <select id="customer-list" class="form-select mt-2" aria-label="Customer"></select>
-<a asp-controller="FreshCustomers" asp-action="Index">@(ar?"إدارة العملاء":"Customer Master")</a>
+<div class="d-flex gap-2 align-items-center flex-wrap mt-2"><a asp-controller="FreshCustomers" asp-action="Index">@(ar?"إدارة العملاء":"Customer Master")</a><button type="button" id="new-pos-customer" class="btn btn-outline-primary btn-sm">@(ar?"عميل جديد":"New customer")</button></div>
 <hr/><h2 class="h5">@(ar?"السلة":"Order cart")</h2>
 <div class="table-responsive"><table class="table"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
@@ -61,4 +61,13 @@
 </section></div>
 </div>
 </section>
+<dialog id="pos-customer-dialog" class="border rounded p-3" style="width:min(760px,94vw);max-height:90vh;overflow:auto">
+<form id="pos-customer-form" method="post" asp-controller="FreshCustomers" asp-action="Create" asp-antiforgery="true">
+<input type="hidden" name="fromPos" value="true"/>
+<h2 class="h4">@(ar?"عميل جديد":"New customer")</h2>
+<div id="pos-customer-error" class="text-danger" role="alert" style="white-space:pre-wrap"></div>
+<partial name="~/Views/FreshCustomers/_CustomerFields.cshtml" model="new FreshCustomerForm()"/>
+<div class="d-flex gap-2 mt-3"><button type="submit" id="pos-customer-save" class="btn btn-primary">@(ar?"حفظ واختيار":"Save & select")</button><button type="button" id="pos-customer-cancel" class="btn btn-outline-secondary">@(ar?"إلغاء":"Cancel")</button></div>
+</form></dialog>
+<script src="~/js/fresh-customer-form.js" asp-append-version="true"></script>
 <script src="~/js/fresh-booking.js" asp-append-version="true"></script>

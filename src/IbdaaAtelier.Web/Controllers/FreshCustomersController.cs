@@ -26,14 +26,15 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
         return actor is not null && FreshCustomerService.CanCreate(actor)?View(new FreshCustomerForm()):StatusCode(403);
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(FreshCustomerForm form,CancellationToken ct)
+    public async Task<IActionResult> Create(FreshCustomerForm form,CancellationToken ct,bool fromPos=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null || !FreshCustomerService.CanCreate(actor)) return StatusCode(403);
-        if(!ModelState.IsValid) { ClearNationalId(form); return View(form); }
+        if(!ModelState.IsValid) { ClearNationalId(form); return fromPos?BadRequest(new{errors=new[]{"Invalid customer details. Review required fields. / تحقق من بيانات العميل"}}):View(form); }
         try
         {
-            await customers.CreateAsync(actor,form,ct);
+            var id=await customers.CreateAsync(actor,form,ct);
+            if(fromPos)return Json(new FreshCustomerRow(id,form.Name.Trim(),form.NameAr?.Trim(),FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile),form.CountryCode));
             return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile)});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -41,6 +42,7 @@ public sealed class FreshCustomersController(FreshCustomerService customers) : C
         catch(ArgumentException ex){ModelState.AddModelError("",ex.Message+" / تحقق من بيانات العميل والدولة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid customer details");}
         ClearNationalId(form);
+        if(fromPos)return BadRequest(new{errors=ModelState.Values.SelectMany(v=>v.Errors).Select(e=>string.IsNullOrWhiteSpace(e.ErrorMessage)?"Invalid customer details.":e.ErrorMessage).ToArray()});
         return View(form);
     }
 
