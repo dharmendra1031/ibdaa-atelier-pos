@@ -6,7 +6,7 @@ public sealed record FreshOrderRegisterRow(long Id,string Invoice,string Custome
 {
     public decimal Balance=>Status==7?0:Math.Max(0,Total-Received);
 }
-public sealed record FreshOrderRegisterPage(string Search,DateTime? From,DateTime? To,byte? Status,long? Next,bool Contact,IReadOnlyList<FreshOrderRegisterRow> Rows);
+public sealed record FreshOrderRegisterPage(string Search,DateTime? From,DateTime? To,byte? Status,long? Next,bool Contact,IReadOnlyList<FreshOrderRegisterRow> Rows,byte? Channel=null,byte? Payment=null);
 
 public sealed partial class FreshProductService
 {
@@ -15,11 +15,11 @@ public sealed partial class FreshProductService
         CanCollect(actor)||((actor.Role is FreshRole.Owner or FreshRole.Admin)&&
             FreshAuthorization.Can(actor,FreshPermission.ViewAllOrders)&&FreshAuthorization.Can(actor,FreshPermission.ViewPricesPayments));
 
-    public async Task<FreshOrderRegisterPage> OrderRegisterAsync(FreshAuthIdentity actor,string? search,DateTime? from,DateTime? to,byte? status,long? before,CancellationToken ct)
+    public async Task<FreshOrderRegisterPage> OrderRegisterAsync(FreshAuthIdentity actor,string? search,DateTime? from,DateTime? to,byte? status,long? before,CancellationToken ct,byte? channel=null,byte? payment=null)
     {
         if(!CanViewOrderRegister(actor))throw new UnauthorizedAccessException();
         search=search?.Trim()??"";
-        if(search.Length>100||before is <=0||status is <1 or >7||from?.Year<1900||to?.Year<1900||from?.Year>9998||to?.Year>9998||from>to)throw new ArgumentException("Invalid order filter.");
+        if(search.Length>100||before is <=0||status is <1 or >7||channel is <1 or >3||payment is <1 or >3||from?.Year<1900||to?.Year<1900||from?.Year>9998||to?.Year>9998||from>to)throw new ArgumentException("Invalid order filter.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         try
@@ -31,12 +31,14 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@to",SqlDbType.Date).Value=(object?)to?.Date??DBNull.Value;
             cmd.Parameters.Add("@status",SqlDbType.TinyInt).Value=(object?)status??DBNull.Value;
             cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
+            cmd.Parameters.Add("@channel",SqlDbType.TinyInt).Value=(object?)channel??DBNull.Value;
+            cmd.Parameters.Add("@payment",SqlDbType.TinyInt).Value=(object?)payment??DBNull.Value;
             var rows=new List<FreshOrderRegisterRow>();
             await using(var r=await cmd.ExecuteReaderAsync(ct))while(await r.ReadAsync(ct))
                 rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetDateTime(5),r.GetDateTime(6),r.GetByte(7),r.GetByte(8),r.GetDecimal(9),r.GetDecimal(10),r.GetBoolean(11)));
             await tx.CommitAsync(ct);
             long? next=rows.Count>25?rows[24].Id:null;
-            return new(search,from,to,status,next,FreshAuthorization.Can(actor,FreshPermission.ViewCustomerContact),rows.Take(25).ToArray());
+            return new(search,from,to,status,next,FreshAuthorization.Can(actor,FreshPermission.ViewCustomerContact),rows.Take(25).ToArray(),channel,payment);
         }
         catch(SqlException ex) when(ex.Number==53801){throw new UnauthorizedAccessException();}
     }

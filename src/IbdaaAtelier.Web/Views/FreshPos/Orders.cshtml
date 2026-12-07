@@ -16,7 +16,9 @@
 <label>@T("Created to","إلى تاريخ الإنشاء")<input type="date" name="to" value="@Date(Model.To)" class="form-control"/></label>
 <label>@T("Order status","حالة الطلب")<select name="status" class="form-select"><option value="">@T("All","الكل")</option>
 @foreach(var status in new byte[]{1,4,5,6,7}){<option value="@status" selected="@(Model.Status==status)">@(status==1?T("Booked","مسجل"):Stage(status))</option>}
-</select></label><button class="btn btn-primary">@T("Search","بحث")</button><a asp-action="Orders" class="btn btn-outline-primary">@T("Reset","مسح")</a>
+</select></label>
+<label>@T("Sales channel","قناة البيع")<select name="channel" class="form-select"><option value="">@T("All","الكل")</option>@foreach(var channel in new byte[]{1,2,3}){<option value="@channel" selected="@(Model.Channel==channel)">@Channel(channel)</option>}</select></label>
+<label>@T("Payment status","حالة الدفع")<select name="payment" class="form-select"><option value="">@T("All","الكل")</option><option value="1" selected="@(Model.Payment==1)">@T("Paid","مدفوع")</option><option value="2" selected="@(Model.Payment==2)">@T("Partially paid","مدفوع جزئياً")</option><option value="3" selected="@(Model.Payment==3)">@T("Unpaid","غير مدفوع")</option></select></label><button class="btn btn-primary">@T("Search","بحث")</button><a asp-action="Orders" class="btn btn-outline-primary">@T("Reset","مسح")</a>
 </form>
 <small class="text-secondary">@T("Dates use Kuwait time. Showing up to 25 matching orders.","التواريخ بتوقيت الكويت. عرض حتى ٢٥ طلباً مطابقاً.")</small>
 <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Invoice","الفاتورة")</th>
@@ -28,5 +30,5 @@
 <td>@Channel(row.Channel)</td><td dir="ltr">@Date(row.Due)</td><td><span class="fresh-status">@Stage(row.Status,row.Ready)</span></td><td dir="ltr">@Money(row.Total)</td><td dir="ltr">@Money(row.Received)</td><td dir="ltr">@Money(row.Balance)</td><td>@if(FreshHttpSession.Read(User) is { } viewer && FreshProductService.CanCollect(viewer)){<a asp-action="Payment" asp-route-invoice="@row.Invoice" class="btn btn-sm btn-outline-primary">@T("Open order","فتح الطلب")</a>}else{<span class="text-secondary">@T("View only","عرض فقط")</span>}</td></tr>}
 </tbody></table></div>
 @if(Model.Rows.Count==0){<p data-register-empty="true" class="fresh-empty">@T("No matching orders.","لا توجد طلبات مطابقة.")</p>}
-@if(Model.Next.HasValue){<a asp-action="Orders" asp-route-before="@Model.Next" asp-route-search="@Model.Search" asp-route-from="@Date(Model.From)" asp-route-to="@Date(Model.To)" asp-route-status="@Model.Status" class="btn btn-outline-primary">@T("Older orders","الطلبات السابقة")</a>}
+@if(Model.Next.HasValue){<a asp-action="Orders" asp-route-before="@Model.Next" asp-route-search="@Model.Search" asp-route-from="@Date(Model.From)" asp-route-to="@Date(Model.To)" asp-route-status="@Model.Status" asp-route-channel="@Model.Channel" asp-route-payment="@Model.Payment" class="btn btn-outline-primary">@T("Older orders","الطلبات السابقة")</a>}
 </section>

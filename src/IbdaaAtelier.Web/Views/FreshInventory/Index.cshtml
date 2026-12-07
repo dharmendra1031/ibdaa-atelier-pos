@@ -21,13 +21,13 @@
 <p>@(ar?"أدخل الكمية الفعلية للجرد أو كمية الهدر. لا يمكن تجاوز صافي الكمية المستلمة.":"For stock count enter actual remaining quantity; for wastage enter the amount lost. Counts cannot exceed net received quantity.")</p>
 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"الدفعة":"Lot")</th><th>@(ar?"الصنف":"Item")</th><th>@(ar?"المستلم":"Received")</th><th>@(ar?"المتاح":"Balance")</th><th>@(ar?"تعديل":"Adjustment")</th></tr></thead>
 <tbody>@foreach(var l in Model.Lots){<tr data-inventory-lot="@l.Id" data-code="@l.Code"><td>@l.Id / @l.Invoice</td><td>@l.Name (@Unit(l.Unit))</td><td>@Num(l.Received)</td><td data-lot-balance="@Num(l.Balance)">@Num(l.Balance)</td><td>
-<form method="post" asp-action="Adjust" asp-antiforgery="true" data-adjust="@l.Id" class="d-flex flex-column gap-1">
+<details><summary>@(ar?"جرد أو هدر":"Count or wastage")</summary><form method="post" asp-action="Adjust" asp-antiforgery="true" data-adjust="@l.Id" class="d-flex flex-column gap-1">
 <input type="hidden" name="key" value="@Guid.NewGuid()"/><input type="hidden" name="line" value="@l.Id"/><input type="hidden" name="previous" value="@l.LastMovement"/>
-<select class="form-select" name="kind"><option value="4">@(ar?"جرد فعلي":"Actual count")</option><option value="3">@(ar?"هدر":"Wastage")</option></select>
+<select class="form-select" name="kind"><option value="4">@(ar?"الكمية المتبقية الفعلية":"Actual remaining stock")</option><option value="3">@(ar?"الكمية التالفة":"Quantity wasted")</option></select>
 <input name="qty" type="number" min="0" max="@Num(l.Received)" step="@(l.Unit==1?"0.001":"1")" required class="form-control" placeholder="@(ar?"الكمية":"Quantity")"/>
 <input name="reason" maxlength="300" required class="form-control" placeholder="@(ar?"السبب":"Reason")"/>
 <label><input name="confirmed" value="true" type="checkbox" required/> @(ar?"تأكيد":"Confirm")</label><button class="btn btn-outline-primary">@(ar?"حفظ":"Post")</button>
-</form></td></tr>}</tbody></table></div>
+</form></details></td></tr>}</tbody></table></div>
 @if(Model.Next.HasValue){<a asp-action="Index" asp-route-before="@Model.Next">@(ar?"التالي":"Older lots")</a>}
 <h2 id="stock-movements" class="h5 mt-4">@(ar?"آخر 100 حركة":"Latest 100 movements")</h2>
 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"الدفعة":"Lot")</th><th>@(ar?"الرمز":"Code")</th><th>@(ar?"النوع":"Type")</th><th>@(ar?"التغيير":"Change")</th><th>@(ar?"السبب":"Reason")</th><th>@(ar?"توقيت الكويت":"Kuwait time")</th></tr></thead>

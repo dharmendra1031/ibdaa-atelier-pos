@@ -2,6 +2,9 @@
 Baseline audit: 50251c4. Development branch only. No production deployment, product activation, database redesign, speculative integrations or relaxed security.
 Status key: OPEN = not complete; CODE = committed implementation, acceptance still required; PASS only after actual CI/manual evidence. Partial fixes stay open for the remaining scope.
 Previous batch 5a4731c: POS channel buttons, line editing, purchase row expansion, customer history time, supplier display and payment recovery. Build passed; both integration suites failed on stale booking label assertion. This batch corrects the assertion; retest all.
+## Verified baseline
+Batch 02 `9dcd839`: 5/5 CI jobs passed: https://github.com/dharmendra1031/ibdaa-atelier-pos/actions/runs/47786279342 . This includes the previous POS browser regression. Visual approval is still separate.
+Batch 03: supplier/material optional-field grouping and listed-row search; collapsed supplier return and stock adjustment forms; job stage filtering; server-side order channel and payment filters. Acceptance pending.
 ## Acceptance register
 | ID | Screen / issue | Status |
 |---|---|---|
@@ -29,11 +32,11 @@ Previous batch 5a4731c: POS channel buttons, line editing, purchase row expansio
 | U06-U07 | Account actions, suggested employee code | OPEN |
 | U08 | Staff search/role/status | OPEN — listed-row search added |
 | C01-C16 | Category/create/edit, product filters, unified product details, measurement configuration/validation, options, bulk size chart, gallery, alteration, material mapping | OPEN — collapsible product details added |
-| M01-M05 | Supplier/material form, codes, search, advanced fields | OPEN |
+| M01-M05 | Supplier/material form, codes, search, advanced fields | OPEN — optional details and listed search added |
 | M06 | One purchase row + add item | CODE |
 | M07-M11 | Per-line charges, cost allocation, draft/receipt/return layout, localized errors | OPEN |
 | M12 | Supplier rate display precision | CODE |
-| M13-M16 | Supplier material selection, inventory sections, lot forms, count vs wastage | OPEN |
+| M13-M16 | Supplier material selection, inventory sections, lot forms, count vs wastage | OPEN — collapsed actions and explicit count/wastage labels added |
 | M17 | Inventory search/type/low stock filter | OPEN — listed-row search added |
 | M18 | Readable usage report | OPEN |
 | CU01-CU08 | Customer search, name label, optional details, country correction, history dates/status, item detail, authorized measurement reference | OPEN — history dates/status corrected |
@@ -48,9 +51,10 @@ Previous batch 5a4731c: POS channel buttons, line editing, purchase row expansio
 | T01-T05 | Hours, skills, leave UI, shared capacity, fair tie-break | OPEN |
 | T06 | Tailor job-permission eligibility | CODE |
 | T07-T08 | Manual assignment and reassignment | OPEN — business policy |
-| J01-J07 | Tailor dashboard, stage/search, job card, measurements, stage actions, overdue, image | OPEN — friendly dashboard and listed-job search added |
+| J01-J07 | Tailor dashboard, stage/search, job card, measurements, stage actions, overdue, image | OPEN — friendly dashboard and listed-job search/stage filter added |
 | MF01-MF10 | Consumption role, grouped material forms, readable lots, returns, labour, costing, QC queue, alteration language, post-delivery correction, errors | OPEN |
-| OR01-OR03 | Order channel/payment filters, consolidated order detail, view-only vs collection | OPEN |
+| OR01 | Server-side order channel and payment filters | CODE |
+| OR02-OR03 | Consolidated order detail, view-only vs collection | OPEN |
 | PY01-PY03 | Invoice search/history/conflict recovery | OPEN — recovery button added |
 | CR01-CR02 | Cash register movement and closed-register recovery | OPEN |
 | RC01-RC02 | Receipt rules and branding | OPEN |
@@ -61,7 +65,7 @@ Previous batch 5a4731c: POS channel buttons, line editing, purchase row expansio
 | B01 | Backup/restore rehearsal in actual demo environment | OPEN |
 | QA01 | New staff login, four roles, multiple tailors, cash opening/closing, ready-made, all channels/GCC, Arabic/English visuals, physical printer | OPEN |
 ## Invariants
-- Existing 23-table model, atomic posting and idempotency, historical prices/measurements, cost privacy, permission ceilings, stock lot provenance, calendar and capacity locks remain.
+- Existing database model, atomic posting and idempotency, historical prices/measurements, cost privacy, permission ceilings, stock lot provenance, calendar and capacity locks remain.
 - Never label a production alteration as financial refund. Do not enable COD or external shipment by bypassing financial/address guards.
 - Read-only/list filters apply only to loaded rows and must say so. No claim of server-wide search.
 - No new features outside SRS; product activation excluded by request.

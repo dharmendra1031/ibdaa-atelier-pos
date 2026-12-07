@@ -116,12 +116,12 @@ public sealed class FreshPosController(FreshProductService products):Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> Orders(string? search,DateTime? from,DateTime? to,byte? status,long? before,CancellationToken ct)
+    public async Task<IActionResult> Orders(string? search,DateTime? from,DateTime? to,byte? status,long? before,CancellationToken ct,byte? channel=null,byte? payment=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanViewOrderRegister(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{return View(await products.OrderRegisterAsync(actor,search,from,to,status,before,ct));}
+        try{return View(await products.OrderRegisterAsync(actor,search,from,to,status,before,ct,channel,payment));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }

@@ -1,7 +1,19 @@
 (() => {
+ const groups=new Map();
  for(const input of document.querySelectorAll('[data-filter-rows]')){
-  const rows=Array.from(document.querySelectorAll(input.dataset.filterRows));
-  const filter=()=>{const term=input.value.trim().toLocaleLowerCase();for(const row of rows)row.hidden=!!term&&!row.textContent.toLocaleLowerCase().includes(term);};
-  input.addEventListener('input',filter);filter();
+  const selector=input.dataset.filterRows;
+  if(!groups.has(selector))groups.set(selector,[]);
+  groups.get(selector).push(input);
+ }
+ for(const [selector,inputs] of groups){
+  const rows=Array.from(document.querySelectorAll(selector));
+  const filter=()=>{for(const row of rows)row.hidden=!inputs.every(input=>{
+   const value=input.value.trim();
+   if(!value)return true;
+   const attribute=input.dataset.filterAttribute;
+   return attribute?row.getAttribute(attribute)===value:row.textContent.toLocaleLowerCase().includes(value.toLocaleLowerCase());
+  });};
+  for(const input of inputs)input.addEventListener('input',filter);
+  filter();
  }
 })();

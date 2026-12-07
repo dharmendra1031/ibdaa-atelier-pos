@@ -3,7 +3,7 @@ SET QUOTED_IDENTIFIER ON;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 53800,'Development only',1;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshOrderRegister
- @actor int,@version int,@search nvarchar(100),@from date=NULL,@to date=NULL,@status tinyint=NULL,@before bigint=NULL
+ @actor int,@version int,@search nvarchar(100),@from date=NULL,@to date=NULL,@status tinyint=NULL,@before bigint=NULL,@channel tinyint=NULL,@payment tinyint=NULL
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -28,6 +28,8 @@ BEGIN
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N'Order.WalkInBooked',N'Order.HomeBooked',N'Order.WebsiteBooked'))
  AND (@from IS NULL OR o.CreatedAtUtc>=@start) AND (@to IS NULL OR o.CreatedAtUtc<@end)
  AND (@status IS NULL OR o.OrderStatus=@status)
+ AND (@channel IS NULL OR o.SalesChannel=@channel)
+ AND (@payment IS NULL OR (o.OrderStatus<>7 AND ((@payment=1 AND COALESCE(f.Net,0)>=o.GrandTotal) OR (@payment=2 AND COALESCE(f.Net,0)>0 AND COALESCE(f.Net,0)<o.GrandTotal) OR (@payment=3 AND COALESCE(f.Net,0)<=0 AND o.GrandTotal>0))))
  AND (o.InvoiceNumber LIKE @pattern ESCAPE N'~' OR ((@mask&4)=4 AND (o.CustomerName LIKE @pattern ESCAPE N'~' OR o.CustomerNameAr LIKE @pattern ESCAPE N'~' OR o.CustomerMobile LIKE @pattern ESCAPE N'~')))
  ORDER BY o.OrderId DESC;
 END;
