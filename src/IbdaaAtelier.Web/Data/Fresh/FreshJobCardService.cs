@@ -3,7 +3,7 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus);
+public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus,DateTime OrderDue,bool Urgent);
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text);
 public sealed record FreshJobMaterial(string? Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal Quantity,bool CustomerSupplied,long Id,decimal ActualQuantity);
 public sealed record FreshConsumptionLot(long PlanId,long LotId,string Invoice,byte Unit,decimal Available,decimal Used);
@@ -137,6 +137,35 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid labour cost.");}
     }
 
+    public static bool CanApproveSchedule(FreshAuthIdentity actor)=>
+        (actor.Role is FreshRole.Owner or FreshRole.Admin)&&CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.ApproveUrgentSchedule);
+
+    public async Task ChangeDeliveryAsync(FreshAuthIdentity actor,long id,string expected,DateOnly oldDue,DateOnly due,string? reason,CancellationToken ct)
+    {
+        if(!CanApproveSchedule(actor))throw new UnauthorizedAccessException();
+        reason=reason?.Trim();
+        if(id<=0||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)||oldDue==default||due==default||string.IsNullOrWhiteSpace(reason)||reason.Length>300)
+            throw new ArgumentException("Invalid delivery date or reason.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshChangeDeliveryDate",conn,tx){CommandType=CommandType.StoredProcedure};
+            cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+            cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=id;
+            cmd.Parameters.Add("@expected",SqlDbType.Binary,8).Value=Convert.FromHexString(expected);
+            cmd.Parameters.Add("@oldDue",SqlDbType.Date).Value=oldDue.ToDateTime(TimeOnly.MinValue);
+            cmd.Parameters.Add("@due",SqlDbType.Date).Value=due.ToDateTime(TimeOnly.MinValue);
+            cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
+            await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53504){throw new KeyNotFoundException();}
+        catch(SqlException ex) when(ex.Number is 53503 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid date; choose a configured future working day and enter a reason.");}
+    }
+
     public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct)
     {
         if(!CanRead(actor))throw new UnauthorizedAccessException();
@@ -153,7 +182,7 @@ public sealed class FreshJobCardService
             var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var materials=new List<FreshJobMaterial>();var lots=new List<FreshConsumptionLot>();var costs=new List<FreshJobMaterialCost>();var financials=new List<FreshJobFinancialLine>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
-                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18)));
+                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20)));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4)));
                 await rd.NextResultAsync(ct);

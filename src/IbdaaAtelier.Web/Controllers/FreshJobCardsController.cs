@@ -25,9 +25,22 @@ public sealed class FreshJobCardsController(FreshJobCardService jobs):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshJobCardService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{ViewData["CanUpdate"]=FreshJobCardService.CanUpdate(actor);ViewData["CanQC"]=FreshJobCardService.CanQC(actor);ViewData["CanConsume"]=FreshJobCardService.CanConsume(actor);return View(await jobs.ReadAsync(actor,id,null,ct));}
+        try{ViewData["CanApproveSchedule"]=FreshJobCardService.CanApproveSchedule(actor);ViewData["CanUpdate"]=FreshJobCardService.CanUpdate(actor);ViewData["CanQC"]=FreshJobCardService.CanQC(actor);ViewData["CanConsume"]=FreshJobCardService.CanConsume(actor);return View(await jobs.ReadAsync(actor,id,null,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(KeyNotFoundException){return NotFound();}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> ChangeDelivery(long id,string expected,DateOnly oldDue,DateOnly due,string? reason,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshJobCardService.CanApproveSchedule(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed)return BadRequest("Confirm the revised delivery date.");
+        try{await jobs.ChangeDeliveryAsync(actor,id,expected,oldDue,due,reason,ct);return RedirectToAction(nameof(Card),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(KeyNotFoundException){return NotFound();}
+        catch(FreshProductConflictException){return Conflict("Order changed, date unchanged or requested earlier date exceeds existing reservations. Reload; no reservations were moved.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 
     [HttpPost,ValidateAntiForgeryToken]

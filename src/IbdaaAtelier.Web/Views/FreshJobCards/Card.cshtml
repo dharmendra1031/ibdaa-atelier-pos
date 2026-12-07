@@ -9,6 +9,19 @@
 <section class="card p-3" data-job-card="@r.Id">
 <div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>
 <h1 class="h3">@ViewData["Title"] — @r.Invoice</h1>
+@if(r.Urgent && r.OrderStatus is >=1 and <=3){<p class="alert alert-warning" data-urgent-order="true">@(ar?"عاجل — تم اعتماد موعد أقرب":"Urgent — earlier delivery approved")</p>}
+@if(ViewData["CanApproveSchedule"] is true && r.OrderStatus is >=1 and <=3){
+<form method="post" asp-action="ChangeDelivery" asp-antiforgery="true" data-delivery-change="true" class="d-print-none border rounded p-3 mb-3">
+<h2 class="h5">@(ar?"تعديل موعد تسليم الطلب":"Revise order delivery date")</h2>
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<input type="hidden" name="oldDue" value="@r.OrderDue.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)"/>
+<p>@(ar?"الموعد الحالي":"Current order due date"): <span dir="ltr">@r.OrderDue.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</span></p>
+<p class="small">@(ar?"لا يتم نقل حجوزات الإنتاج الحالية. يجب أن يتوافق الموعد الأقرب مع الحجوزات.":"Existing production reservations are not moved. An earlier date must fit the reserved work.")</p>
+<label class="d-block">@(ar?"الموعد الجديد":"New delivery date")<input name="due" type="date" class="form-control" required/></label>
+<label class="d-block">@(ar?"سبب التغيير":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الموعد الجديد لجميع البنود":"Confirm new date for all items")</label>
+<button class="btn btn-outline-primary mt-2">@(ar?"اعتماد الموعد":"Approve date")</button>
+</form>}
 <div class="row">
 <div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size:r.Size) · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour:r.Colour)</p></div>
 <div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</p></div>

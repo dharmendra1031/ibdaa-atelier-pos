@@ -2,6 +2,7 @@
 import http.cookiejar
 import os
 from pathlib import Path
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from playwright.sync_api import sync_playwright, expect
@@ -199,6 +200,30 @@ with sync_playwright() as pw:
     assigned.get_by_role("link").click()
     expect(job.locator("[data-job-card]")).to_contain_text("101.25")
     card_path = job.url.removeprefix(BASE)
+    expect(job.locator("[data-delivery-change=true]")).to_have_count(0)
+    goto(page, card_path)
+    change = page.locator("[data-delivery-change=true]")
+    expect(change).to_be_visible()
+    old_due = change.locator('input[name=oldDue]').input_value()
+    # The CI shop calendar has all seven working days. First postpone by
+    # one week, then restore the initial feasible reservation-backed date.
+    new_due = (date.fromisoformat(old_due) + timedelta(days=7)).isoformat()
+    def revise(target):
+        form = page.locator("[data-delivery-change=true]")
+        form.locator('input[name=due]').fill(target)
+        form.locator('input[name=reason]').fill("CI confirmed revised delivery")
+        form.locator('input[name=confirmed]').check()
+        with page.expect_navigation(wait_until="domcontentloaded") as nav:
+            form.locator("button").click()
+        assert nav.value is not None and nav.value.status == 200, "Revision failed"
+    revise(new_due)
+    expect(page.locator('[data-delivery-change=true] input[name=oldDue]')).to_have_value(new_due)
+    revise(old_due)
+    expect(page.locator('[data-urgent-order=true]')).to_be_visible()
+    goto(job, card_path)
+    expect(job.locator("[data-urgent-order=true]")).to_be_visible()
+    capture(job, "20-urgent-order.png")
+    print("URGENT DELIVERY PASS: permission-scoped date revision, earlier approved date and tailor highlight.")
     expect(job.locator("[data-production-status]")).to_have_attribute("data-production-status","1")
     for next_stage in (2, 3, 4):
         with job.expect_navigation(wait_until="domcontentloaded"):
