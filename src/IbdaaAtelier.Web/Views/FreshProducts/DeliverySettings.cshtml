@@ -10,17 +10,24 @@
 <a asp-action="ShopSetup" class="btn btn-outline-primary mb-2">@(ar?"إعداد المتجر ونقاط البيع":"Shop and POS setup")</a>
 <p>@(ar?"رمز المتجر":"Store code"): @Model.StoreCode</p>
 <p>@(ar?"نقاط البيع الحالية":"Configured POS terminals"): @string.Join(", ",Model.Terminals.Select(x=>x.Code+" — "+x.Name))</p>
+<div class="fresh-kpi-grid mb-3">
+<div class="fresh-kpi"><small>@(ar?"التقويم":"Calendar")</small><strong data-calendar-confirmed="@(Model.Confirmed?"true":"false")">@(Model.Confirmed?(ar?"مؤكد":"Confirmed"):(ar?"غير مؤكد":"Not confirmed"))</strong></div>
+<div class="fresh-kpi"><small>@(ar?"رسوم الشحن المحددة":"Configured shipping rates")</small><strong data-shipping-configured="@Model.Countries.Count(x=>x.Shipping.HasValue)">@Model.Countries.Count(x=>x.Shipping.HasValue)/@Model.Countries.Count</strong></div>
+<div class="fresh-kpi"><small>@(ar?"التنبيه قبل التسليم":"Delivery alert lead time")</small><strong>@Model.AlertDays @(ar?"أيام":"days")</strong></div>
+</div>
 <h2 class="h5">@(ar?"سياسة التوصيل لكل دولة":"Country delivery policy")</h2>
+<p class="small">@(ar?"المدة القياسية: ١٠ أيام عمل للكويت و١٤ خارج الكويت؛ الموعد الفعلي يعتمد على الطاقة الإنتاجية.":"Standard policy: 10 working days in Kuwait, 14 outside Kuwait; actual delivery depends on production capacity.")</p>
 @foreach(var row in Model.Countries){
 <form method="post" asp-action="SaveCountryPolicy" asp-antiforgery="true" class="row g-2 align-items-end border-bottom py-2" data-country="@row.Code">
 <input type="hidden" name="country" value="@row.Id"/><input type="hidden" name="expected" value="@row.Version"/>
-<div class="col-md-3"><strong>@(ar?row.NameAr:row.Name) (@row.Code)</strong></div>
+<div class="col-md-3"><strong>@(ar?row.NameAr:row.Name) (@row.Code)</strong><div class="small" data-rate-status="@(row.Shipping.HasValue?"configured":"missing")">@(row.Shipping.HasValue?(ar?"محدد":"Rate configured"):(ar?"غير محدد":"Rate not configured"))</div></div>
 <div class="col-md-3"><label>@(ar?"أيام العمل":"Working days")<input class="form-control" type="number" name="days" min="1" max="180" value="@row.Days" required/></label></div>
 <div class="col-md-4"><label>@(ar?"رسوم الشحن":"Shipping charge (KWD)")<input class="form-control" type="number" name="shipping" min="0" step="0.001" value="@(row.Shipping?.ToString("0.000",CultureInfo.InvariantCulture))"/></label></div>
 <div class="col-md-2"><button class="btn btn-primary">@(ar?"حفظ":"Save")</button></div>
 </form>}
 <p class="small mt-2">@(ar?"الحقل الفارغ يعني أن الرسوم غير محددة؛ الصفر يعني شحناً مجانياً.":"Blank shipping means not configured; zero means free shipping.")</p>
 <h2 class="h5 mt-3">@(ar?"تقويم العمل":"Working calendar")</h2>
+<p class="small">@(ar?"لا يمكن إغلاق يوم توجد فيه حجوزات إنتاج مستقبلية مؤكدة. راجع الحجوزات قبل تعديل التقويم.":"A calendar change that closes an existing future reserved production day is rejected. Review booked work before changing the calendar.")</p>
 <form method="post" asp-action="SaveWorkingCalendar" asp-antiforgery="true">
 <input type="hidden" name="calendarVersion" value="@Model.Version"/>
 <div class="d-flex flex-wrap gap-3">
@@ -32,5 +39,12 @@
 <button class="btn btn-primary d-block mt-2">@(ar?"حفظ التقويم":"Save calendar")</button>
 </form>
 <p class="small mt-2">@(ar?"لا تتغير تواريخ الطلبات المحجوزة.":"Existing booked order dates are not changed. Calendar confirmation does not complete shop setup.")</p>
+<h2 class="h5 mt-4">@(ar?"تنبيهات التسليم":"Delivery notifications")</h2>
+<form method="post" asp-action="SaveDeliveryAlerts" asp-antiforgery="true" data-alert-settings="true">
+<input type="hidden" name="expected" value="@Model.Version"/>
+<label for="alertDays">@(ar?"التنبيه قبل التسليم (أيام تقويمية)":"Alert before delivery (calendar days)")</label>
+<input class="form-control" type="number" id="alertDays" name="alertDays" min="0" max="30" value="@Model.AlertDays" required/>
+<p class="small mt-2">@(ar?"الصفر يعني الطلبات المستحقة اليوم فقط. التنبيهات المتأخرة تبقى مفعلة.":"Zero means due today only. Overdue alerts always remain enabled.")</p>
+<button class="btn btn-primary">@(ar?"حفظ التنبيهات":"Save alerts")</button></form>
 <a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>
 </section>

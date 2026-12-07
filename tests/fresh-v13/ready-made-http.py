@@ -60,6 +60,25 @@ s,body=req(cashier,"/FreshAuth/Pos/Payment?invoice="+ready_order["invoiceNumber"
 s,body=req(owner,"/FreshAuth/Inventory/Index");check(s==200 and 'data-stock-code="CI-READY" data-stock-balance="1.000"' in body,"Ready-made balance")
 print("READY-MADE HTTP PASS: received 3, sold 2 once, oversell rollback, no tailor, one left.")
 
+# Real alert configuration and dashboard readback; after earlier audit assertions.
+s,body=req(owner,"/FreshAuth/Products/DeliverySettings")
+check(s==200 and 'data-alert-settings="true"' in body,"Alert settings page")
+alert_form=re.search(r'<form[^>]*data-alert-settings="true"[^>]*>(.*?)</form>',body,re.S).group(1)
+parser=Fields();parser.feed(alert_form)
+alert_data={"expected":parser.values["expected"],"alertDays":"5","__RequestVerificationToken":parser.values["__RequestVerificationToken"]}
+alert_path="/FreshAuth/Products/SaveDeliveryAlerts"
+check(req(owner,alert_path,dict(alert_data,alertDays="31"))[0]==400,"Invalid alert horizon")
+check(req(owner,alert_path,alert_data)[0]==302,"Save alert horizon")
+check(req(owner,alert_path,alert_data)[0]==409,"Stale alert setting")
+s,body=req(owner,"/FreshAuth/Products/DeliverySettings")
+check(s==200 and re.search(r'name="alertDays"[^>]*value="5"',body) is not None,"Saved alert days")
+s,body=req(owner,"/FreshAuth/Products/ShopSetup")
+check(s==200 and 'data-setup-readiness="true"' in body and 'data-terminal-ready="true"' in body,"Setup readiness")
+for who in (owner,cashier):
+    s,body=req(who,"/FreshAuth/Workspace")
+    check(s==200 and 'data-alert-window="5"' in body,"Configured alert horizon not applied")
+print("DELIVERY ALERT SETTINGS PASS: range, saved configuration, stale write, live scoped dashboard and shop readiness.")
+
 # Test actual dashboard after the ready-made sale, not just empty fixture markup.
 for b in (owner,cashier):
     s,body=req(b,"/FreshAuth/Workspace")

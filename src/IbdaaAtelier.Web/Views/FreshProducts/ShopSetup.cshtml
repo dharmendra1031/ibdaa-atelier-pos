@@ -3,6 +3,11 @@
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"إعداد المتجر":"Shop setup";}
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
+<div class="fresh-kpi-grid mb-3" data-setup-readiness="true">
+<div class="fresh-kpi"><small>@(ar?"رمز المتجر":"Store code")</small><strong>@Model.StoreCode</strong></div>
+<div class="fresh-kpi"><small>@(ar?"تقويم العمل":"Working calendar")</small><strong>@(Model.CalendarConfirmed?(ar?"مؤكد":"Confirmed"):(ar?"غير مؤكد":"Not confirmed"))</strong><a asp-action="DeliverySettings">@(ar?"مراجعة":"Review")</a></div>
+<div class="fresh-kpi"><small>@(ar?"نقطة البيع الحالية":"Configured terminal")</small><strong data-terminal-ready="@(Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode)?"true":"false")">@(Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode)?Model.ConfiguredCode:(ar?"غير مهيأة":"Not configured"))</strong></div>
+</div>
 <p>@(Model.SetupComplete?(ar?"تم تأكيد الإعداد":"Setup confirmed"):(ar?"الإعداد غير مؤكد":"Setup not confirmed"))</p>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="store">
 <input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="1"/>
@@ -54,7 +59,7 @@
 <input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="4"/>
 <p>@(Model.CalendarConfirmed?(ar?"تم تأكيد التقويم":"Calendar confirmed"):(ar?"التقويم غير مؤكد":"Calendar not confirmed"))</p>
 <label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد إعداد المتجر ونقطة البيع":"I confirm the shop and POS configuration")</label>
-<button class="btn btn-success d-block mt-2">@(ar?"تأكيد":"Confirm setup")</button>
+<button class="btn btn-success d-block mt-2" disabled="@(!Model.CalendarConfirmed||!Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode))">@(ar?"تأكيد":"Confirm setup")</button>
 </form>
 <a asp-action="DeliverySettings" class="mt-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
 </section>

@@ -360,7 +360,19 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         var mask=(byte)workingDays.Sum(x=>1<<x);
         try{await products.DeliverySettingsAsync(actor,2,null,calendarVersion,null,null,mask,holidays??"",ct);return RedirectToAction(nameof(DeliverySettings));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshProductConflictException){return Conflict("Calendar changed; reload.");}
+        catch(FreshProductConflictException){return Conflict("Calendar changed or conflicts with existing production reservations. Reload and review booked work.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
+    [HttpPost,ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveDeliveryAlerts(string expected,byte? alertDays,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid||alertDays is null)return BadRequest("Invalid alert days.");
+        try{await products.DeliverySettingsAsync(actor,3,null,expected,null,null,null,null,ct,alertDays);return RedirectToAction(nameof(DeliverySettings));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Settings changed; reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 

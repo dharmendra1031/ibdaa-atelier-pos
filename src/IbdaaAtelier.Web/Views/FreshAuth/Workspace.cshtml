@@ -38,7 +38,7 @@
 <section class="card p-3 mb-4" data-delivery-alerts="true">
 <h2 class="h5">@(ar?"تنبيهات التسليم":"Delivery alerts")</h2>
 <div class="fresh-kpi-grid mb-2">
-<div class="fresh-kpi"><small>@(ar?"خلال يومين":"Due within 2 days")</small><strong data-kpi="approaching">@approaching</strong></div>
+<div class="fresh-kpi"><small data-alert-window="@dashboard.AlertDays">@(ar?$"خلال {dashboard.AlertDays} أيام":$"Due within {dashboard.AlertDays} days")</small><strong data-kpi="approaching">@approaching</strong></div>
 <div class="fresh-kpi"><small>@(ar?"متأخر":"Overdue")</small><strong data-kpi="overdue">@overdue</strong></div>
 </div>
 @if(dashboard.DueAlerts.Count==0){<p class="text-secondary">@(ar?"لا توجد تنبيهات تسليم":"No delivery alerts.")</p>}

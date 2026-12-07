@@ -6,22 +6,23 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshCountryPolicy(byte Id,string Code,string Name,string NameAr,short Days,decimal? Shipping,string Version);
 public sealed record FreshTerminalLabel(string Code,string Name);
-public sealed record FreshDeliverySettingsPage(string StoreCode,byte Mask,string Holidays,string Version,bool Confirmed,IReadOnlyList<FreshCountryPolicy> Countries,IReadOnlyList<FreshTerminalLabel> Terminals);
+public sealed record FreshDeliverySettingsPage(string StoreCode,byte Mask,string Holidays,string Version,bool Confirmed,IReadOnlyList<FreshCountryPolicy> Countries,IReadOnlyList<FreshTerminalLabel> Terminals,int AlertDays);
 public sealed partial class FreshProductService
 {
     public static bool CanManageSettings(FreshAuthIdentity actor)=>
         (actor.Role is FreshRole.Owner or FreshRole.Admin)&&FreshAuthorization.Can(actor,FreshPermission.ManageSettings);
-    public async Task<FreshDeliverySettingsPage?> DeliverySettingsAsync(FreshAuthIdentity actor,byte operation,byte? country,string? expected,short? days,decimal? shipping,byte? mask,string? holidays,CancellationToken ct)
+    public async Task<FreshDeliverySettingsPage?> DeliverySettingsAsync(FreshAuthIdentity actor,byte operation,byte? country,string? expected,short? days,decimal? shipping,byte? mask,string? holidays,CancellationToken ct,byte? alertDays=null)
     {
         if(!CanManageSettings(actor))throw new UnauthorizedAccessException();
         if((operation==1&&(country is null||days is null||days<1||days>180||expected?.Length!=64||shipping is <0 or >999999999999999.999m||(shipping.HasValue&&decimal.Round(shipping.Value,3)!=shipping.Value)))||
-           operation>2)throw new ArgumentException("Invalid delivery settings.");
+           operation>3)throw new ArgumentException("Invalid delivery settings.");
         if(operation==2){
             if(mask is null||mask<1||mask>127)throw new ArgumentException("Invalid working-day mask.");
             if(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit))throw new ArgumentException("Invalid calendar version; reload.");
             if(holidays is null||holidays.Length>4000)throw new ArgumentException("Invalid holiday list.");
             expected=expected.ToUpperInvariant();
         }
+        if(operation==3&&(alertDays is null or >30||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))throw new ArgumentException("Invalid delivery alert settings.");
         string? json=null;
         if(operation==2){
             var dates=holidays!.Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
@@ -36,7 +37,8 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@country",SqlDbType.TinyInt).Value=(object?)country??DBNull.Value;
             cmd.Parameters.Add("@expected",SqlDbType.VarChar,64).Value=operation==1?(object?)expected??DBNull.Value:DBNull.Value;
-            cmd.Parameters.Add("@calendarVersion",SqlDbType.VarBinary,8).Value=operation==2?(object)Convert.FromHexString(expected!):DBNull.Value;
+            cmd.Parameters.Add("@calendarVersion",SqlDbType.VarBinary,8).Value=operation is 2 or 3?(object)Convert.FromHexString(expected!):DBNull.Value;
+            cmd.Parameters.Add("@alertDays",SqlDbType.TinyInt).Value=(object?)alertDays??DBNull.Value;
             cmd.Parameters.Add("@days",SqlDbType.SmallInt).Value=(object?)days??DBNull.Value;
             var p=cmd.Parameters.Add("@shipping",SqlDbType.Decimal);p.Precision=18;p.Scale=3;p.Value=(object?)shipping??DBNull.Value;
             cmd.Parameters.Add("@mask",SqlDbType.TinyInt).Value=(object?)mask??DBNull.Value;
@@ -49,13 +51,13 @@ public sealed partial class FreshProductService
                 var raw=rd.IsDBNull(2)?"[]":rd.GetString(2);string holidayText;
                 try{holidayText=string.Join("\n",JsonSerializer.Deserialize<string[]>(raw)??[]);}
                 catch(JsonException){throw new ArgumentException("Existing holiday format requires review.");}
-                var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(3));var confirmed=rd.GetBoolean(4);
+                var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(3));var confirmed=rd.GetBoolean(4);var alert=rd.GetInt32(5);
                 var countries=new List<FreshCountryPolicy>();var terminals=new List<FreshTerminalLabel>();
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))countries.Add(new(rd.GetByte(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetInt16(4),rd.IsDBNull(5)?null:rd.GetDecimal(5),rd.GetString(6)));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))terminals.Add(new(rd.GetString(0),rd.GetString(1)));
-                result=new(store,work,holidayText,version,confirmed,countries,terminals);
+                result=new(store,work,holidayText,version,confirmed,countries,terminals,alert);
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
         }

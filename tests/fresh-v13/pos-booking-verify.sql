@@ -10,3 +10,22 @@ IF EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.
 IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE OrderId=@order) THROW 52529,'Unpaid order incorrectly collected',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Orders o WHERE o.OrderId=@order AND o.DeliveryDate=(SELECT MAX(DeliveryDate) FROM dbo.OrderItems WHERE OrderId=@order) AND o.DeliveryDate>=DATEADD(day,14,CONVERT(date,DATEADD(hour,3,o.CreatedAtUtc)))) THROW 52530,'Capacity did not extend baseline',1;
 PRINT 'PASS: persisted order, two measurement snapshots, 360 reserved minutes, no holiday/leave/capacity violation, no payment; one audit';
+
+-- A real booked reservation must not be invalidated by closing its day.
+DECLARE @actor int,@authVersion int,@rv binary(8),@workdate date,@mask tinyint,@closed nvarchar(4000);
+SELECT @actor=UserId,@authVersion=AuthVersion FROM dbo.Users WHERE UserName='ci-auth-owner';
+SELECT @rv=RowVersion,@mask=WorkingDaysMask FROM dbo.ShopSettings WHERE SettingsId=1;
+SELECT @workdate=MIN(r.WorkDate) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order AND r.Status IN(1,2);
+SET @closed=CONCAT('["',CONVERT(char(10),@workdate,23),'"]');
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshDeliverySettings @actor=@actor,@version=@authVersion,@operation=2,@calendarVersion=@rv,@mask=@mask,@holidays=@closed;
+ ROLLBACK;
+ THROW 52531,'Reserved production date was closed',1;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ IF ERROR_NUMBER()<>52803 THROW;
+END CATCH;
+IF NOT EXISTS(SELECT 1 FROM dbo.ShopSettings WHERE SettingsId=1 AND RowVersion=@rv) THROW 52532,'Rejected calendar changed settings',1;
+PRINT 'PASS: calendar cannot close a future booked reservation; rejected update leaves configuration unchanged';
