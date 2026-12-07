@@ -1649,6 +1649,20 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 [data-atelier-theme="website"] .form-select {--bs-form-select-bg-img:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23B0A890' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3E%3C/svg%3E");}
 [data-atelier-theme="website"] .form-control::placeholder {color:var(--atelier-muted);}
 [data-atelier-theme="website"] :is(.form-control,.form-select):focus {border-color:var(--atelier-primary);box-shadow:0 0 0 .2rem rgb(200 164 92 / 20%);}
+[data-atelier-theme="website"] .auth-card .card-body {
+    background:var(--atelier-surface);
+    border-color:var(--atelier-border);
+    box-shadow:none;
+}
+[data-atelier-theme="website"] .auth-card .form-label {color:var(--atelier-ink);}
+[data-atelier-theme="website"] .auth-card .text-danger {--bs-danger-rgb:255, 153, 153;}
+[data-atelier-theme="website"] .auth-card .form-control:autofill {
+    -webkit-text-fill-color:var(--atelier-ink);
+    box-shadow:inset 0 0 0 100px var(--atelier-surface);
+}
+[data-atelier-theme="website"] .auth-card .form-control:autofill:focus {
+    box-shadow:inset 0 0 0 100px var(--atelier-surface), 0 0 0 .2rem rgb(200 164 92 / 20%);
+}
 [data-atelier-theme="website"] .form-check-input {background-color:var(--atelier-surface);border-color:var(--atelier-primary);}
 [data-atelier-theme="website"] .form-check-input:checked {background-color:#8B713F;}
 [data-atelier-theme="website"] .table {

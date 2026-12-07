@@ -6,7 +6,7 @@ import test from "node:test";
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const pos = read("src/IbdaaAtelier.Web/wwwroot/js/pos.js");
 const builder = read("src/IbdaaAtelier.Web/Services/OrderLineBuilder.cs");
-const helper = pos.match(/    function convertMeasurement\([\s\S]*?\n    \}\n    function measurementLimit\([\s\S]*?\n    \}/)?.[0];
+const helper = pos.match(/    function convertMeasurement\([\s\S]*?\r?\n    \}\r?\n    function measurementLimit\([\s\S]*?\r?\n    \}/)?.[0];
 assert.ok(helper);
 const context = runInNewContext(helper + "\n({convertMeasurement, measurementLimit})");
 
