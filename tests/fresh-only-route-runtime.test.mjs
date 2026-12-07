@@ -25,7 +25,7 @@ test("Published runtime starts from a relocated folder using only appsettings.js
         else
             execFileSync("dotnet", ["publish", join(web, "IbdaaAtelier.Web.csproj"),
                 "--configuration", "Release", "--output", folder], { timeout: 90000, stdio: "pipe" });
-        assert.deepEqual(readdirSync(folder).filter(f => /^appsettings.*\\.json$/i.test(f)), ["appsettings.json"]);
+        assert.deepEqual(readdirSync(folder).filter(f => f.toLowerCase().startsWith("appsettings") && f.toLowerCase().endsWith(".json")), ["appsettings.json"]);
         for (const file of ["Reports/InvoiceA4.rdlc", "Reports/Invoice80mm.rdlc",
             "Reports/DataSets/InvoiceDataSet.xsd", "wwwroot/css/site.css"])
             assert.ok(existsSync(join(folder, file)), "Missing published file: " + file);
