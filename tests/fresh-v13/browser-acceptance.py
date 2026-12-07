@@ -210,6 +210,7 @@ with sync_playwright() as pw:
     expect(pos.locator("#add-line")).to_be_enabled()
     pos.locator("[data-measurement-method]").first.select_option("2")
     pos.locator("#line-qty").fill("2")
+    expect(pos.locator("#item-line-total")).to_have_text("10.250 KWD")
     # The service fixture has no real size options. Exercise the same size reload
     # handler and deliberately fail the actual item request.
     item_route="**/BookingItem?*"
@@ -229,7 +230,9 @@ with sync_playwright() as pw:
     expect(pos.locator("#item-fields input[id^=measurement-]").first).to_have_value("100.25")
     expect(pos.locator("[data-measurement-method]").first).to_have_value("2")
     expect(pos.locator("#line-qty")).to_have_value("2")
+    expect(pos.locator("#item-line-total")).to_have_text("10.250 KWD")
     pos.locator("#line-qty").fill("1")
+    expect(pos.locator("#item-line-total")).to_have_text("5.125 KWD")
     print("MEASUREMENT RELOAD RECOVERY PASS: forced HTTP 503, measurement, method and quantity retained; real request retry succeeded.")
     capture(pos,"39-pos-measurement-popup.png")
     expect(pos.locator("#add-line")).to_be_enabled()

@@ -34,7 +34,10 @@
 </div>
 <footer class="fresh-item-footer">
 <p id="item-error" class="small text-danger mb-2" role="alert" style="white-space:pre-wrap"></p>
-<div class="d-flex gap-2"><button type="button" id="cancel-item" class="btn btn-outline-secondary">@(ar?"إلغاء":"Cancel")</button><button id="add-line" class="btn btn-primary flex-fill" disabled>@(ar?"إضافة للسلة":"Add to cart")</button></div>
+<div class="fresh-item-actions">
+<div class="fresh-item-total"><small>@(ar?"إجمالي البند":"Line total")</small><strong id="item-line-total" dir="ltr" aria-live="polite">—</strong></div>
+<button type="button" id="cancel-item" class="btn btn-outline-secondary">@(ar?"إلغاء":"Cancel")</button><button id="add-line" class="btn btn-primary" disabled>@(ar?"إضافة للسلة":"Add to cart")</button>
+</div>
 </footer>
 </form>
 </dialog></section>
