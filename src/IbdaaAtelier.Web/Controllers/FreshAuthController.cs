@@ -78,12 +78,12 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
     }
 
     [HttpGet]
-    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct)
+    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct,bool tailor=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanOpenStaff(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0||id is <=0)return BadRequest();
-        try{ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct));}
+        try{ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 

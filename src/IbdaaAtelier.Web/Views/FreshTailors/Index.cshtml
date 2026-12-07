@@ -3,23 +3,44 @@
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     ViewData["Title"]=ar?"الخياطون والمهارات":"Tailor master and skills";
+    string T(string en,string arabic)=>ar?arabic:en;
+    var capacity=Model.Capacity;
     var days=ar?new[]{"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"}:new[]{"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<p>@(ar?"أنشئ حساب الخياط في صفحة الموظفين ثم حدد مهاراته وتقويمه هنا.":"Create tailor accounts in Staff and permissions, then configure their skills and calendar here.")</p>
-<table class="table table-sm">
+<p>@T("Create account → grant permissions → configure calendar → select category skills.","إنشاء الحساب ← منح الصلاحيات ← إعداد التقويم ← اختيار المهارات.")</p>
+@if(ViewData["CanCreateTailor"] is true){<a asp-controller="FreshAuth" asp-action="Staff" asp-route-tailor="true" class="btn btn-primary align-self-start mb-3" data-add-tailor="true">@T("Add tailor","إضافة خياط")</a>}
+<div class="border rounded p-3 mb-3" data-capacity-dashboard="true">
+<h2 class="h5">@T("Production capacity — daily overview","الطاقة الإنتاجية اليومية")</h2>
+<form method="get" asp-action="Index" class="d-flex flex-wrap gap-2 align-items-end mb-2">
+@if(Model.Selected is {} selected){<input type="hidden" name="id" value="@selected.Id"/>}
+<div><label for="capacity-date">@T("Date","التاريخ")</label><input type="date" id="capacity-date" name="date" class="form-control" value="@capacity.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)" min="2000-01-01" max="2100-12-31" required/></div>
+<button class="btn btn-outline-primary">@T("View capacity","عرض الطاقة")</button></form>
+<p>@(capacity.Open?T("Working day","يوم عمل"):T("Shop closed or calendar unconfirmed","المتجر مغلق أو التقويم غير مؤكد"))</p>
+<div class="fresh-kpi-grid mb-3">
+<div class="fresh-kpi"><small>@T("Total working minutes","إجمالي دقائق العمل")</small><strong data-capacity-total="@capacity.Capacity">@capacity.Capacity</strong></div>
+<div class="fresh-kpi"><small>@T("Reserved minutes","الدقائق المحجوزة")</small><strong data-capacity-booked="@capacity.Booked">@capacity.Booked</strong></div>
+<div class="fresh-kpi"><small>@T("Available minutes","الدقائق المتاحة")</small><strong data-capacity-free="@capacity.Available">@capacity.Available</strong></div>
+</div>
+<p class="small">@T("Category availability shares the same tailor time. Do not add category totals. Reserved time includes work from other categories; pieces are estimates only when skill times are configured.","تتشارك الفئات وقت الخياط نفسه؛ لا تجمع إجماليات الفئات. تشمل الحجوزات أعمال الفئات الأخرى؛ عدد القطع تقديري عند تحديد زمن المهارة.")</p>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@T("Category","الفئة")</th><th>@T("Skilled tailors","الخياطون")</th><th>@T("Category booked (min)","حجز الفئة (دقيقة)")</th><th>@T("Shared booked / capacity (min)","الحجز المشترك / الطاقة")</th><th>@T("Available (min)","المتاح (دقيقة)")</th><th>@T("Estimated PCS","قطع تقديرية")</th></tr></thead><tbody>
+@foreach(var row in capacity.Categories){<tr data-capacity-category="@row.Id" data-capacity-total="@row.Capacity" data-capacity-booked="@row.Booked" data-capacity-free="@row.Available" data-category-booked="@row.CategoryBooked"><td>@(ar?row.NameAr:row.Name)</td><td>@row.Skilled</td><td>@row.CategoryBooked</td><td>@row.Booked / @row.Capacity</td><td>@row.Available</td><td>@(row.EstimatedPieces?.ToString(CultureInfo.InvariantCulture)??T("Product-based","حسب المنتج"))</td></tr>}
+</tbody></table></div></div>
+<div class="table-responsive"><table class="table table-sm">
 <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
 <tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
-</table>
+</table></div>
 @if(Model.Selected is {} c){
-<h2 class="h5">@(ar?"تقويم الخياط":"Tailor calendar")</h2>
+<h2 class="h5">@T("Tailor calendar","تقويم الخياط") — @(Model.Tailors.FirstOrDefault(x=>x.Id==c.Id)?.Name)</h2>
 @if(c.Active){
 <form method="post" asp-action="SaveCalendar" asp-antiforgery="true" data-tailor-calendar="true">
 <input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="expected" value="@c.Version"/>
 <label>@(ar?"دقائق العمل اليومية":"Daily working minutes")<input name="daily" class="form-control" type="number" min="1" max="1440" value="@c.Daily" required/></label>
+<p class="small" id="daily-hours" data-label="@T("hours/day","ساعات/يوم")"></p>
 <p class="mt-2">@(ar?"الإجازة الأسبوعية":"Weekly days off")</p>
 <div class="d-flex flex-wrap gap-3">@for(int d=0;d<7;d++){<label><input type="checkbox" name="weeklyOff" value="@d" checked="@((c.Off&(1<<d))!=0)"/> @days[d]</label>}</div>
+<div class="d-flex gap-2 flex-wrap align-items-end mt-2"><div><label for="leave-picker">@T("Leave date","تاريخ الإجازة")</label><input type="date" id="leave-picker" class="form-control"/></div><button type="button" id="add-leave" class="btn btn-outline-primary">@T("Add leave","إضافة إجازة")</button></div>
 <label class="d-block mt-2">@(ar?"الإجازات — تاريخ في كل سطر":"Leave — one YYYY-MM-DD per line")<textarea class="form-control" name="leave" rows="4" maxlength="4000">@c.Leave</textarea></label>
 <button class="btn btn-primary mt-2">@(ar?"حفظ التقويم":"Save calendar")</button>
 </form>
@@ -29,7 +50,7 @@
 <form method="post" asp-action="SaveSkill" asp-antiforgery="true" data-skill="@s.Id" class="row g-2 align-items-end border-bottom py-2">
 <input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="expected" value="@c.Version"/><input type="hidden" name="category" value="@s.Id"/>
 <div class="col-md-4"><strong>@(ar?s.NameAr:s.Name)</strong> @if(!s.CategoryActive){<span class="text-secondary">(@(ar?"مسودة":"Draft"))</span>}</div>
-<div class="col-md-3"><label>@(ar?"دقائق القطعة":"Minutes per piece")<input class="form-control" type="number" name="minutes" min="1" max="1440" value="@s.Minutes"/></label></div>
+<div class="col-md-3"><label>@(ar?"دقائق القطعة":"Minutes per piece")<input class="form-control" type="number" name="minutes" min="1" max="1440" value="@s.Minutes"/></label><div class="small" data-piece-preview data-daily="@c.Daily" data-pcs="@T("PCS/day if dedicated","قطع/يوم عند التفرغ")" data-fallback="@T("Product-based estimate","تقدير حسب المنتج")"></div></div>
 <div class="col-md-3"><label>@(ar?"المهارة":"Skill")<select class="form-select" name="active"><option value="true" selected="@s.Active">@(ar?"نشطة":"Active")</option><option value="false" selected="@(!s.Active)">@(ar?"غير نشطة":"Inactive")</option></select></label></div>
 <div class="col-md-2"><button class="btn btn-outline-primary">@(ar?"حفظ":"Save")</button></div>
 </form>
@@ -39,3 +60,5 @@
 }
 <a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>
 </section>
+
+<script src="~/js/fresh-tailor-master.js" asp-append-version="true"></script>

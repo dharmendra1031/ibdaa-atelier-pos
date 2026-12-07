@@ -6,6 +6,7 @@
     ViewData["Title"]=ar?"الموظفون والصلاحيات":"Staff and permissions";
     string RoleName(FreshRole role)=>ar?role switch {FreshRole.Admin=>"المسؤول",FreshRole.Cashier=>"أمين الصندوق",FreshRole.Tailor=>"الخياط",_=>"غير متاح"}:role.ToString();
     var arabic=new[]{"عرض كل الطلبات","عرض الأسعار والمدفوعات","عرض بيانات اتصال العميل","إنشاء طلب","تعديل الطلب غير المؤكد","تحصيل الدفعات","تعيين خياط","فحص الجودة","تسليم في المتجر","إنشاء شحنة","طباعة إيصال العميل","عرض الصندوق الخاص","إدارة الصندوق الخاص","عرض المهام المعينة","تحديث الإنتاج المعين","عرض التقارير التشغيلية","عرض التقارير المالية المحدودة","عرض التقارير المالية الكاملة","إدارة الكتالوج","إدارة الإعدادات","إدارة المستخدمين","تفويض الصلاحيات","اعتماد الاسترداد","اعتماد المصروفات النقدية","إلغاء الطلب","اعتماد الطلب العاجل","عرض سجل التدقيق","إدارة تقويم الخياط"};
+    var tailorMode=ViewData["TailorMode"] is true;
     var canDelegate=ViewData["CanDelegate"] is true;
     var canManageAccounts=ViewData["CanManageAccounts"] is true;
     var editableMask=ViewData["EditableMask"] is FreshPermission mask?mask:FreshPermission.None;
@@ -14,12 +15,13 @@
 <h1 class="h3">@ViewData["Title"]</h1>
 <p>@(ar?"تكاليف المواد والأجور والأرباح للمالك فقط.":"Material costs, wages and profit are owner-only.")</p>
 @if(canManageAccounts){
-<h2 class="h5">@(ar?"موظف جديد":"New employee")</h2>
+<h2 class="h5">@(tailorMode?(ar?"خياط جديد":"Add tailor"):(ar?"موظف جديد":"New employee"))</h2>
 <form method="post" asp-action="CreateStaff" asp-antiforgery="true" data-staff="create" class="row g-2">
 <div class="col-md-3"><label>@(ar?"رمز الموظف":"Employee code")<input class="form-control" name="code" maxlength="20" required/></label></div>
 <div class="col-md-3"><label>@(ar?"اسم المستخدم":"Username")<input class="form-control" name="userName" maxlength="60" required/></label></div>
 <div class="col-md-3"><label>@(ar?"الاسم":"Name")<input class="form-control" name="name" maxlength="120" required/></label></div>
-<div class="col-md-3"><label>@(ar?"الدور":"Role")<select class="form-select" name="role">@foreach(var role in new[]{FreshRole.Admin,FreshRole.Cashier,FreshRole.Tailor}){<option value="@((byte)role)">@RoleName(role)</option>}</select></label></div>
+@if(tailorMode){<input type="hidden" name="role" value="5"/><div class="col-md-3"><p>@(ar?"الدور: خياط":"Role: Tailor")</p></div>}else{
+<div class="col-md-3"><label>@(ar?"الدور":"Role")<select class="form-select" name="role">@foreach(var role in new[]{FreshRole.Admin,FreshRole.Cashier,FreshRole.Tailor}){<option value="@((byte)role)">@RoleName(role)</option>}</select></label></div>}
 <div class="col-md-6"><label>@(ar?"كلمة المرور":"Initial password")<input class="form-control" type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" required/></label></div>
 <div class="col-md-3"><button class="btn btn-primary mt-3">@(ar?"إنشاء":"Create")</button></div>
 </form>
@@ -34,6 +36,7 @@
 @if(Model.NextBefore.HasValue){<a asp-action="Staff" asp-route-before="@Model.NextBefore">@(ar?"المزيد":"Next page")</a>}
 @if(Model.Selected is {} target){
 <h2 class="h5 mt-3">@target.UserName — @RoleName(target.Role)</h2>
+@if(target.Role==FreshRole.Tailor&&target.Active&&ViewData["CanManageTailors"] is true){<p><a asp-controller="FreshTailors" asp-action="Index" asp-route-id="@target.Id" data-configure-tailor="true" class="btn btn-outline-primary">@(ar?"إعداد مهارات وتقويم الخياط":"Configure tailor skills and calendar")</a></p>}
 @if(target.Active&&canDelegate){
 <form method="post" asp-action="SaveStaffPermissions" asp-antiforgery="true" data-staff="permissions">
 <input type="hidden" name="id" value="@target.Id"/><input type="hidden" name="expectedVersion" value="@target.Version"/>

@@ -10,14 +10,15 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class FreshTailorsController(FreshProductService products):Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(int? id,CancellationToken ct)
+    public async Task<IActionResult> Index(int? id,CancellationToken ct,DateOnly? date=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageTailors(actor))return StatusCode(403);
         if(!ModelState.IsValid||id is <=0)return BadRequest();
         try
         {
-            var page=await products.TailorMasterAsync(actor,0,id,null,null,null,null,null,null,null,ct);
+            ViewData["CanCreateTailor"]=FreshUserService.CanManageStaff(actor);
+            var page=await products.TailorMasterAsync(actor,0,id,null,null,null,null,null,null,null,ct,date);
             return id.HasValue&&page?.Selected is null?NotFound():View(page);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}

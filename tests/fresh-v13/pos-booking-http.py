@@ -94,5 +94,17 @@ s,_,body=req(b,path,form);check(s==200 and json.loads(body)["id"]==order["id"] a
 check(req(b,path,dict(form,payload=json.dumps([line])))[0]==409,"Changed replay accepted")
 check(req(browser(),"/FreshAuth/Pos/Booking")[0]==302,"Anonymous booking")
 print("POS BOOKING HTTP PASS: actual two lines, customer, required measurements, server price, invoice, capacity date and idempotency.")
+# After the real booking, day 4 has 30 reserved minutes and no free slot in the service category.
+from datetime import datetime,timezone,timedelta
+ownerjar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]+".owner");ownerjar.load(ignore_discard=True,ignore_expires=True)
+owner=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(ownerjar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+day=(datetime.now(timezone.utc)+timedelta(hours=3,days=4)).date().isoformat()
+capacity_path="/FreshAuth/Tailors/Index?date="+day
+s,_,markup=req(owner,capacity_path)
+check(s==200,"Capacity dashboard")
+row=re.search(r'<tr[^>]*data-capacity-category="'+str(p["categoryId"])+r'"[^>]*>',markup)
+check(row is not None and 'data-capacity-total="30"' in row.group(0) and 'data-capacity-booked="30"' in row.group(0) and 'data-capacity-free="0"' in row.group(0) and 'data-category-booked="30"' in row.group(0),"Booked day capacity mismatch")
+check(req(b,capacity_path)[0]==403,"Cashier capacity access")
+print("CAPACITY HTTP PASS: real reserved date 30/30 minutes, zero available, permission isolation.")
 
 with open(os.environ["IBDAA_BOOKING_COOKIE_FILE"]+".invoice","w",encoding="ascii") as out: out.write(order["invoiceNumber"])

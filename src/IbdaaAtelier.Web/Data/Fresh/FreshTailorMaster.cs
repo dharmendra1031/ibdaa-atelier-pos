@@ -8,14 +8,16 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshTailorRow(int Id,string Code,string Name,string? NameAr,bool Active);
 public sealed record FreshTailorCalendar(int Id,short? Daily,byte Off,string Leave,string Version,bool Active);
 public sealed record FreshTailorCategory(int Id,string Name,string NameAr,bool CategoryActive,short? Minutes,bool Configured,bool Active);
-public sealed record FreshTailorPage(IReadOnlyList<FreshTailorRow> Tailors,FreshTailorCalendar? Selected,IReadOnlyList<FreshTailorCategory> Categories);
+public sealed record FreshCategoryCapacity(int Id,string Name,string NameAr,int Skilled,int Capacity,int Booked,int Available,int CategoryBooked,int? EstimatedPieces);
+public sealed record FreshCapacityDay(DateOnly Date,bool Open,int Capacity,int Booked,int Available,IReadOnlyList<FreshCategoryCapacity> Categories);
+public sealed record FreshTailorPage(IReadOnlyList<FreshTailorRow> Tailors,FreshTailorCalendar? Selected,IReadOnlyList<FreshTailorCategory> Categories,FreshCapacityDay Capacity);
 
 public sealed partial class FreshProductService
 {
     public static bool CanManageTailors(FreshAuthIdentity actor)=>
         actor.Role is FreshRole.Owner or FreshRole.Admin && FreshAuthorization.Can(actor,FreshPermission.ManageTailorCalendar);
 
-    public async Task<FreshTailorPage?> TailorMasterAsync(FreshAuthIdentity actor,byte operation,int? tailor,string? expected,short? daily,byte? off,string? leave,int? category,short? minutes,bool? active,CancellationToken ct)
+    public async Task<FreshTailorPage?> TailorMasterAsync(FreshAuthIdentity actor,byte operation,int? tailor,string? expected,short? daily,byte? off,string? leave,int? category,short? minutes,bool? active,CancellationToken ct,DateOnly? capacityDate=null)
     {
         if(!CanManageTailors(actor))throw new UnauthorizedAccessException();
         if(operation>2||tailor is <=0||operation!=0&&(!tailor.HasValue||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))
@@ -45,6 +47,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@leave",SqlDbType.NVarChar,4000).Value=(object?)json??DBNull.Value;
             cmd.Parameters.Add("@minutes",SqlDbType.SmallInt).Value=(object?)minutes??DBNull.Value;
             cmd.Parameters.Add("@active",SqlDbType.Bit).Value=(object?)active??DBNull.Value;
+            cmd.Parameters.Add("@capacityDate",SqlDbType.Date).Value=capacityDate.HasValue?(object)capacityDate.Value.ToDateTime(TimeOnly.MinValue):DBNull.Value;
             FreshTailorPage? result=null;
             if(operation==0)
             {
@@ -64,7 +67,13 @@ public sealed partial class FreshProductService
                 }
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))categories.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetBoolean(3),rd.IsDBNull(4)?null:rd.GetInt16(4),rd.GetBoolean(5),rd.GetBoolean(6)));
-                result=new(rows,selected,categories);
+                await rd.NextResultAsync(ct);
+                if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Capacity summary missing.");
+                var capacityRows=new List<FreshCategoryCapacity>();
+                var day=new FreshCapacityDay(DateOnly.FromDateTime(rd.GetDateTime(0)),rd.GetBoolean(1),rd.GetInt32(2),rd.GetInt32(3),rd.GetInt32(4),capacityRows);
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))capacityRows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetInt32(3),rd.GetInt32(4),rd.GetInt32(5),rd.GetInt32(6),rd.GetInt32(7),rd.IsDBNull(8)?null:rd.GetInt32(8)));
+                result=new(rows,selected,categories,day);
             }
             else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
