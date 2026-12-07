@@ -79,6 +79,10 @@
                 {
                     <span class="workspace-user d-none d-sm-inline">@User.Identity?.Name</span>
                 }
+                @if (freshBilling && freshActor is not null && IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanViewOrderRegister(freshActor))
+                {
+                    <a id="pos-header-orders" asp-controller="FreshPos" asp-action="Orders" class="btn btn-outline-primary btn-sm">@(isArabic ? "الطلبات والمدفوعات" : "Orders & payments")</a>
+                }
                 <form class="m-0" method="post" asp-controller="@(fresh ? "FreshAuth" : "Language")" asp-action="@(fresh ? "SetLanguage" : "Set")" asp-antiforgery="true">
                     <input type="hidden" name="returnUrl" value="@currentUrl" />
                     <button class="btn language-button btn-sm" type="submit" name="culture"
@@ -108,7 +112,10 @@
                 <partial name="_FreshNavigation" model="freshActor" />
             </aside>
             <div class="fresh-app-content">
-                <details class="fresh-mobile-menu"><summary>@(isArabic ? "القائمة والأقسام" : "Menu & sections")</summary><partial name="_FreshNavigation" model="freshActor" /></details>
+                @if (!freshBilling)
+                {
+                    <details class="fresh-mobile-menu"><summary>@(isArabic ? "القائمة والأقسام" : "Menu & sections")</summary><partial name="_FreshNavigation" model="freshActor" /></details>
+                }
                 <main id="mainContent" class="fresh-main">@RenderBody()</main>
             </div>
         </div>

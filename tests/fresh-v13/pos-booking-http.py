@@ -58,7 +58,7 @@ jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]);jar
 b=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(jar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 s,_,page=req(b,"/FreshAuth/Pos/Booking")
 check(s==200 and "Book unpaid order" in page and 'data-pos-grid="true"' in page and 'fresh-billing-page' in page,"Booking screen")
-check('id="pos-category-buttons"' in page and 'id="previous-products"' in page and 'id="catalogue-page"' in page,"POS category and page controls")
+check('id="pos-category"' in page and 'id="previous-products"' in page and 'id="catalogue-page"' in page,"POS category and page controls")
 s,_,category_body=req(b,"/FreshAuth/Pos/BookingCategories");check(s==200 and len(json.loads(category_body))>0,"Active POS categories")
 s,_,body=req(b,"/FreshAuth/Pos/BookingCustomers?search=96598760001")
 check(s==200,"Booking customer search")

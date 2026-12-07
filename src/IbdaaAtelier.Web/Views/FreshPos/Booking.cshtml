@@ -4,7 +4,6 @@
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
  data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
-<div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@(ar?"نقطة البيع — طلب جديد":"POS billing — New order")</h1>@if(FreshHttpSession.Read(User) is {} actor&&FreshProductService.CanViewOrderRegister(actor)){<a asp-action="Orders" class="btn btn-outline-primary">@(ar?"الطلبات والمدفوعات":"Orders & payments")</a>}</div>
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 <div id="pos-catalogue-mode" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"نوع الكتالوج":"Catalogue type")">
@@ -13,9 +12,10 @@
 <button type="button" data-mode="services" class="btn btn-outline-primary" aria-pressed="false">@(ar?"التعديلات والخدمات":"Alterations & services")</button>
 </div>
 <label for="product-search" class="visually-hidden">@(ar?"بحث عن المنتج":"Product search")</label>
+<div class="fresh-pos-search-row">
 <div class="input-group"><input id="product-search" type="search" class="form-control" maxlength="100" autocomplete="off" placeholder="@(ar?"اسم المنتج أو الرمز":"Product name or code")"/><button type="button" id="find-product" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
-<select id="pos-category" hidden aria-label="@(ar?"الفئة":"Category")"><option value="">@(ar?"كل الفئات":"All categories")</option></select>
-<div id="pos-category-buttons" class="fresh-category-buttons fresh-pos-categories" role="group" aria-label="@(ar?"الفئات":"Categories")"></div>
+<select id="pos-category" class="form-select" aria-label="@(ar?"الفئة":"Category")"><option value="">@(ar?"كل الفئات":"All categories")</option></select>
+</div>
 <p id="catalogue-page" class="small text-secondary mb-1" role="status"></p>
 <div class="fresh-product-scroll"><div id="product-grid" class="fresh-catalogue-grid" data-pos-grid="true" aria-live="polite"></div>
 <div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-outline-primary" id="previous-products" hidden>@(ar?"السابق":"Previous page")</button><button type="button" class="btn btn-outline-primary" id="more-products" hidden>@(ar?"التالي":"Next page")</button></div>

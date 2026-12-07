@@ -181,8 +181,11 @@ with sync_playwright() as pw:
     pos.on("pageerror", lambda exc: errors.append(str(exc)))
     goto(pos, "/FreshAuth/Pos/Booking")
     expect(pos.locator("#catalogue-page")).to_contain_text("Page 1")
-    expect(pos.locator("#pos-category-buttons button").first).to_be_visible()
-    expect(pos.locator("#pos-category")).to_be_hidden()
+    expect(pos.locator(".fresh-pos-search-row #pos-category")).to_be_visible()
+    expect(pos.locator(".fresh-mobile-menu")).to_have_count(0)
+    expect(pos.locator(".fresh-pos-toolbar")).to_have_count(0)
+    expect(pos.locator(".site-header #pos-header-orders")).to_be_visible()
+    assert pos.locator("#product-search").evaluate("(e)=>Math.abs(e.getBoundingClientRect().top-document.querySelector('#pos-category').getBoundingClientRect().top)<3"), "Category is not beside product search"
     pos.locator('[data-mode="products"]').click()
     pos.locator("#product-search").fill("CI-SERVICE")
     pos.locator("#find-product").click()
