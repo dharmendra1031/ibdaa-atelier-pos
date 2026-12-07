@@ -10,7 +10,7 @@ import test from "node:test";
 // No valid login or authenticated database operation is attempted here.
 const web = fileURLToPath(new URL("../src/IbdaaAtelier.Web/", import.meta.url));
 const fixtureConnection = user =>
-    "Server=127.0.0.1,1;Database=IbdaaAtelier_Fresh_Dev;User ID=" + user + ";Connect Timeout=1;";
+    "Server=127.0.0.1,1;Database=IbdaaAtelier_StartupFixture;User ID=" + user + ";Connect Timeout=1;";
 
 test("Current runtime starts without mode switches or legacy database and blocks legacy MVC routes", { timeout: 60000 }, async () => {
     const child = spawn("dotnet", ["bin/Release/net10.0/IbdaaAtelier.Web.dll"], {
@@ -24,11 +24,11 @@ test("Current runtime starts without mode switches or legacy database and blocks
             FreshAuth__FreshOnly: "false",
             FreshAuth__Enabled: "false",
             ConnectionStrings__AtelierDb: "",
-            ConnectionStrings__FreshAuth: fixtureConnection("ibdaa_ci_auth"),
-            ConnectionStrings__FreshLifecycle: fixtureConnection("ibdaa_ci_lifecycle"),
-            ConnectionStrings__FreshUserAdmin: fixtureConnection("ibdaa_ci_useradmin"),
-            ConnectionStrings__FreshCustomers: fixtureConnection("ibdaa_ci_customer"),
-            ConnectionStrings__FreshCatalogue: fixtureConnection("ibdaa_ci_catalogue"),
+            ConnectionStrings__FreshAuth: fixtureConnection("fixture_auth"),
+            ConnectionStrings__FreshLifecycle: fixtureConnection("fixture_lifecycle"),
+            ConnectionStrings__FreshUserAdmin: fixtureConnection("fixture_useradmin"),
+            ConnectionStrings__FreshCustomers: fixtureConnection("fixture_customer"),
+            ConnectionStrings__FreshCatalogue: fixtureConnection("fixture_catalogue"),
             FreshAuth__NationalIdKey: randomBytes(32).toString("hex")
         },
         stdio: ["ignore", "pipe", "pipe"]

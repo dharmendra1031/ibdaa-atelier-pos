@@ -99,10 +99,12 @@ if (freshAuthEnabled)
     var customerConnection = builder.Configuration.GetConnectionString("FreshCustomers")
         ?? throw new InvalidOperationException("FreshCustomers connection is required.");
     var nationalIdKey=builder.Configuration["FreshAuth:NationalIdKey"]
-        ?? throw new InvalidOperationException("Fresh National ID development key required.");
+        ?? throw new InvalidOperationException("Fresh National ID key required.");
     builder.Services.AddSingleton(new FreshCustomerService(customerConnection,new FreshNationalIdProtector(nationalIdKey)));
     var catalogueConnection=builder.Configuration.GetConnectionString("FreshCatalogue")
         ?? throw new InvalidOperationException("FreshCatalogue connection is required.");
+    FreshSqlConnection.ValidateSameDatabase(authConnection, lifecycleConnection, userConnection,
+        customerConnection, catalogueConnection);
     builder.Services.AddSingleton(new FreshProductService(catalogueConnection));
     builder.Services.AddSingleton(new FreshJobCardService(catalogueConnection));
     var authentication = freshOnly

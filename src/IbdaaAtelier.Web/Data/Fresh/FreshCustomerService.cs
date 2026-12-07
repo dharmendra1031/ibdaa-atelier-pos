@@ -43,9 +43,7 @@ public sealed class FreshCustomerService
     private readonly FreshNationalIdProtector nationalIds;
     public FreshCustomerService(string connectionString,FreshNationalIdProtector nationalIds)
     {
-        var b=new SqlConnectionStringBuilder(connectionString);
-        if(b.InitialCatalog!="IbdaaAtelier_Fresh_Dev" || b.IntegratedSecurity || b.UserID!="ibdaa_ci_customer")
-            throw new InvalidOperationException("Isolated customer connection required.");
+        FreshSqlConnection.Validate(connectionString);
         cs=connectionString;
         this.nationalIds=nationalIds;
     }

@@ -5,7 +5,7 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-// Isolated development user administration, shared by smoke tests and the authorized staff UI.
+// Restricted user administration shared by smoke tests and the authorized staff UI.
 public sealed record FreshStaffRow(int Id,string UserName,FreshRole Role,FreshPermission Permissions,FreshPermission Grantable,int Version,bool Active);
 public sealed record FreshStaffPage(IReadOnlyList<FreshStaffRow> Rows,int? NextBefore,FreshStaffRow? Selected);
 public sealed class FreshStaffConflictException : Exception { }
@@ -16,10 +16,10 @@ public sealed class FreshUserService
     private readonly bool bootstrap;
     public FreshUserService(string connectionString, bool bootstrap=false)
     {
-        var cs=new SqlConnectionStringBuilder(connectionString);
-        if(cs.InitialCatalog!="IbdaaAtelier_Fresh_Dev" || cs.IntegratedSecurity ||
-            cs.UserID!=(bootstrap?"ibdaa_ci_bootstrap":"ibdaa_ci_useradmin"))
-            throw new InvalidOperationException("Isolated development credential required.");
+        var cs = FreshSqlConnection.Validate(connectionString);
+        // Bootstrap remains restricted to the disposable CI database and principal.
+        if (bootstrap && (cs.InitialCatalog != "IbdaaAtelier_Fresh_Dev" || cs.UserID != "ibdaa_ci_bootstrap"))
+            throw new InvalidOperationException("Isolated bootstrap connection required.");
         this.connectionString=connectionString;
         this.bootstrap=bootstrap;
     }

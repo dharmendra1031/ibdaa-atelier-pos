@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-// Fresh development authentication service. Not registered with the existing web runtime.
+// Authentication uses the configured restricted SQL principal.
 // Dedicated credential identity: do not reuse the catalogue/report reader or a database owner.
 public sealed class FreshAuthenticationService
 {
@@ -17,10 +17,7 @@ public sealed class FreshAuthenticationService
 
     public FreshAuthenticationService(string connectionString, TimeProvider? clock = null)
     {
-        var builder = new SqlConnectionStringBuilder(connectionString);
-        if (builder.InitialCatalog != "IbdaaAtelier_Fresh_Dev" || builder.IntegratedSecurity ||
-            builder.UserID != "ibdaa_ci_auth")
-            throw new InvalidOperationException("Isolated fresh development credential connection required.");
+        FreshSqlConnection.Validate(connectionString);
         this.connectionString = connectionString;
         this.clock = clock ?? TimeProvider.System;
     }

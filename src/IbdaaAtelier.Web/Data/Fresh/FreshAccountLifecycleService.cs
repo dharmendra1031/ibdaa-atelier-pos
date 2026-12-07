@@ -5,16 +5,14 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-// Development-only backend. Identity is supplied by a validated server session, never request body.
+// Identity is supplied by a validated server session, never request body.
 public sealed class FreshAccountLifecycleService
 {
     private readonly string connectionString;
     private sealed record Account(FreshAuthIdentity Identity,bool Active,DateTime? LockedUntil);
     public FreshAccountLifecycleService(string connectionString)
     {
-        var cs=new SqlConnectionStringBuilder(connectionString);
-        if(cs.InitialCatalog!="IbdaaAtelier_Fresh_Dev" || cs.IntegratedSecurity || cs.UserID!="ibdaa_ci_lifecycle")
-            throw new InvalidOperationException("Isolated lifecycle connection required.");
+        FreshSqlConnection.Validate(connectionString);
         this.connectionString=connectionString;
     }
     private static async Task<Account> Load(SqlConnection conn,SqlTransaction tx,int id,CancellationToken ct)

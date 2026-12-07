@@ -21,9 +21,7 @@ public sealed class FreshJobCardService
     private readonly string cs;
     public FreshJobCardService(string connectionString)
     {
-        var b=new SqlConnectionStringBuilder(connectionString);
-        if(b.InitialCatalog!="IbdaaAtelier_Fresh_Dev"||b.IntegratedSecurity||b.UserID!="ibdaa_ci_catalogue")
-            throw new InvalidOperationException("Isolated catalogue connection required.");
+        FreshSqlConnection.Validate(connectionString);
         cs=connectionString;
     }
     public static bool CanRead(FreshAuthIdentity actor)=>
