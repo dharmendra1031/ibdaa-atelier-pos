@@ -1735,6 +1735,9 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .fresh-pos-products{display:flex;flex-direction:column;gap:4px;}
 .fresh-product-scroll{min-height:0;}
 .fresh-customer-area{flex:0 0 auto;}
+.fresh-customer-source-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,35%);gap:8px;align-items:start;}
+.fresh-customer-source-row> *{min-width:0;}
+@media(max-width:480px){.fresh-customer-source-row{grid-template-columns:minmax(0,1fr);}}
 .fresh-customer-lookup{position:relative;}
 .fresh-customer-results{position:absolute;inset-inline:0;top:100%;z-index:25;max-height:250px;overflow:auto;background:var(--atelier-surface);border:1px solid var(--atelier-border);border-radius:8px;box-shadow:0 8px 24px #0008;padding:6px;}
 .fresh-customer-option{display:flex;flex-direction:column;text-align:start;width:100%;border:0;border-bottom:1px solid var(--atelier-border);background:transparent;color:var(--atelier-ink);padding:8px;overflow-wrap:anywhere;}

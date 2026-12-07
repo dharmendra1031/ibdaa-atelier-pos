@@ -6,11 +6,6 @@
  data-collect="@Url.Action("Collect")" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
-<div id="order-source-buttons" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"قناة البيع":"Sales channel")">
-<button type="button" data-channel="1" class="btn btn-outline-primary" aria-pressed="false">@(ar?"المحل":"Shop")</button>
-<button type="button" data-channel="2" class="btn btn-outline-primary" aria-pressed="false">@(ar?"زيارة منزلية":"Home visit")</button>
-<button type="button" data-channel="3" class="btn btn-outline-primary" aria-pressed="false">@(ar?"الموقع الإلكتروني":"Website")</button>
-</div>
 <div id="pos-catalogue-mode" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"نوع الكتالوج":"Catalogue type")">
 <button type="button" data-mode="all" class="btn btn-outline-primary" aria-pressed="true">@(ar?"الكل":"All")</button>
 <button type="button" data-mode="products" class="btn btn-outline-primary" aria-pressed="false">@(ar?"المنتجات":"Products")</button>
@@ -51,9 +46,12 @@
 <div class="fresh-customer-area">
 <div class="d-flex align-items-center justify-content-between gap-2"><h2 class="h5 mb-0">@(ar?"العميل":"Customer")</h2><button type="button" id="new-pos-customer" class="btn btn-outline-primary btn-sm">@(ar?"عميل جديد":"+ New customer")</button></div>
 <label for="customer-search" class="visually-hidden">@(ar?"بحث عن العميل":"Customer search")</label>
-<div class="fresh-customer-lookup mt-2">
+<div class="fresh-customer-source-row mt-2">
+<div class="fresh-customer-lookup">
 <div class="input-group"><input id="customer-search" type="search" class="form-control" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="customer-results" aria-expanded="false" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
 <div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
+</div>
+<select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="">@(ar?"قناة البيع":"Sales channel")</option><option value="1">@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
 </div>
 <p id="customer-search-status" class="visually-hidden" role="status"></p>
 <select id="customer-list" hidden aria-label="Customer"></select>
@@ -66,11 +64,10 @@
 <div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <div class="fresh-checkout-footer"><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
 <p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span></p>
-<button type="button" id="open-order-details" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Order source & delivery")</button>
+<button type="button" id="open-order-details" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Delivery details")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
-<dialog id="order-details-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تفاصيل الطلب والتسليم":"Order source & delivery")</h2><div class="border rounded p-3 mb-3">
-<label class="d-block">@(ar?"قناة البيع":"Order source")<select name="channel" id="order-channel" class="form-select"><option value="">@(ar?"اختر قناة البيع":"Select sales channel")</option><option value="1">@(ar?"المحل":"Walk-in")</option><option value="2">@(ar?"زيارة منزلية":"Home visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website (manual entry)")</option></select></label>
+<dialog id="order-details-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تفاصيل التسليم":"Delivery details")</h2><div class="border rounded p-3 mb-3">
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
 <label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"التوصيل / الشحن":"Delivery / shipping")</option></select></label>
 <input type="hidden" name="savedAddress" id="saved-address" value="false"/>

@@ -286,7 +286,19 @@ with sync_playwright() as pw:
     pos.locator("#customer-search").press("Enter")
     expect(pos.locator("#selected-customer-mobile")).to_contain_text("98760001")
     expect(pos.locator("#preview-delivery")).to_be_disabled()
-    pos.locator('[data-channel="1"]').click()
+    expect(pos.locator("#order-source-buttons")).to_have_count(0)
+    expect(pos.locator(".fresh-customer-source-row #order-channel")).to_be_visible()
+    expect(pos.locator("#order-channel option")).to_have_text(["Sales channel","Shop","Home Visit","Website"])
+    pos.locator("#order-channel").select_option("3")
+    pos.locator("#open-order-details").click()
+    expect(pos.locator("#web-reference")).to_be_visible()
+    expect(pos.locator("#order-details-dialog #order-channel")).to_have_count(0)
+    pos.locator("#close-order-details").click()
+    pos.locator("#order-channel").select_option("2")
+    pos.locator("#open-order-details").click()
+    expect(pos.locator("#web-reference")).to_be_hidden()
+    pos.locator("#close-order-details").click()
+    pos.locator("#order-channel").select_option("1")
     expect(pos.locator("#order-channel")).to_have_value("1")
     expect(pos.locator("#preview-delivery")).to_be_enabled()
     pos.locator("#cart-lines").get_by_role("button",name="Edit",exact=True).click()
@@ -587,7 +599,7 @@ with sync_playwright() as pw:
     expect(pos.locator("#customer-list option:checked")).to_contain_text("CI POS New Customer")
     expect(pos.locator("#cart-total")).to_have_text("5.125")
     print("CUSTOMER COUNTRY UI PASS: six countries, Saudi input validation, Oman-only protected ID, Kuwait optional address, POS creation and preserved cart.")
-    pos.locator('[data-channel="1"]').click()
+    pos.locator("#order-channel").select_option("1")
     expect(pos.locator("#cart-delivery-date")).to_have_text(re.compile(r"^\d{4}-\d{2}-\d{2}$"))
     pos.locator("#preview-delivery").click()
     expect(pos.locator("#delivery-quote")).to_be_visible()
@@ -606,6 +618,7 @@ with sync_playwright() as pw:
     assert booking.status == 200, "Browser booking failed: " + booking.text()[:300]
     order = booking.json()
     new_invoice = order["invoiceNumber"]
+    assert new_invoice.startswith("IBD-S-"), "Selected shop channel not preserved in booking"
     assert new_invoice.startswith("IBD-S-") and str(order["grandTotal"]) == "5.125"
     expect(pos.locator("#booking-payment")).to_be_visible()
     expect(pos.locator("#booking-new")).to_be_visible()

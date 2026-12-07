@@ -64,3 +64,6 @@ Batch 01 097a4ff: 5/5 CI passed. Batch 02 04ccd16: 3/5 passed; both integration 
 
 ## POS checkout direction (user approved)
 Cart auto-calculates delivery when customer, channel and applicable fulfillment details are available; changes invalidate the preview. Confirm opens existing dialog with allocated tailor per line, subtotal/shipping and explicit unpaid/cash/KNET/card choice. Booking and payment retain separate atomic APIs; known payment rejection leaves booked invoice accessible, unknown outcome retries same payment in current page. No actual external gateway charge; no persistent refresh recovery yet. Browser advance moved into popup and later balance reconciliation remains. CODE POS-25/31/32/33/34; POS-08/36/37 remain partial/open. CI pending.
+
+## User-approved sales channel placement
+Single required Shop / Home Visit / Website dropdown alongside customer search, replacing catalogue channel buttons and duplicate delivery-dialog selector. On narrow mobile widths it wraps below search. Existing values 1/2/3, quote invalidation, frozen booking payload, website reference validation and SQL invoice prefixes unchanged. POS-04 CODE; browser and HTTP acceptance updated; CI pending.
