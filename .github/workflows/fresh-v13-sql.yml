@@ -34,4 +34,5 @@ jobs:
           tar -xzf "$archive" -C "$work" --no-same-owner
           printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"\n' >> "$work/run_sql_smoke.sh"
           bash -n "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"
+          printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-smoke.sh"\n' >> "$work/run_sql_smoke.sh"
           bash "$work/run_sql_smoke.sh"
