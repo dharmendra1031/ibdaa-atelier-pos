@@ -26,6 +26,7 @@
 @foreach(var field in new[]{"Quantity","PurchaseAmount","AgentFee","Shipping","Transport","OtherExpense"}){var val=field switch {"Quantity"=>line?.Quantity,"PurchaseAmount"=>line?.PurchaseAmount,"AgentFee"=>line?.AgentFee,"Shipping"=>line?.Shipping,"Transport"=>line?.Transport,_=>line?.OtherExpense};<td><input name="lines[@i].@field" type="number" min="0" step="0.001" class="form-control" aria-label="@field" value="@(val?.ToString("0.000",CultureInfo.InvariantCulture))"/></td>}
 </tr>}</tbody>
 </table></div>
+<button type="button" id="add-purchase-line" class="btn btn-outline-primary btn-sm" hidden>@(ar?"إضافة سطر":"Add item")</button>
 <div class="fresh-pos-total my-3">@(ar?"إجمالي التكلفة التقديري":"Entered landed cost preview"): <output id="purchase-preview" dir="ltr">0.000</output> KWD <small class="d-block text-secondary">@(ar?"يتم التحقق من الإجمالي عند الحفظ":"Server validates amounts on posting.")</small></div>
 <label><input name="confirmed" value="true" type="checkbox"/> @(ar?"أؤكد الاستلام الفعلي وتكاليف كل سطر":"Confirm actual receipt and line expense allocations")</label>
 <div class="d-flex gap-2 mt-2"><button class="btn btn-outline-primary" name="saveDraft" value="true">@(ar?"حفظ المسودة":"Save draft")</button><button class="btn btn-primary">@(ar?"تسجيل الاستلام":"Post receipt")</button></div>

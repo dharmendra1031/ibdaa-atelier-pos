@@ -8,7 +8,7 @@
  if(!payload)payload=new FormData(form);
  for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=true;
  try{const response=await fetch(form.action,{method:'POST',body:payload,credentials:'same-origin'});
- if(!response.ok){result.textContent=await response.text();if(response.status===400){payload=null;for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=false;sync();}return;}
+ if(!response.ok){result.textContent=await response.text();if(response.status===409||response.status===403){const reload=document.createElement('button');reload.type='button';reload.className='btn btn-outline-primary btn-sm ms-2';reload.textContent=document.documentElement.lang.startsWith('ar')?'مراجعة الطلب':'Review order';reload.onclick=()=>location.reload();result.append(reload);}if(response.status===400){payload=null;for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=false;sync();}return;}
  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('unknown result');
  const payment=await response.json();if(!payment.transactionId)throw Error('unknown result');
  result.textContent='Payment recorded / تم تسجيل الدفعة: '+payment.transactionId;location.replace(location.href);

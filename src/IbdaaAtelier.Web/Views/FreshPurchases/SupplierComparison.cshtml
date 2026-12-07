@@ -23,7 +23,7 @@ else{
 <div class="table-responsive"><table class="table table-sm">
 <thead><tr><th>@(ar?"المورد":"Supplier")</th><th>@(ar?"الدولة":"Country")</th><th>@(ar?"الفاتورة والتاريخ":"Invoice / date")</th><th>@(ar?"اللون":"Recorded colour")</th><th>@(ar?"الكمية الأصلية":"Original quantity")</th><th>@(ar?"سعر الشراء للوحدة":"Purchase/unit (KWD)")</th><th>@(ar?"التكلفة الواصلة للوحدة":"Landed/unit (KWD)")</th></tr></thead>
 <tbody>@foreach(var r in Model.Rates){<tr data-country="@r.Country" data-purchase-rate="@Num(r.PurchaseRate)" data-landed-rate="@Num(r.LandedRate)">
-<td>@r.Supplier</td><td>@Country(r.Country)</td><td>@r.Invoice / @r.Date.ToString("yyyy-MM-dd")</td><td>@r.Colour</td><td>@r.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(r.Unit)</td><td>@Num(r.PurchaseRate)</td><td>@Num(r.LandedRate)</td></tr>}
+<td>@r.Supplier</td><td>@Country(r.Country)</td><td>@r.Invoice / @r.Date.ToString("yyyy-MM-dd")</td><td>@r.Colour</td><td>@r.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(r.Unit)</td><td>@r.PurchaseRate.ToString("0.000",CultureInfo.InvariantCulture)</td><td>@r.LandedRate.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>}
 </tbody></table></div>}
 }
 </section>

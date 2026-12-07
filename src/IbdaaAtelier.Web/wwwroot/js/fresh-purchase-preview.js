@@ -14,5 +14,13 @@
   }
   output.textContent=String(total/1000n)+'.'+String(total%1000n).padStart(3,'0');
  }
+ const add=document.getElementById('add-purchase-line');
+ if(add){
+  const rows=Array.from(form.querySelectorAll('.fresh-purchase-lines tbody tr'));
+  let visible=Math.max(1,...rows.map((row,i)=>row.querySelector('select')?.value||Array.from(row.querySelectorAll('input')).some(x=>x.value!=='')?i+1:0));
+  function showRows(){rows.forEach((row,i)=>row.hidden=i>=visible);add.hidden=visible>=rows.length;}
+  add.onclick=()=>{if(visible<rows.length){visible++;showRows();rows[visible-1].querySelector('select')?.focus();}};
+  showRows();
+ }
  form.addEventListener('input',update);form.addEventListener('change',update);update();
 })();

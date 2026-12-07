@@ -33,8 +33,8 @@
 <a class="workspace-nav-link @Active("FreshProducts","MeasurementMaster","MeasurementDetails","AddMeasurement","EditMeasurement")" data-module="measurements" asp-controller="FreshProducts" asp-action="MeasurementMaster">@T("Measurement Master","القياسات")</a>
 <a class="workspace-nav-link @Active("FreshProducts","OptionMaster","OptionDetails","AddOption","SizeChart")" data-module="options" asp-controller="FreshProducts" asp-action="OptionMaster">@T("Size & Colour Master","المقاسات والألوان")</a>
 <a class="workspace-nav-link @Active("FreshProducts","AlterationReview")" data-module="alterations" asp-controller="FreshProducts" asp-action="AlterationReview">@T("Alteration Services","خدمات التعديل")</a>}
-@if(customers){<a class="workspace-nav-link @Active("FreshCustomers")" data-module="customers" asp-controller="FreshCustomers" asp-action="Index">@T("Customer Master","العملاء")</a>}
-@if(tailors){<a class="workspace-nav-link @Active("FreshTailors")" data-module="tailors" asp-controller="FreshTailors" asp-action="Index">@T("Tailor Master & Capacity","الخياطون والطاقة")</a>}
+@if(customers){<a class="workspace-nav-link @Active("FreshCustomers")" data-module="customers" asp-controller="FreshCustomers" asp-action="Index">@T("Customers","العملاء")</a>}
+@if(tailors){<a class="workspace-nav-link @Active("FreshTailors")" data-module="tailors" asp-controller="FreshTailors" asp-action="Index">@T("Tailors & capacity","الخياطون والطاقة")</a>}
 @if(materials){
 <a class="workspace-nav-link @Active("FreshMaterials","Suppliers")" data-module="suppliers" asp-controller="FreshMaterials" asp-action="Suppliers">@T("Supplier Master","الموردون")</a>
 <a class="workspace-nav-link @Active("FreshMaterials","Index")" data-module="materials" asp-controller="FreshMaterials" asp-action="Index">@T("Material Master","المواد")</a>}
@@ -47,7 +47,7 @@
 @if(materials){<a class="workspace-nav-link @Active("FreshProductMaterials")" data-module="mapping" asp-controller="FreshProductMaterials" asp-action="Index">@T("Product Material Mapping","مواد المنتجات")</a>}
 </div>}
 @if(jobs){<div class="workspace-nav-group" data-nav-group="production"><span class="workspace-nav-label">@T("PRODUCTION","الإنتاج")</span>
-<a class="workspace-nav-link @Active("FreshJobCards")" data-module="production" asp-controller="FreshJobCards" asp-action="Index">@T("Tailor Job Cards & QC","أوامر العمل والفحص")</a>
+<a class="workspace-nav-link @Active("FreshJobCards")" data-module="production" asp-controller="FreshJobCards" asp-action="Index">@(Model.Role==FreshRole.Tailor?T("My jobs","أعمالي"):T("Production & QC","الإنتاج والفحص"))</a>
 </div>}
 @if(book||orders||payments||register){
 <div class="workspace-nav-group" data-nav-group="pos"><span class="workspace-nav-label">@T("POS & SALES","نقطة البيع والمبيعات")</span>
