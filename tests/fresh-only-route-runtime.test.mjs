@@ -31,13 +31,8 @@ test("Published runtime starts from a relocated folder using only appsettings.js
             assert.ok(existsSync(join(folder, file)), "Missing published file: " + file);
         const configPath = join(folder, "appsettings.json");
         const config = JSON.parse(readFileSync(configPath, "utf8"));
-        config.ConnectionStrings = {
-            FreshAuth: fixtureConnection("fixture_auth"),
-            FreshLifecycle: fixtureConnection("fixture_lifecycle"),
-            FreshUserAdmin: fixtureConnection("fixture_useradmin"),
-            FreshCustomers: fixtureConnection("fixture_customer"),
-            FreshCatalogue: fixtureConnection("fixture_catalogue")
-        };
+        assert.deepEqual(Object.keys(config.ConnectionStrings), ["AtelierDb"]);
+        config.ConnectionStrings = { AtelierDb: fixtureConnection("fixture_application") };
         config.FreshAuth = {
             NationalIdKey: randomBytes(32).toString("hex"),
             PosTerminalCode: "FIXTURE-POS",

@@ -94,24 +94,35 @@ if (freshAuthEnabled)
     if (!Path.IsPathFullyQualified(imageDirectory))
         imageDirectory = Path.GetFullPath(imageDirectory, builder.Environment.ContentRootPath);
     builder.Configuration["FreshAuth:ImageDirectory"] = imageDirectory;
-    var authConnection = builder.Configuration.GetConnectionString("FreshAuth")
-        ?? throw new InvalidOperationException("FreshAuth connection is required.");
-    var lifecycleConnection = builder.Configuration.GetConnectionString("FreshLifecycle")
-        ?? throw new InvalidOperationException("FreshLifecycle connection is required.");
-    builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
-    builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
-    var userConnection=builder.Configuration.GetConnectionString("FreshUserAdmin")
-        ?? throw new InvalidOperationException("FreshUserAdmin connection is required.");
-    builder.Services.AddSingleton(new FreshUserService(userConnection));
-    var customerConnection = builder.Configuration.GetConnectionString("FreshCustomers")
-        ?? throw new InvalidOperationException("FreshCustomers connection is required.");
-    var nationalIdKey=builder.Configuration["FreshAuth:NationalIdKey"]
-        ?? throw new InvalidOperationException("Fresh National ID key required.");
-    builder.Services.AddSingleton(new FreshCustomerService(customerConnection,new FreshNationalIdProtector(nationalIdKey)));
-    var catalogueConnection=builder.Configuration.GetConnectionString("FreshCatalogue")
-        ?? throw new InvalidOperationException("FreshCatalogue connection is required.");
+    // One database connection for the installed application.
+    // The existing isolated SQL regression harness may supply its scoped accounts in Development.
+    var connection = builder.Configuration.GetConnectionString("AtelierDb");
+    string DatabaseConnection(string testName)
+    {
+        if (builder.Environment.IsDevelopment())
+        {
+            var testConnection = builder.Configuration.GetConnectionString(testName);
+            if (!string.IsNullOrWhiteSpace(testConnection))
+                return testConnection;
+        }
+        if (string.IsNullOrWhiteSpace(connection))
+            throw new InvalidOperationException("Configure ConnectionStrings:AtelierDb in appsettings.json.");
+        return connection;
+    }
+    var authConnection = DatabaseConnection("FreshAuth");
+    var lifecycleConnection = DatabaseConnection("FreshLifecycle");
+    var userConnection = DatabaseConnection("FreshUserAdmin");
+    var customerConnection = DatabaseConnection("FreshCustomers");
+    var catalogueConnection = DatabaseConnection("FreshCatalogue");
     FreshSqlConnection.ValidateSameDatabase(authConnection, lifecycleConnection, userConnection,
         customerConnection, catalogueConnection);
+    var nationalIdKey = builder.Configuration["FreshAuth:NationalIdKey"];
+    if (string.IsNullOrWhiteSpace(nationalIdKey))
+        throw new InvalidOperationException("Configure the existing FreshAuth:NationalIdKey in appsettings.json.");
+    builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
+    builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
+    builder.Services.AddSingleton(new FreshUserService(userConnection));
+    builder.Services.AddSingleton(new FreshCustomerService(customerConnection, new FreshNationalIdProtector(nationalIdKey)));
     builder.Services.AddSingleton(new FreshProductService(catalogueConnection));
     builder.Services.AddSingleton(new FreshJobCardService(catalogueConnection));
     var authentication = freshOnly
