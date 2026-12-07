@@ -402,7 +402,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        try{ViewData["CanBook"]=FreshProductService.CanBook(actor)&&FreshCustomerService.CanRead(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanManageUsers"]=FreshAuthorization.Can(actor,FreshPermission.ManageUsers);return View(await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
+        try{return View(await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
@@ -411,7 +411,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        if(!ModelState.IsValid||operation is <1 or >5||(operation is 4 or 5)&&!confirmed)return BadRequest("Invalid setup request.");
+        if(!ModelState.IsValid||operation is <1 or >5 or 4||operation==5&&!confirmed)return BadRequest("Invalid setup request.");
         try{await products.ShopSetupAsync(actor,operation,expected,store,terminalCode,terminalName,printer,paper,terminalId,configuration["FreshAuth:PosTerminalCode"],ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(nameof(ShopSetup));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){return Conflict("Setup changed or POS code already exists. Reload.");}

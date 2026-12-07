@@ -9,22 +9,15 @@ CREATE OR ALTER PROCEDURE dbo.FreshShopSetup
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,2,3,4,5) THROW 52901,'Invalid setup request',1;
+ IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,2,3,5) THROW 52901,'Invalid setup request',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&524288)=524288 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 52902,'Settings permission required',1;
  IF @operation=0
  BEGIN
-   SELECT StoreCode,CONVERT(binary(8),RowVersion),CAST(CASE WHEN JSON_VALUE(SettingsJson,'$.calendarConfirmed')='true' THEN 1 ELSE 0 END AS bit),CAST(CASE WHEN JSON_VALUE(SettingsJson,'$.setupComplete')='true' THEN 1 ELSE 0 END AS bit),
+   SELECT StoreCode,CONVERT(binary(8),RowVersion),CAST(CASE WHEN JSON_VALUE(SettingsJson,'$.calendarConfirmed')='true' THEN 1 ELSE 0 END AS bit),
    COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.name'),N''),N'IBDAA Atelier'),COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.nameAr'),N''),N'إبداع أتيليه'),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.address'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.addressAr'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.mobile'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.email'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.footer'),N'')
    FROM dbo.ShopSettings WHERE SettingsId=1;
    SELECT TerminalId,TerminalCode,TerminalName,PrinterName,PaperType,IsActive FROM dbo.PosTerminals ORDER BY TerminalId;
-   -- Readiness is derived, not another persisted setup state.
-   SELECT CONVERT(bit,CASE WHEN JSON_QUERY(SettingsJson,'$.receipt') IS NOT NULL AND LEN(COALESCE(JSON_VALUE(SettingsJson,'$.receipt.name'),N''))>0 AND LEN(COALESCE(JSON_VALUE(SettingsJson,'$.receipt.nameAr'),N''))>0 THEN 1 ELSE 0 END),
-   (SELECT COUNT(*) FROM dbo.Countries WHERE IsActive=1),
-   (SELECT COUNT(*) FROM dbo.Countries WHERE IsActive=1 AND ShippingCharge IS NOT NULL),
-   (SELECT COUNT(*) FROM dbo.Users WHERE Role=5 AND IsActive=1),
-   (SELECT COUNT(DISTINCT u.UserId) FROM dbo.Users u JOIN dbo.TailorSkills s ON s.TailorId=u.UserId WHERE u.Role=5 AND u.IsActive=1 AND u.DailyWorkMinutes>0 AND s.IsActive=1)
-   FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
  DECLARE @oldStore varchar(20),@settings nvarchar(max),@current binary(8),@mask tinyint;
@@ -34,7 +27,7 @@ BEGIN
  BEGIN
    IF @store IS NULL OR LEN(@store) NOT BETWEEN 1 AND 20 OR @store COLLATE Latin1_General_100_BIN2 LIKE '%[^A-Z0-9_-]%' THROW 52901,'Invalid store code',1;
    IF @oldStore=@store RETURN;
-   UPDATE dbo.ShopSettings SET StoreCode=@store,SettingsJson=JSON_MODIFY(SettingsJson,'$.setupComplete',CAST(0 AS bit)) WHERE SettingsId=1;
+   UPDATE dbo.ShopSettings SET StoreCode=@store WHERE SettingsId=1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
    VALUES(@actor,124,10,1,N'Settings.StoreCode',(SELECT @oldStore AS oldCode,@store AS newCode FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  END
@@ -70,17 +63,6 @@ BEGIN
    UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,'$.receipt',JSON_QUERY(@brand)) WHERE SettingsId=1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N'Settings.ReceiptBrand',(SELECT JSON_QUERY(@settings,'$.receipt') AS oldBrand,JSON_QUERY(@brand) AS newBrand FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  END
- ELSE
- BEGIN
-   IF @mask NOT BETWEEN 1 AND 127 OR ISNULL(JSON_VALUE(@settings,'$.calendarConfirmed'),'false')<>'true'
-      OR JSON_QUERY(@settings,'$.holidays') IS NULL OR @configuredCode IS NULL
-      OR NOT EXISTS(SELECT 1 FROM dbo.PosTerminals WITH(HOLDLOCK) WHERE TerminalCode=@configuredCode AND IsActive=1)
-      OR LEN(@oldStore)=0 THROW 52901,'Confirm calendar and configure active POS first',1;
-   IF JSON_VALUE(@settings,'$.setupComplete')='true' RETURN;
-   UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,'$.setupComplete',CAST(1 AS bit)) WHERE SettingsId=1;
-   INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
-   VALUES(@actor,127,10,1,N'Settings.SetupConfirmed',(SELECT @oldStore AS storeCode,@configuredCode AS terminalCode FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
- END;
 END;
 GO
 GRANT EXECUTE ON dbo.FreshShopSetup TO ibdaa_ci_catalogue;

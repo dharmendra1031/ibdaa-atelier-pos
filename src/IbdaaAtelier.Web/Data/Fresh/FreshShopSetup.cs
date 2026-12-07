@@ -11,7 +11,7 @@ public sealed record FreshReceiptBrand(string Name,string NameAr,string Address,
     public bool Valid=>Name.Length is >=1 and <=150 && NameAr.Length is >=1 and <=150 && Address.Length<=500 && AddressAr.Length<=500 && Mobile.Length<=25 && Email.Length<=150 && Footer.Length<=500 && (Email.Length==0||new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(Email));
     public static FreshReceiptBrand Read(SqlDataReader r,int i)=>new(r.GetString(i),r.GetString(i+1),r.GetString(i+2),r.GetString(i+3),r.GetString(i+4),r.GetString(i+5),r.GetString(i+6));
 }
-public sealed record FreshShopSetupPage(string StoreCode,string Version,bool CalendarConfirmed,bool SetupComplete,string? ConfiguredCode,IReadOnlyList<FreshSetupTerminal> Terminals,FreshReceiptBrand Brand,bool ProfileSaved,int CountryCount,int ShippingConfigured,int ActiveTailors,int SkilledTailors);
+public sealed record FreshShopSetupPage(string StoreCode,string Version,bool CalendarConfirmed,string? ConfiguredCode,IReadOnlyList<FreshSetupTerminal> Terminals,FreshReceiptBrand Brand);
 
 public sealed partial class FreshProductService
 {
@@ -24,10 +24,10 @@ public sealed partial class FreshProductService
         terminalName=terminalName?.Trim();
         printer=string.IsNullOrWhiteSpace(printer)?null:printer.Trim();
         brand=brand?.Normalize();
-        if(operation>5||(operation==5&&(brand is null||!brand.Valid))||(operation!=0&&(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))||
+        if(operation>5||operation==4||(operation==5&&(brand is null||!brand.Valid))||(operation!=0&&(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))||
            (operation==1&&!ValidCode(store))||(operation==2&&!ValidCode(terminalCode))||
            ((operation is 2 or 3)&&(string.IsNullOrWhiteSpace(terminalName)||terminalName.Length>100||printer?.Length>150||paper is null or <1 or >3))||
-           (operation==3&&terminalId is not >0)||(operation==4&&!ValidCode(configuredCode)))
+           (operation==3&&terminalId is not >0))
             throw new ArgumentException("Invalid shop or POS configuration.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -48,14 +48,12 @@ public sealed partial class FreshProductService
             if(operation==0){
                 await using var rd=await cmd.ExecuteReaderAsync(ct);
                 if(!await rd.ReadAsync(ct))throw new ArgumentException("Shop settings missing.");
-                var code=rd.GetString(0);var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(1));var confirmed=rd.GetBoolean(2);var complete=rd.GetBoolean(3);
-                var receiptBrand=FreshReceiptBrand.Read(rd,4);
+                var code=rd.GetString(0);var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(1));var confirmed=rd.GetBoolean(2);
+                var receiptBrand=FreshReceiptBrand.Read(rd,3);
                 var terminals=new List<FreshSetupTerminal>();
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))terminals.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.GetByte(4),rd.GetBoolean(5)));
-                await rd.NextResultAsync(ct);
-                if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Missing shop readiness.");
-                result=new(code,version,confirmed,complete,configuredCode,terminals,receiptBrand,rd.GetBoolean(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetInt32(3),rd.GetInt32(4));
+                result=new(code,version,confirmed,configuredCode,terminals,receiptBrand);
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
         }

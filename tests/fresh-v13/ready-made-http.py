@@ -73,7 +73,7 @@ check(req(owner,alert_path,alert_data)[0]==409,"Stale alert setting")
 s,body=req(owner,"/FreshAuth/Products/DeliverySettings")
 check(s==200 and re.search(r'name="alertDays"[^>]*value="5"',body) is not None,"Saved alert days")
 s,body=req(owner,"/FreshAuth/Products/ShopSetup")
-check(s==200 and 'data-setup-readiness="true"' in body and 'data-terminal-ready="true"' in body,"Setup readiness")
+check(s==200 and 'data-guided-setup=' not in body and 'data-setup="confirm"' not in body and 'data-terminal-ready="true"' in body,"Setup readiness")
 for who in (owner,cashier):
     s,body=req(who,"/FreshAuth/Workspace")
     check(s==200 and 'data-alert-window="5"' in body,"Configured alert horizon not applied")

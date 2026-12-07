@@ -25,8 +25,8 @@ BEGIN
  END;
  DECLARE @settings nvarchar(max),@mask int,@country tinyint,@name nvarchar(120),@ar nvarchar(120),@mobile varchar(16),@days int,@terminal int,@countryCode char(2),@shipping decimal(18,3),@customerAddress nvarchar(4000),@hasNationalId bit;
  SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
- IF ISNULL(JSON_VALUE(@settings,'$.setupComplete'),'false')<>'true' OR ISNULL(JSON_VALUE(@settings,'$.calendarConfirmed'),'false')<>'true'
- THROW 52504,'Shop and calendar setup required',1;
+ IF ISNULL(JSON_VALUE(@settings,'$.calendarConfirmed'),'false')<>'true' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127
+ THROW 52504,'Configure the working calendar first',1;
  DECLARE @holidays nvarchar(max)=JSON_QUERY(@settings,'$.holidays');
  IF @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>'[' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)
  THROW 52504,'Calendar format not supported',1;

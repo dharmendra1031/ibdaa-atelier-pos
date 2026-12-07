@@ -36,9 +36,10 @@ with sync_playwright() as pw:
     expect(page.locator("[data-delivery-alerts=true]")).to_be_visible()
     capture(page, "01-owner-dashboard.png")
     goto(page,"/FreshAuth/Products/ShopSetup")
-    expect(page.locator("[data-guided-setup=true]")).to_be_visible()
-    expect(page.locator("[data-setup-step]")).to_have_count(7)
-    expect(page.locator("[data-start-pos=true]")).to_be_visible()
+    expect(page.locator("[data-guided-setup]")).to_have_count(0)
+    expect(page.locator('[data-setup="confirm"]')).to_have_count(0)
+    expect(page.locator('[data-setup="store"]')).to_be_visible()
+    expect(page.locator('[data-setup="terminal"]')).to_be_visible()
     capture(page,"29-guided-shop-setup.png")
     goto(page,"/FreshAuth/Products/DeliverySettings")
     expect(page.locator("form[data-country]")).to_have_count(6)
@@ -52,7 +53,7 @@ with sync_playwright() as pw:
     assert page.locator("#holidays").input_value().count("2028-12-31")==1
     page.locator("#holidays").fill(original_holidays) # Do not change the shared test calendar.
     capture(page,"30-delivery-settings.png")
-    print("GUIDED SETUP BROWSER PASS: seven steps, existing confirmed POS, six countries, working week and unique holiday entry.")
+    print("SIMPLIFIED SETTINGS BROWSER PASS: no checklist or global confirmation, six countries, working week and unique holiday entry.")
     goto(page,"/FreshAuth/Tailors/Index")
     expect(page.locator("[data-capacity-dashboard=true]")).to_be_visible()
     expect(page.locator("[data-capacity-category]").first).to_be_visible()

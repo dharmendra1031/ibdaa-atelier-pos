@@ -77,6 +77,6 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number==52507){throw new FreshBookingQuoteException();}
         catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 52503 or 1205){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506){throw new ArgumentException(ex.Number switch{52504=>"Shop/calendar/terminal or delivery policy not ready.",52505=>"No available production capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."});}
+        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506){throw new ArgumentException(ex.Number switch{52504=>"Working calendar, active POS terminal or delivery policy not configured.",52505=>"No available production capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."});}
     }
 }

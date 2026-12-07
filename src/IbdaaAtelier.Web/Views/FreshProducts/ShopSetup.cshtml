@@ -1,39 +1,11 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshShopSetupPage
 @using System.Globalization
-@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"إعداد المتجر":"Shop setup";
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"إعدادات المتجر ونقطة البيع":"Shop & POS settings";
  var terminalReady=Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode);
- var bookingReady=Model.SetupComplete&&Model.CalendarConfirmed&&terminalReady;
  string T(string en,string arabic)=>ar?arabic:en;
- string State(bool ready)=>ready?T("Ready","جاهز"):T("Review needed","تحتاج مراجعة");
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<p class="text-secondary">@T("Complete the initial setup in order. Later, edit only the settings you need.","أكمل الإعداد الأولي بالترتيب. لاحقاً عدّل الإعدادات المطلوبة فقط.")</p>
-<div class="border rounded p-3 mb-3" data-guided-setup="true">
-<h2 class="h5">@T("Setup checklist","قائمة الإعداد")</h2>
-<ol class="ps-4 mb-3">
-<li class="py-2" data-setup-step="profile" data-ready="@(Model.ProfileSaved?"true":"false")"><a href="#shop-profile">@T("Shop profile","بيانات المتجر")</a> — @State(Model.ProfileSaved)</li>
-<li class="py-2" data-setup-step="terminal" data-ready="@(terminalReady?"true":"false")"><a href="#pos-terminals">@T("POS configuration","إعداد نقطة البيع")</a> — @State(terminalReady)</li>
-<li class="py-2" data-setup-step="delivery"><a asp-action="DeliverySettings" asp-fragment="country-policy">@T("Country delivery policy","سياسة التوصيل")</a> — @Model.ShippingConfigured / @Model.CountryCount @T("shipping rates configured","رسوم الشحن محددة")</li>
-<li class="py-2" data-setup-step="calendar" data-ready="@(Model.CalendarConfirmed?"true":"false")"><a asp-action="DeliverySettings" asp-fragment="working-calendar">@T("Working calendar","تقويم العمل")</a> — @State(Model.CalendarConfirmed)</li>
-<li class="py-2" data-setup-step="tailors">
-@if(ViewData["CanManageTailors"] is true){<a asp-controller="FreshTailors" asp-action="Index">@T("Tailor and capacity","الخياطون والطاقة الإنتاجية")</a>}else{<span>@T("Tailor and capacity","الخياطون والطاقة الإنتاجية")</span>}
- — @Model.SkilledTailors / @Model.ActiveTailors @T("active tailors with configured skills and minutes","خياطون نشطون بمهارات ودقائق محددة").
-@if(ViewData["CanManageUsers"] is true){<a asp-controller="FreshAuth" asp-action="Staff" class="ms-2">@T("Manage staff","إدارة الموظفين")</a>}
-</li>
-<li class="py-2" data-setup-step="confirm" data-ready="@(bookingReady?"true":"false")"><a href="#review-setup">@T("Review and confirm","مراجعة وتأكيد")</a> — @State(bookingReady)</li>
-<li class="py-2" data-setup-step="start" data-ready="@(bookingReady?"true":"false")">
-@if(bookingReady&&ViewData["CanBook"] is true){<a asp-controller="FreshPos" asp-action="Booking" class="btn btn-success" data-start-pos="true">@T("Start POS","بدء نقطة البيع")</a>}else{<span>@T("Start POS (requires confirmed setup and booking permission)","بدء نقطة البيع (يتطلب إعداداً مؤكداً وصلاحية الحجز)")</span>}
-</li>
-</ol>
-<p class="small mb-0">@T("Unconfigured shipping rates block shipping to those destinations; missing production capacity blocks affected made-to-order bookings. A confirmed shop can still accept eligible pickup orders.","رسوم الشحن غير المحددة تمنع الشحن للوجهات المعنية؛ نقص الطاقة يمنع حجوزات التفصيل المتأثرة. يمكن للمتجر المؤكد قبول طلبات الاستلام المؤهلة.")</p>
-</div>
-<div class="fresh-kpi-grid mb-3" data-setup-readiness="true">
-<div class="fresh-kpi"><small>@(ar?"رمز المتجر":"Store code")</small><strong>@Model.StoreCode</strong></div>
-<div class="fresh-kpi"><small>@(ar?"تقويم العمل":"Working calendar")</small><strong>@(Model.CalendarConfirmed?(ar?"مؤكد":"Confirmed"):(ar?"غير مؤكد":"Not confirmed"))</strong><a asp-action="DeliverySettings">@(ar?"مراجعة":"Review")</a></div>
-<div class="fresh-kpi"><small>@(ar?"نقطة البيع الحالية":"Configured terminal")</small><strong data-terminal-ready="@(Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode)?"true":"false")">@(Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode)?Model.ConfiguredCode:(ar?"غير مهيأة":"Not configured"))</strong></div>
-</div>
-<p>@(Model.SetupComplete?(ar?"تم تأكيد الإعداد":"Setup confirmed"):(ar?"الإعداد غير مؤكد":"Setup not confirmed"))</p>
 <h2 id="shop-profile" class="h5 mt-4">@T("Shop profile","بيانات المتجر")</h2>
 <p class="small">@T("Currency: KWD · Time zone: Kuwait (UTC+3)","العملة: KWD · توقيت الكويت (UTC+3)")</p>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="store">
@@ -59,7 +31,7 @@
 <p class="small text-secondary mt-2">@(ar?"تستخدم الطباعة بيانات المتجر الحالية دون تغيير مبالغ الطلبات السابقة.":"Prints use current shop details; historical order amounts remain unchanged.")</p>
 </form>
 <h2 id="pos-terminals" class="h5 mt-4">@(ar?"نقاط البيع":"POS terminals")</h2>
-<p>@(ar?"نقطة البيع المحددة في إعداد التطبيق":"POS selected in application configuration"): <strong>@Model.ConfiguredCode</strong></p>
+<p>@(ar?"نقطة البيع المحددة في إعداد التطبيق":"POS selected in application configuration"): <strong data-terminal-ready="@(terminalReady?"true":"false")">@(terminalReady?Model.ConfiguredCode:T("Not configured","غير مهيأة"))</strong></p>
 @foreach(var row in Model.Terminals){
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" class="border-bottom py-2" data-terminal="@row.Code">
 <input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="3"/><input type="hidden" name="terminalId" value="@row.Id"/>
@@ -82,12 +54,5 @@
 <button class="btn btn-primary">@(ar?"إضافة":"Add")</button>
 </form>
 <p class="small mt-2">@(ar?"رمز نقطة البيع ثابت؛ استخدم رمزاً جديداً لإضافة نقطة بيع.":"POS codes are immutable. Add a new terminal for a new code; existing register history is preserved.")</p>
-<h2 id="review-setup" class="h5 mt-4">@T("Review and confirm","مراجعة وتأكيد")</h2>
-<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="confirm" class="mt-3">
-<input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="4"/>
-<p>@(Model.CalendarConfirmed?(ar?"تم تأكيد التقويم":"Calendar confirmed"):(ar?"التقويم غير مؤكد":"Calendar not confirmed"))</p>
-<label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد إعداد المتجر ونقطة البيع":"I confirm the shop and POS configuration")</label>
-<button class="btn btn-success d-block mt-2" disabled="@(!Model.CalendarConfirmed||!Model.Terminals.Any(x=>x.Active&&x.Code==Model.ConfiguredCode))">@(ar?"تأكيد":"Confirm setup")</button>
-</form>
 <a asp-action="DeliverySettings" class="mt-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
 </section>
