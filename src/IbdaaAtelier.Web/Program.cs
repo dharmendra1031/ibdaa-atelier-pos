@@ -87,6 +87,13 @@ if (!freshOnly)
 }
 if (freshAuthEnabled)
 {
+    // Package-relative image storage survives extracting the application to a new folder.
+    var imageDirectory = builder.Configuration["FreshAuth:ImageDirectory"];
+    if (string.IsNullOrWhiteSpace(imageDirectory))
+        imageDirectory = "ProductImages";
+    if (!Path.IsPathFullyQualified(imageDirectory))
+        imageDirectory = Path.GetFullPath(imageDirectory, builder.Environment.ContentRootPath);
+    builder.Configuration["FreshAuth:ImageDirectory"] = imageDirectory;
     var authConnection = builder.Configuration.GetConnectionString("FreshAuth")
         ?? throw new InvalidOperationException("FreshAuth connection is required.");
     var lifecycleConnection = builder.Configuration.GetConnectionString("FreshLifecycle")
