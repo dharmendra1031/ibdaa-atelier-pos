@@ -85,3 +85,5 @@ User-directed POS workflow: automatic date under cart, Confirm opens tailor and 
 
 ## Client-approved invoice reference (2026-12-07)
 See [invoice visual reference](client-invoice-visual-reference.md). User requires matching Shop, Home Visit and Website customer invoice designs. Original image saved in private Library. Receipt correction remains OPEN until actual renders and physical printing are checked.
+
+Invoice design constraint: static RDLC files only, no runtime report manipulation or alternative rendering pipeline. See client invoice reference. Actual correction and render verification remain OPEN.
