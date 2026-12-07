@@ -210,6 +210,8 @@ public sealed class FreshCustomerService
         if(existing is null) return false;
         if(!version.SequenceEqual(Convert.FromBase64String(existing.Form.Version))) throw new FreshCustomerConflictException();
         var countryChanged=existing.Form.CountryCode!=f.CountryCode;
+        if (countryChanged && (existing.Form.CountryCode=="OM" || f.CountryCode=="OM") && !nationalIds.IsConfigured)
+            throw new ArgumentException("National ID changes are unavailable until the existing encryption key is restored.");
         byte[]? protectedId=null;
         if(countryChanged && f.CountryCode=="OM")
         {

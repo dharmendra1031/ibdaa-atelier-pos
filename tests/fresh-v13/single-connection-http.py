@@ -115,3 +115,19 @@ assert status == 200 and order["invoiceNumber"] in body
 status, _, body = request("/FreshAuth/Pos/Orders?search=" + urllib.parse.quote(order["invoiceNumber"]))
 assert status == 200 and order["invoiceNumber"] in body
 print("PASS: single-account booking, stock decrement, replay safety, KNET settlement, receipt and order readback.")
+
+# Missing historical encryption key cannot stop ordinary customer creation;
+# it must fail closed for new Oman National ID collection.
+customer_path = "/FreshAuth/Customers/Create"
+customer_form = {"Name": "CI Single Connection Kuwait", "Mobile": "98760199",
+                 "CountryCode": "KW", "fromPos": "true",
+                 "__RequestVerificationToken": form_token(customer_path)}
+status, _, body = request(customer_path, customer_form)
+assert status == 200, f"Kuwait customer creation: HTTP {status}"
+assert json.loads(body)["id"] > 0
+oman = dict(customer_form, Name="CI Single Connection Oman", Mobile="91234567",
+            CountryCode="OM", NationalId="12345678")
+status, _, body = request(customer_path, oman)
+assert status == 400 and "existing encryption key" in body
+assert not get_json("/FreshAuth/Pos/BookingCustomers?search=96891234567")
+print("PASS: missing historical key does not block Kuwait customer or POS; Oman National ID write rejected.")

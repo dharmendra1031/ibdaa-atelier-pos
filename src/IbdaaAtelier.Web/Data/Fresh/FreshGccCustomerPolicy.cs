@@ -76,15 +76,19 @@ public static class FreshGccCustomerPolicy
 // Envelope: version byte, 12-byte nonce, 16-byte tag, ciphertext. Dev only; rotation/recovery pending.
 public sealed class FreshNationalIdProtector
 {
-    private readonly byte[] key;
-    public FreshNationalIdProtector(string keyHex)
+    private readonly byte[]? key;
+    public bool IsConfigured => key is not null;
+    public FreshNationalIdProtector(string? keyHex)
     {
+        if (string.IsNullOrWhiteSpace(keyHex)) return;
         if (keyHex.Length != 64 || !keyHex.All(Uri.IsHexDigit))
             throw new InvalidOperationException("FreshAuth:NationalIdKey must contain the existing 256-bit key as 64 hexadecimal characters.");
         key = Convert.FromHexString(keyHex);
     }
     public byte[] Protect(string input)
     {
+        if (key is null)
+            throw new ArgumentException("National ID entry is unavailable until the existing encryption key is restored.");
         var data=Encoding.UTF8.GetBytes(FreshGccCustomerPolicy.Digits(input.Trim()));
         if(data.Length==0 || data.Length>256) throw new ArgumentException("National ID is required or too long.");
         try

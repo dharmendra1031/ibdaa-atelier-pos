@@ -118,8 +118,8 @@ if (freshAuthEnabled)
     FreshSqlConnection.ValidateSameDatabase(authConnection, lifecycleConnection, userConnection,
         customerConnection, catalogueConnection);
     var nationalIdKey = builder.Configuration["FreshAuth:NationalIdKey"];
-    if (string.IsNullOrWhiteSpace(nationalIdKey))
-        throw new InvalidOperationException("Configure the existing FreshAuth:NationalIdKey in appsettings.json.");
+    // Missing historical encryption configuration must not stop unrelated operations.
+    // National ID writes remain disabled until the original key is restored.
     builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
     builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
     builder.Services.AddSingleton(new FreshUserService(userConnection));
@@ -147,6 +147,8 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+if (freshAuthEnabled && string.IsNullOrWhiteSpace(app.Configuration["FreshAuth:NationalIdKey"]))
+    app.Logger.LogWarning("National ID changes are disabled until the existing encryption key is restored.");
 
 if (args.Contains("--bootstrap-admin", StringComparer.OrdinalIgnoreCase))
 {

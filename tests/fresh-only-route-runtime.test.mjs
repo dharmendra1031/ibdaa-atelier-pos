@@ -3,7 +3,6 @@ import { spawn, execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -34,7 +33,7 @@ test("Published runtime starts from a relocated folder using only appsettings.js
         assert.deepEqual(Object.keys(config.ConnectionStrings), ["AtelierDb"]);
         config.ConnectionStrings = { AtelierDb: fixtureConnection("sa") };
         config.FreshAuth = {
-            NationalIdKey: randomBytes(32).toString("hex"),
+            NationalIdKey: "",
             PosTerminalCode: "FIXTURE-POS",
             ImageDirectory: "ProductImages"
         };
