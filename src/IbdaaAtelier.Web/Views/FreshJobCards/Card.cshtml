@@ -43,7 +43,7 @@
 <button class="btn btn-outline-warning" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>
 </form>}
 <h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
-<table class="table table-sm"><tbody>@foreach(var m in Model.Measurements){<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td></tr>}</tbody></table>
+<table class="table table-sm"><tbody>@foreach(var m in Model.Measurements){<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td><td>@(m.Numeric.HasValue?IbdaaAtelier.Web.Data.Fresh.FreshMeasurementMethod.Label(m.Method,ar):"—")</td></tr>}</tbody></table>
 @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
 <h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
 <table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المصدر":"Source")</th><th>@(ar?"الكمية المخططة":"Planned quantity")</th><th>@(ar?"الاستهلاك الفعلي":"Actual shop usage")</th></tr></thead>

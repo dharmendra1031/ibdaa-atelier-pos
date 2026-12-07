@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus,DateTime OrderDue,bool Urgent);
-public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text);
+public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method);
 public sealed record FreshJobMaterial(string? Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal Quantity,bool CustomerSupplied,long Id,decimal ActualQuantity);
 public sealed record FreshConsumptionLot(long PlanId,long LotId,string Invoice,byte Unit,decimal Available,decimal Used);
 public sealed record FreshJobMaterialCost(string Code,long LotId,string Invoice,byte Unit,decimal Used,decimal Received,decimal LandedAmount,decimal ActualCost,long ItemId);
@@ -184,7 +184,7 @@ public sealed class FreshJobCardService
             {
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20)));
                 await rd.NextResultAsync(ct);
-                while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4)));
+                while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4),rd.IsDBNull(5)?null:rd.GetByte(5)));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))materials.Add(new(Optional(rd,0),rd.GetString(1),Optional(rd,2),Optional(rd,3),Optional(rd,4),rd.GetByte(5),rd.GetDecimal(6),rd.GetBoolean(7),rd.GetInt64(8),rd.GetDecimal(9)));
                 await rd.NextResultAsync(ct);

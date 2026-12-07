@@ -64,7 +64,7 @@ BEGIN
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
  WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND (@item IS NULL OR i.OrderItemId=@item) AND (@before IS NULL OR i.OrderItemId<@before)
  ORDER BY i.OrderItemId DESC;
- SELECT m.MeasurementName,m.MeasurementNameAr,m.Unit,m.NumericValue,m.TextValue
+ SELECT m.MeasurementName,m.MeasurementNameAr,m.Unit,m.NumericValue,m.TextValue,m.MeasurementMethod
  FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.MeasurementId;
  SELECT m.MaterialCode,m.Name,m.NameAr,m.Colour,m.ColourAr,m.StockUnit,m.PlannedQuantity,CONVERT(bit,CASE WHEN m.MaterialId IS NULL THEN 1 ELSE 0 END),m.OrderItemMaterialId,CONVERT(decimal(28,3),COALESCE(a.Used,0))

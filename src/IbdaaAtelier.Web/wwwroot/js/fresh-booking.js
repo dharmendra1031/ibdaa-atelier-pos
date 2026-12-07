@@ -119,7 +119,12 @@
  else guide.textContent=t('Confirm the garment measurement method and units with the customer. Use the configured product measurements.','تحقق من طريقة القياس ووحداته مع العميل واستخدم قياسات المنتج المحددة.');
  el('item-fields').append(guide);
  }
- for(const m of item.fields){const input=document.createElement(m.type===3?'select':'input');input.id='measurement-'+m.id;input.required=m.required;if(m.type===1){input.type='number';input.step='0.01';input.min=m.min??0;if(m.max!==null)input.max=m.max;input.value=m.suggested??'';}else if(m.type===3){option(input,'','—');for(const c of m.choices)option(input,c,c);}else input.maxLength=500;field(name(m)+' '+(m.unit||'')+(m.required?' *':''),input);}renderMaterials();sync();}
+ for(const m of item.fields){const input=document.createElement(m.type===3?'select':'input');input.id='measurement-'+m.id;input.required=m.required;if(m.type===1){input.type='number';input.step='0.01';input.min=m.min??0;if(m.max!==null)input.max=m.max;input.value=m.suggested??'';}else if(m.type===3){option(input,'','—');for(const c of m.choices)option(input,c,c);}else input.maxLength=500;field(name(m)+' '+(m.unit||'')+(m.required?' *':''),input);
+ if(m.type===1){const method=document.createElement('select');method.id='method-'+m.id;method.dataset.measurementMethod=String(m.id);
+ option(method,'',t('Not recorded / not applicable','غير مسجلة / لا تنطبق'));
+ option(method,'1',t('Body measurement','قياس الجسم'));option(method,'2',t('Flat garment measurement','قياس الثوب مفروداً'));
+ field(t('Measurement method: ','طريقة القياس: ')+name(m),method);}
+ }renderMaterials();sync();}
  async function loadItem(size){const version=++loadVersion;item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';render();try{if(!products.value){render();return;}const args={id:products.value};if(size)args.sizeId=size;const next=await get(root.dataset.item,args);if(version===loadVersion){item=next;render();if(next.product.type!==1){try{const rows=await get(root.dataset.materials,{id:next.product.id});if(version===loadVersion){materialRows=rows;renderMaterials();}}catch{if(version===loadVersion){materialFailed=true;renderMaterials();}}}}}catch(e){if(version===loadVersion)message(e.message);}}
  products.onchange=()=>loadItem('');
  el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain)return;if(cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
@@ -129,7 +134,8 @@
  if(!Number.isFinite(n)||n<0||Math.abs(n*1000-Math.round(n*1000))>0.000001||(row.unit!==1&&!Number.isInteger(n))){message(t('Invalid material quantity.','كمية مواد غير صالحة'));return;}if(n>0)materials.push({materialId:row.id,customerFabric:null,quantity:n});}
  if(customerFabric.trim()||customerMeters){const n=Number(customerMeters);if(!customerFabric.trim()||!Number.isFinite(n)||n<=0||Math.abs(n*1000-Math.round(n*1000))>0.000001){message(t('Enter customer fabric description and metres.','أدخل وصف القماش وطوله'));return;}materials.push({materialId:null,customerFabric:customerFabric.trim(),quantity:n});}
  if(materials.length>50){message(t('Maximum 50 materials per item.','الحد ٥٠ مادة'));return;}}
- const measurements=item.fields.map(m=>({id:m.id,value:el('measurement-'+m.id).value.trim()})).filter(m=>m.value);
+ const measurements=item.fields.map(m=>{const value=el('measurement-'+m.id).value.trim(),method=m.type===1?el('method-'+m.id)?.value:'';
+ return {id:m.id,value,...(method?{method:Number(method)}:{})};}).filter(m=>m.value);
  cart.push({productId:item.product.id,quantity:Number(el('line-qty').value),sizeId:Number(el('line-size').value)||null,colourId:Number(el('line-colour').value)||null,quotedPrice:item.product.price,measurements,materials:materials.length?materials:null,label:name(item.product)});invalidateQuote();drawCart();};
  const bookingForm=el('book-form');
  function payloadForm(){const form=new FormData(bookingForm);form.set('customerId',customer.value);form.set('payload',JSON.stringify(cart.map(({label,...line})=>line)));return form;}

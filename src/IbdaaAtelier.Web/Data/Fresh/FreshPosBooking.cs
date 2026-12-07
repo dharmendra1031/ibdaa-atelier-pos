@@ -4,7 +4,19 @@ using System.Text.Json.Serialization;
 using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
-public sealed record FreshBookingMeasurement(int Id,string Value);
+// Explicitly recorded on the measurement snapshot; null remains unknown for legacy orders.
+public sealed record FreshBookingMeasurement(int Id,string Value,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] byte? Method=null);
+public static class FreshMeasurementMethod
+{
+    public static string Label(byte? method,bool ar)=>method switch
+    {
+        1=>ar?"قياس الجسم":"Body measurement",
+        2=>ar?"قياس الثوب مفروداً":"Flat garment measurement",
+        null=>ar?"غير مسجلة":"Not recorded",
+        _=>ar?"طريقة غير معروفة":"Unknown method"
+    };
+}
 public sealed record FreshBookingMaterial(int? MaterialId,string? CustomerFabric,decimal Quantity);
 public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FreshBookingMaterial[]? Materials=null);
@@ -38,7 +50,7 @@ public sealed partial class FreshProductService
         catch(JsonException){throw new ArgumentException("Invalid cart.");}
         if(lines.Length is <1 or >20||lines.Any(l=>l is null||l.ProductId<=0||l.Quantity is <1 or >20||l.SizeId is <=0||l.ColourId is <=0||
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
-            l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500)||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
+            l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
             throw new ArgumentException("Invalid cart.");
         foreach(var line in lines)
         {

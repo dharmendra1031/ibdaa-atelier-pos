@@ -4,6 +4,10 @@ IF @order IS NULL OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=118)
 IF NOT EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order AND CustomerMobile='+96598760001' AND GrandTotal=61.500 AND SalesChannel=1 AND FulfillmentType=1 AND InvoiceNumber LIKE 'IBD-S-%' AND ISJSON(InvoiceSnapshotJson)=1) THROW 52523,'Order mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.OrderItems WHERE OrderId=@order AND Quantity=6 AND UnitPrice=5.125 AND RequiredWorkMinutes=180 AND AssignedTailorId=@tailor)<>2 THROW 52524,'Items mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId WHERE i.OrderId=@order AND m.NumericValue=100.25 AND m.Unit='cm')<>2 THROW 52525,'Measurements mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId WHERE i.OrderId=@order AND m.MeasurementMethod=1)<>1
+ OR (SELECT COUNT(*) FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId WHERE i.OrderId=@order AND m.MeasurementMethod=2)<>1
+ THROW 52525,'Measurement method snapshot mismatch',1;
+PRINT 'MEASUREMENT METHOD SQL PASS: body and flat garment methods saved on separate order items.';
 IF (SELECT SUM(CONVERT(int,r.ReservedMinutes)) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order)<>360 THROW 52526,'Reservation total mismatch',1;
 IF EXISTS(SELECT WorkDate FROM dbo.ProductionReservations WHERE TailorId=@tailor AND Status IN(1,2) GROUP BY WorkDate HAVING SUM(CONVERT(int,ReservedMinutes))>30) THROW 52527,'Capacity oversold',1;
 IF EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId CROSS JOIN dbo.ShopSettings s WHERE i.OrderId=@order AND (EXISTS(SELECT 1 FROM OPENJSON(JSON_QUERY(s.SettingsJson,'$.holidays')) WHERE TRY_CONVERT(date,[value],23)=r.WorkDate) OR EXISTS(SELECT 1 FROM OPENJSON((SELECT LeaveJson FROM dbo.Users WHERE UserId=@tailor)) WHERE TRY_CONVERT(date,[value],23)=r.WorkDate))) THROW 52528,'Holiday or leave reserved',1;

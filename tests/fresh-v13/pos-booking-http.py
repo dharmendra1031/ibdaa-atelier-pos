@@ -73,12 +73,13 @@ s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?categoryId="+str(p["categoryId"])
 check(s==200 and all(x["id"]<category_products[-1]["id"] for x in json.loads(body)),"POS cursor pagination")
 s,_,body=req(b,"/FreshAuth/Pos/BookingItem?id="+str(p["id"]))
 check(s==200,"Booking item");item=json.loads(body);m=item["fields"][0]["id"]
-line={"productId":p["id"],"quantity":6,"sizeId":None,"colourId":None,"quotedPrice":p["price"],"measurements":[{"id":m,"value":"100.25"}]}
-form={"requestKey":str(uuid.uuid4()),"customerId":customers[0]["id"],"payload":json.dumps([line,line]),"__RequestVerificationToken":token(page)}
+line={"productId":p["id"],"quantity":6,"sizeId":None,"colourId":None,"quotedPrice":p["price"],"measurements":[{"id":m,"value":"100.25","method":2}]}
+form={"requestKey":str(uuid.uuid4()),"customerId":customers[0]["id"],"payload":json.dumps([line,dict(line,measurements=[{"id":m,"value":"100.25","method":1}])]),"__RequestVerificationToken":token(page)}
 path="/FreshAuth/Pos/Book"
 check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[])])))[0]==400,"Missing measurement accepted")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,quotedPrice=1)])))[0]==400,"Tampered price accepted")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"value":"200"}])])))[0]==400,"Out of range accepted")
+check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"value":"100.25","method":9}])])))[0]==400,"Invalid method accepted")
 check(req(b,path,{"requestKey":form["requestKey"]})[0]==400,"Booking CSRF")
 s,_,body=req(b,path,dict(form,preview="true"));check(s==200,"Delivery preview: "+body[:200]);preview=json.loads(body)
 check(preview["id"]==0 and not preview["invoiceNumber"] and len(preview["lineDates"])==2 and preview["quote"],"Preview shape")

@@ -65,14 +65,17 @@ BEGIN
  OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.sizeId AND OptionType=1 AND IsActive=1))
  OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.colourId AND OptionType=2 AND IsActive=1)))
  THROW 52501,'Product or price changed; reload cart',1;
- DECLARE @values TABLE(n int,id int,val nvarchar(500),PRIMARY KEY(n,id));
+ DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
  IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],'$.id')) IS NULL OR JSON_VALUE(j.[value],'$.value') IS NULL OR LEN(JSON_VALUE(j.[value],'$.value'))>500)
  THROW 52501,'Invalid measurement input',1;
  IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j GROUP BY l.n,JSON_VALUE(j.[value],'$.id') HAVING COUNT(*)>1) THROW 52501,'Duplicate measurement',1;
- INSERT @values SELECT l.n,CONVERT(int,JSON_VALUE(j.[value],'$.id')),LTRIM(RTRIM(JSON_VALUE(j.[value],'$.value'))) FROM @lines l CROSS APPLY OPENJSON(l.measurements) j;
+ IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j CROSS APPLY OPENJSON(j.[value]) m
+ WHERE m.[key] COLLATE Latin1_General_100_BIN2=N'method' AND m.[type]<>0 AND (m.[type]<>2 OR m.[value] NOT IN(N'1',N'2')))
+ THROW 52501,'Invalid measurement method',1;
+ INSERT @values SELECT l.n,CONVERT(int,JSON_VALUE(j.[value],'$.id')),LTRIM(RTRIM(JSON_VALUE(j.[value],'$.value'))),TRY_CONVERT(tinyint,JSON_VALUE(j.[value],'$.method')) FROM @lines l CROSS APPLY OPENJSON(l.measurements) j;
  IF EXISTS(SELECT 1 FROM @values v JOIN @lines l ON l.n=v.n JOIN dbo.Products p ON p.ProductId=l.product
  LEFT JOIN dbo.MeasurementDefinitions m ON m.MeasurementId=v.id AND m.IsActive=1 AND (m.ProductId=p.ProductId OR (m.ProductId IS NULL AND m.CategoryId=p.CategoryId))
- WHERE m.MeasurementId IS NULL OR v.val=N'' OR
+ WHERE m.MeasurementId IS NULL OR v.val=N'' OR (v.method IS NOT NULL AND (m.InputType<>1 OR v.method NOT IN(1,2))) OR
  (m.InputType=1 AND (TRY_CONVERT(decimal(9,2),v.val) IS NULL OR TRY_CONVERT(decimal(38,10),v.val) IS NULL OR TRY_CONVERT(decimal(38,10),v.val)<>TRY_CONVERT(decimal(9,2),v.val) OR TRY_CONVERT(decimal(9,2),v.val)<0 OR TRY_CONVERT(decimal(9,2),v.val)<m.MinValue OR TRY_CONVERT(decimal(9,2),v.val)>m.MaxValue))
  OR (m.InputType=3 AND NOT EXISTS(SELECT 1 FROM OPENJSON(m.OptionsJson) WHERE [type]=1 AND [value] COLLATE Latin1_General_100_BIN2=v.val COLLATE Latin1_General_100_BIN2)))
  THROW 52501,'Invalid or foreign measurement',1;
@@ -178,8 +181,8 @@ BEGIN
    IF @type=1 EXEC dbo.FreshIssueReadyMade @actor,@item;
    DECLARE @plan nvarchar(max)=(SELECT materials FROM @lines WHERE n=@n);
    IF @plan IS NOT NULL AND EXISTS(SELECT 1 FROM OPENJSON(@plan)) EXEC dbo.FreshSaveOrderMaterialPlan @item,@plan;
-   INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,InputType,NumericValue,TextValue)
-   SELECT @item,m.MeasurementId,m.Name,m.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
+   INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,InputType,NumericValue,TextValue)
+   SELECT @item,m.MeasurementId,m.Name,m.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,v.method,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
    FROM @values v JOIN dbo.MeasurementDefinitions m ON m.MeasurementId=v.id WHERE v.n=@n;
    INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes) SELECT @item,tailor,day,minutes FROM @planned WHERE n=@n;
    SET @n+=1;
