@@ -393,7 +393,7 @@ with sync_playwright() as pw:
     measurement = pos.locator("#item-fields input[id^=measurement-]").first
     expect(measurement).to_be_visible()
     measurement.fill("101.25")
-    pos.locator("[data-measurement-method]").first.select_option("2")
+    pos.locator("#common-method").select_option("2")
     expect(pos.locator("#add-line")).to_be_enabled()
     pos.locator("#add-line").click()
     expect(pos.locator("#cart-total")).to_have_text("5.125")
