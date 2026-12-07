@@ -1,0 +1,23 @@
+# Client-approved customer invoice visual reference
+User directive, 2026-12-07: reproduce the supplied image as closely as possible ("same to same") for customer invoices. Do not redesign.
+Original image saved privately in ChatGPT Library as **IBDAA Atelier - Client Invoice Reference.webp** (original attachment 1000052111.jpg; actual WebP). SHA-256 of mounted original: e2a76b13c805ffc32078ed0cecf2db487bc97f30b88a031d411b31f68b847835. Original image is not embedded in this repository.
+## Common design
+- Use the existing English 80 mm receipt requirement; match reference composition, spacing, type hierarchy, logo/monogram and rules. Channel tint for color/PDF, legible monochrome thermal equivalent.
+- Top centered IA monogram, IBDAA ATELIER, Mariam Commercial Center, 4th Floor / Mubarakiya Souq, Kuwait.
+- Full-width channel label; invoice no., date/time in Kuwait, channel and channel-specific metadata; then customer and phone separated by dashed lines.
+- Item columns Item | Size | Qty | Price | Total; name bold, colour on second line if applicable, long names wrap. Monetary amounts three decimals, total with KD.
+- Subtotal, applicable shipping, prominent TOTAL, payment method and boxed payment status; reflect actual committed ledger, not sample values. Never invent a gateway or payment confirmation.
+- Center functional website QR for ibdaaatelier.com, text "ibdaaatelier.com", "Scan to visit our website", dashed line, "WhatsApp 00965 98713551", "Home delivery • Delivery to GCC countries", "Thank you for choosing IBDAA Atelier".
+## Channel variations
+| Field | SHOP | HOME VISIT | WEBSITE |
+|---|---|---|---|
+| Header | pale blue gray | pale rose | pale cream |
+| Channel strip | navy / white | burgundy / white, diagonal texture | gold / dark text, outlined |
+| Invoice prefix | IBD-S- | IBD-H- | IBD-W- |
+| Metadata | Location, Cashier | Area, Tailor | Cashier (reference says Online) |
+| Total panel | pale blue gray | pale rose | pale cream |
+| Payment illustration | Cash / Paid | KNET link / Paid | Online (Tap), supported instrument text / Pending |
+| Shipping illustration | absent | absent | Free |
+Actual names, dates, prices, location/area, assignments, payment and shipping must come from authorized invoice data/snapshots; never hardcode illustrative customer records or mark payment Paid unless ledger supports it. Multiple assigned tailors, partial payment, and unavailable metadata need faithful layout handling without making up data. Do not print internal material/labour costs, measurement details or separate discount/refund ledger lines on the customer invoice. Keep financial accounting intact. Do not introduce new database tables solely for styling.
+## Acceptance (OPEN)
+Match three channel renders against original image, verify QR scan, page width, line wrapping, payment/status/shipping, no clipping and correct historical snapshot. Check HTML preview and actual RDLC output, PDF and physical 80mm print separately. Do not claim exact color on monochrome thermal hardware. Use original logo asset if available; do not use screenshot as a static invoice or reproduce sample customer data. This commit records reference only; implementation and visual verification pending.

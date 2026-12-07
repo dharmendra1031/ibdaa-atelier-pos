@@ -82,3 +82,6 @@ POS correction batch 02: mapped-material display and searchable extras; read-onl
 POS correction batch 03: isolate ready-made validation from early tailoring initialization, show quote allocation and subtotal/shipping; payment amount shortcuts and cash change. Batch 02 integration regression not yet verified fixed; see focused POS audit.
 
 User-directed POS workflow: automatic date under cart, Confirm opens tailor and payment dialog; explicit advance/unpaid/full payment, existing booking and ledger APIs; no new tables. CI pending. Known payment rejection must continue existing invoice, never book again. Refresh recovery remains open.
+
+## Client-approved invoice reference (2026-12-07)
+See [invoice visual reference](client-invoice-visual-reference.md). User requires matching Shop, Home Visit and Website customer invoice designs. Original image saved in private Library. Receipt correction remains OPEN until actual renders and physical printing are checked.
