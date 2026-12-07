@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using IbdaaAtelier.Web.Controllers;
 using IbdaaAtelier.Web.Data;
 using IbdaaAtelier.Web.Data.Fresh;
 using IbdaaAtelier.Web.Models.Security;
@@ -14,7 +17,10 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllersWithViews();
+var mvc = builder.Services.AddControllersWithViews();
+if (builder.Configuration.GetValue<bool>("FreshAuth:FreshOnly"))
+    mvc.ConfigureApplicationPartManager(manager =>
+        manager.FeatureProviders.Add(new FreshOnlyControllerFeatureProvider()));
 builder.Services.AddDbContext<AtelierDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("AtelierDb")));
 builder.Services.AddScoped<IPasswordHasher<ShopUser>, PasswordHasher<ShopUser>>();
@@ -200,8 +206,35 @@ if (freshAuthEnabled)
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapControllerRoute(
-    name: "default",
-    pattern: "{controller=Home}/{action=Index}/{id?}");
+if (!freshOnly)
+    app.MapControllerRoute(
+        name: "default",
+        pattern: "{controller=Home}/{action=Index}/{id?}");
 
 app.Run();
+
+internal sealed class FreshOnlyControllerFeatureProvider : IApplicationFeatureProvider<ControllerFeature>
+{
+    private static readonly HashSet<Type> Allowed = new()
+    {
+        typeof(FreshAuthController),
+        typeof(FreshCustomersController),
+        typeof(FreshInventoryController),
+        typeof(FreshJobCardsController),
+        typeof(FreshMaterialsController),
+        typeof(FreshPosController),
+        typeof(FreshProductMaterialsController),
+        typeof(FreshProductsController),
+        typeof(FreshPurchasesController),
+        typeof(FreshTailorsController)
+    };
+
+    public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
+    {
+        for (int i = feature.Controllers.Count - 1; i >= 0; i--)
+        {
+            if (!Allowed.Contains(feature.Controllers[i].AsType()))
+                feature.Controllers.RemoveAt(i);
+        }
+    }
+}
