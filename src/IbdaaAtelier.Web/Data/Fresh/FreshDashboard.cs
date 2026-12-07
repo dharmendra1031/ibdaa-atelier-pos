@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshDashboardOrder(string Invoice,DateTime Due,byte Status,byte Channel,bool Ready);
-public sealed record FreshDashboard(bool AllOrders,long? TodayOrders,long? OpenOrders,long? DueOrders,long? ReadyOrders,long? AssignedJobs,long? QcJobs,decimal? TodayNetCollection,decimal? Outstanding,IReadOnlyList<FreshDashboardOrder> Recent);
+public sealed record FreshDashboard(bool AllOrders,long? TodayOrders,long? OpenOrders,long? DueOrders,long? ReadyOrders,long? AssignedJobs,long? QcJobs,decimal? TodayNetCollection,decimal? Outstanding,IReadOnlyList<FreshDashboardOrder> Recent,long? NewJobs,long? Approaching,long? Overdue,IReadOnlyList<FreshDashboardOrder> DueAlerts);
 
 public sealed partial class FreshProductService
 {
@@ -18,16 +18,18 @@ public sealed partial class FreshProductService
         {
             await using var cmd=new SqlCommand("dbo.FreshDashboard",conn,tx){CommandType=CommandType.StoredProcedure};
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
-            var rows=new List<FreshDashboardOrder>();
+            var rows=new List<FreshDashboardOrder>();var alerts=new List<FreshDashboardOrder>();
             FreshDashboard result;
             await using(var reader=await cmd.ExecuteReaderAsync(ct))
             {
                 if(!await reader.ReadAsync(ct))throw new InvalidOperationException("Missing dashboard summary.");
                 long? Count(int i)=>reader.IsDBNull(i)?null:reader.GetInt64(i);
                 decimal? Money(int i)=>reader.IsDBNull(i)?null:reader.GetDecimal(i);
-                result=new(reader.GetBoolean(0),Count(1),Count(2),Count(3),Count(4),Count(5),Count(6),Money(7),Money(8),rows);
+                result=new(reader.GetBoolean(0),Count(1),Count(2),Count(3),Count(4),Count(5),Count(6),Money(7),Money(8),rows,Count(9),Count(10),Count(11),alerts);
                 await reader.NextResultAsync(ct);
                 while(await reader.ReadAsync(ct))rows.Add(new(reader.GetString(0),reader.GetDateTime(1),reader.GetByte(2),reader.GetByte(3),reader.GetBoolean(4)));
+                await reader.NextResultAsync(ct);
+                while(await reader.ReadAsync(ct))alerts.Add(new(reader.GetString(0),reader.GetDateTime(1),reader.GetByte(2),reader.GetByte(3),reader.GetBoolean(4)));
             }
             await tx.CommitAsync(ct);return result;
         }

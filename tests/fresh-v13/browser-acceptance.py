@@ -32,6 +32,7 @@ with sync_playwright() as pw:
     page = owner.new_page()
     goto(page, "/FreshAuth/Workspace")
     expect(page.locator("[data-dashboard-orders=true]")).to_be_visible()
+    expect(page.locator("[data-delivery-alerts=true]")).to_be_visible()
     capture(page, "01-owner-dashboard.png")
 
     goto(page, "/FreshAuth/Products/Index?search=IBD-WEB-001")
@@ -117,6 +118,8 @@ with sync_playwright() as pw:
     job = tailor.new_page()
     goto(job, "/FreshAuth/Workspace")
     expect(job.locator("[data-dashboard-tailor=true]")).to_be_visible()
+    expect(job.locator("[data-new-job-alert=true]")).to_be_visible()
+    expect(job.locator("[data-delivery-alerts=true]")).to_have_count(0)
     expect(job.locator('[data-kpi="collection"]')).to_have_count(0)
     capture(job, "06-tailor-dashboard.png")
     goto(job, "/FreshAuth/JobCards/Index")
@@ -194,6 +197,7 @@ with sync_playwright() as pw:
     assigned.get_by_role("link").click()
     expect(job.locator("[data-job-card]")).to_contain_text("101.25")
     card_path = job.url.removeprefix(BASE)
+    expect(job.locator("[data-production-status]")).to_have_attribute("data-production-status","1")
     for next_stage in (2, 3, 4):
         with job.expect_navigation(wait_until="domcontentloaded"):
             job.locator("[data-production-update=true] button").click()

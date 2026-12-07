@@ -66,11 +66,14 @@ for b in (owner,cashier):
     check(s==200 and 'data-dashboard-invoice="'+ready_order["invoiceNumber"]+'"' in body,"Recent order dashboard")
     check(re.search(r'data-kpi="open-orders">[1-9][0-9]*</strong>',body) is not None,"Live open orders")
     check('data-kpi="collection"' in body and 'data-kpi="outstanding"' in body,"Financial KPIs")
+    check('data-delivery-alerts="true"' in body and 'data-kpi="approaching"' in body and 'data-kpi="overdue"' in body,"Scoped delivery alerts")
 tailor=client(".tailor")
 s,body=req(tailor,"/FreshAuth/Workspace")
 check(s==200 and 'data-dashboard-tailor="true"' in body and 'data-kpi="assigned"' in body,"Tailor workload")
 check('data-dashboard-invoice=' not in body and 'data-kpi="collection"' not in body and 'data-kpi="outstanding"' not in body,"Tailor dashboard financial isolation")
-print("DASHBOARD HTTP PASS: real orders, scoped financial totals and isolated tailor workload.")
+check('data-new-job-alert="true"' in body and re.search(r'data-kpi="new-jobs">[1-9][0-9]*</strong>',body) is not None,"New assigned jobs alert")
+check('data-delivery-alerts=' not in body,"Tailor sees shop-wide delivery alerts")
+print("DASHBOARD HTTP PASS: real orders, scoped financial totals, new assigned jobs and delivery alerts; isolated tailor workload.")
 
 # Actual invoice, date filtering and role isolation.
 for b in (owner,cashier):

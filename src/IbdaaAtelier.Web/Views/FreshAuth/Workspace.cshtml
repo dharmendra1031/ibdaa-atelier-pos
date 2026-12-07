@@ -8,6 +8,7 @@
  string Money(decimal amount)=>amount.ToString("0.000",CultureInfo.InvariantCulture);
  string Stage(FreshDashboardOrder o)=>o.Status switch{7=>ar?"ملغى":"Cancelled",6=>ar?"تم التسليم":"Delivered",4 or 5=>ar?"قيد الشحن":"Shipping",_=>o.Ready?(ar?"جاهز":"Ready"):(ar?"قيد التنفيذ":"In progress")};
  string Channel(byte channel)=>channel switch{1=>ar?"المحل":"Shop",2=>ar?"المنزل":"Home",3=>ar?"الموقع":"Website",_=>"—"};
+ var kuwaitToday=DateTime.UtcNow.AddHours(3).Date;
  var role=Model.Role.ToString();
  var roleLabel=ar?role switch{"Owner"=>"المالك","Admin"=>"المسؤول","Cashier"=>"أمين الصندوق","Tailor"=>"الخياط",_=>"غير متاح"}:role;
 }
@@ -33,9 +34,32 @@
 </div>
 </section>
 }
+@if(dashboard?.Approaching is long approaching && dashboard.Overdue is long overdue){
+<section class="card p-3 mb-4" data-delivery-alerts="true">
+<h2 class="h5">@(ar?"تنبيهات التسليم":"Delivery alerts")</h2>
+<div class="fresh-kpi-grid mb-2">
+<div class="fresh-kpi"><small>@(ar?"خلال يومين":"Due within 2 days")</small><strong data-kpi="approaching">@approaching</strong></div>
+<div class="fresh-kpi"><small>@(ar?"متأخر":"Overdue")</small><strong data-kpi="overdue">@overdue</strong></div>
+</div>
+@if(dashboard.DueAlerts.Count==0){<p class="text-secondary">@(ar?"لا توجد تنبيهات تسليم":"No delivery alerts.")</p>}
+else{
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"الفاتورة":"Invoice")</th><th>@(ar?"موعد التسليم":"Due date")</th><th>@(ar?"التنبيه":"Alert")</th></tr></thead><tbody>
+@foreach(var order in dashboard.DueAlerts){
+<tr data-due-invoice="@order.Invoice"><td>
+@if(FreshProductService.CanViewOrderRegister(Model)){<a asp-controller="FreshPos" asp-action="Orders" asp-route-search="@order.Invoice" dir="ltr">@order.Invoice</a>}else{<span dir="ltr">@order.Invoice</span>}
+</td><td dir="ltr">@order.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@(order.Due.Date<kuwaitToday?(ar?"متأخر":"Overdue"):(ar?"موعد قريب":"Approaching"))</td></tr>
+}
+</tbody></table></div>
+<small>@(ar?"أول ٣٠ طلباً حسب موعد التسليم":"First 30 orders by earliest due date")</small>
+}
+</section>}
 @if(dashboard?.AssignedJobs is long assigned){
 <section class="mb-4" data-dashboard-tailor="true">
 <h2 class="h5 mb-3">@(ar?"مهامي":"My assigned work")</h2>
+<div role="status" class="alert @(dashboard.NewJobs>0?"alert-warning":"alert-secondary")" data-new-job-alert="true">
+<strong data-kpi="new-jobs">@dashboard.NewJobs</strong> @(ar?"أعمال جديدة بانتظار الاستلام":"New assigned jobs awaiting receipt")
+<a asp-controller="FreshJobCards" asp-action="Index" class="ms-2">@(ar?"عرض أعمالي":"View my jobs")</a>
+</div>
 <div class="fresh-kpi-grid">
 <div class="fresh-kpi"><small>@(ar?"قيد العمل":"Open assigned jobs")</small><strong data-kpi="assigned">@assigned</strong></div>
 <div class="fresh-kpi"><small>@(ar?"بانتظار الفحص":"Awaiting QC")</small><strong data-kpi="qc">@dashboard.QcJobs</strong></div>
