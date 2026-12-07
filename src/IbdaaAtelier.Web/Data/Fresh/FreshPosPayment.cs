@@ -2,7 +2,13 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
-public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,decimal Received,decimal Outstanding,byte Status,byte Fulfillment,bool AllReady);
+public sealed record FreshPaymentItem(string Name,string NameAr,string Size,string Colour,int Quantity,decimal Total,byte Stage);
+public sealed record FreshPaymentEntry(byte Kind,byte Method,decimal Amount,DateTime At);
+public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,decimal Received,decimal Outstanding,byte Status,byte Fulfillment,bool AllReady)
+{
+    public IReadOnlyList<FreshPaymentItem> Items {get;init;}=[];
+    public IReadOnlyList<FreshPaymentEntry> Payments {get;init;}=[];
+}
 public sealed record FreshPaymentResult(long TransactionId,string Invoice,decimal Total,decimal Received,decimal Outstanding,bool Replayed);
 public sealed partial class FreshProductService
 {
@@ -39,7 +45,18 @@ public sealed partial class FreshProductService
         cmd.Parameters.Add("@invoice",SqlDbType.VarChar,30).Value=invoice.Trim().ToUpperInvariant();
         FreshPaymentOrder? row=null;
         await using(var rd=await cmd.ExecuteReaderAsync(ct))
-            if(await rd.ReadAsync(ct))row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetByte(5),rd.GetByte(6),rd.GetBoolean(7));
+        {
+            if(await rd.ReadAsync(ct))
+            {
+                row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetByte(5),rd.GetByte(6),rd.GetBoolean(7));
+                var items=new List<FreshPaymentItem>();var payments=new List<FreshPaymentEntry>();
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))items.Add(new(rd.GetString(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetInt32(4),rd.GetDecimal(5),rd.GetByte(6)));
+                await rd.NextResultAsync(ct);
+                while(await rd.ReadAsync(ct))payments.Add(new(rd.GetByte(0),rd.GetByte(1),rd.GetDecimal(2),rd.GetDateTime(3)));
+                row=row with{Items=items,Payments=payments};
+            }
+        }
         await tx.CommitAsync(ct);return row;
     }
     public async Task<FreshPaymentResult> CollectAsync(FreshAuthIdentity actor,Guid key,long order,string? terminal,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)

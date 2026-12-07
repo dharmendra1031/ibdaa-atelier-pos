@@ -56,6 +56,7 @@
 var lots=Model.Lots.Where(x=>x.PlanId==m.Id&&x.Available>0).ToList();
 @if(lots.Count==0){<p class="d-print-none">@m.Code — @(ar?"لا توجد دفعات متاحة":"No available lots")</p>}
 else{
+<details class="d-print-none mb-2" data-consume-panel="@m.Code"><summary class="btn btn-outline-primary">@m.Code — @(ar?"تسجيل الاستهلاك":"Record usage")</summary>
 <form method="post" asp-action="Consume" asp-antiforgery="true" data-consume="@m.Code" class="d-print-none border rounded p-3 mb-2">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="plan" value="@m.Id"/><input type="hidden" name="key" value="@Guid.NewGuid()"/>
 <strong>@m.Code — @m.Name</strong>
@@ -66,12 +67,13 @@ else{
 <label class="d-block">@(ar?"السبب":"Usage note")<input name="reason" class="form-control" maxlength="300" required/></label>
 <label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الخصم من المخزون":"Confirm stock deduction")</label>
 <button class="btn btn-primary mt-2">@(ar?"تسجيل الاستهلاك":"Post consumption")</button>
-</form>
+</form></details>
 }}
 <h2 class="h5 d-print-none">@(ar?"إرجاع المواد غير المستخدمة":"Return unused material to stock")</h2>
 @foreach(var m in Model.Materials.Where(x=>!x.CustomerSupplied)){
 var returnedLots=Model.Lots.Where(x=>x.PlanId==m.Id&&x.Used>0).ToList();
 if(returnedLots.Count>0){
+<details class="d-print-none mb-2" data-return-panel="@m.Code"><summary class="btn btn-outline-secondary">@m.Code — @(ar?"إرجاع المواد":"Return unused material")</summary>
 <form method="post" asp-action="Consume" asp-antiforgery="true" data-return-material="@m.Code" class="d-print-none border rounded p-3 mb-2">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="plan" value="@m.Id"/><input type="hidden" name="key" value="@Guid.NewGuid()"/><input type="hidden" name="restore" value="true"/>
 <strong>@m.Code — @m.Name</strong>
@@ -82,7 +84,7 @@ if(returnedLots.Count>0){
 <label class="d-block">@(ar?"سبب الإرجاع":"Return reason")<input name="reason" maxlength="300" class="form-control" required/></label>
 <label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد إعادة المادة الفعلية":"Confirm physically returned unused material")</label>
 <button class="btn btn-outline-primary mt-2">@(ar?"إرجاع للمخزون":"Return to stock")</button>
-</form>
+</form></details>
 }}}
 @if(Model.RecordedMaterialCost is decimal materialCost){
 <section class="border rounded p-3 mt-3 d-print-none" data-owner-cost="true">

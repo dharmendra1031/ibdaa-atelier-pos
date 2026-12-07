@@ -5,6 +5,7 @@ Previous batch 5a4731c: POS channel buttons, line editing, purchase row expansio
 ## Verified baseline
 Batch 02 `9dcd839`: 5/5 CI jobs passed: https://github.com/dharmendra1031/ibdaa-atelier-pos/actions/runs/47786279342 . This includes the previous POS browser regression. Visual approval is still separate.
 Batch 03: supplier/material optional-field grouping and listed-row search; collapsed supplier return and stock adjustment forms; job stage filtering; server-side order channel and payment filters. Acceptance pending.
+Batch 04: order payment workspace now includes scoped order items, production stages and payment history; cancelled orders no longer show paid in full. Compact production stock usage and return panels; actual posting rules unchanged. CI pending.
 ## Acceptance register
 | ID | Screen / issue | Status |
 |---|---|---|
@@ -52,10 +53,10 @@ Batch 03: supplier/material optional-field grouping and listed-row search; colla
 | T06 | Tailor job-permission eligibility | CODE |
 | T07-T08 | Manual assignment and reassignment | OPEN — business policy |
 | J01-J07 | Tailor dashboard, stage/search, job card, measurements, stage actions, overdue, image | OPEN — friendly dashboard and listed-job search/stage filter added |
-| MF01-MF10 | Consumption role, grouped material forms, readable lots, returns, labour, costing, QC queue, alteration language, post-delivery correction, errors | OPEN |
+| MF01-MF10 | Consumption role, grouped material forms, readable lots, returns, labour, costing, QC queue, alteration language, post-delivery correction, errors | OPEN — collapsed consumption/return panels added |
 | OR01 | Server-side order channel and payment filters | CODE |
-| OR02-OR03 | Consolidated order detail, view-only vs collection | OPEN |
-| PY01-PY03 | Invoice search/history/conflict recovery | OPEN — recovery button added |
+| OR02-OR03 | Consolidated order detail, view-only vs collection | OPEN — payment-authorized item/stage and transaction history added; read-only access unchanged |
+| PY01-PY03 | Invoice search/history/conflict recovery | OPEN — recovery button and transaction history added |
 | CR01-CR02 | Cash register movement and closed-register recovery | OPEN |
 | RC01-RC02 | Receipt rules and branding | OPEN |
 | SH01-SH05 | Address, COD, iCarry status, waybill, returned/failed resolution | OPEN |

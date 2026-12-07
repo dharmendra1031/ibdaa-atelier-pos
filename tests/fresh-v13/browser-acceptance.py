@@ -671,6 +671,8 @@ with sync_playwright() as pw:
 
     goto(page,card_path)
     usage=page.locator('form[data-consume="BROWSER-FABRIC"]')
+    expect(usage).to_be_hidden()
+    page.locator('[data-consume-panel="BROWSER-FABRIC"] summary').click()
     expect(usage).to_be_visible()
     expect(usage.locator("select[name=lot] option").first).to_contain_text("BROWSER-RECEIPT")
     usage.locator('[name=quantity]').fill("2.500")
@@ -684,6 +686,8 @@ with sync_playwright() as pw:
     expect(page.locator('[data-stock-code="BROWSER-FABRIC"]')).to_have_attribute("data-stock-balance","7.500")
     goto(page,card_path)
     unused=page.locator('form[data-return-material="BROWSER-FABRIC"]')
+    expect(unused).to_be_hidden()
+    page.locator('[data-return-panel="BROWSER-FABRIC"] summary').click()
     unused.locator('[name=quantity]').fill("0.500")
     unused.locator('[name=reason]').fill("Browser unused material")
     unused.locator('[name=confirmed]').check()
@@ -710,9 +714,14 @@ with sync_playwright() as pw:
 
     goto(pos, "/FreshAuth/Pos/Payment?" + urlencode({"invoice": new_invoice}))
     expect(pos.locator("[data-order-ready]")).to_have_attribute("data-order-ready","true")
+    expect(pos.locator("[data-payment-item=true]")).to_have_count(1)
+    expect(pos.locator("[data-payment-item=true]")).to_contain_text("5.125")
+    expect(pos.locator('[data-payment-entry="2.000"]')).to_have_count(1)
     expect(pos.locator("[data-handover=true]")).to_have_count(0)
     collect("3.125", "CI-BROWSER-BAL-" + new_invoice)
     expect(pos.locator("[data-handover=true]")).to_be_visible(timeout=10000)
+    expect(pos.locator('[data-payment-entry="3.125"]')).to_have_count(1)
+    expect(pos.locator('[data-payment-entry="2.000"]')).to_have_count(1)
     pos.locator('[data-handover=true] input[name=confirmed]').check()
     with pos.expect_navigation(wait_until="domcontentloaded"):
         pos.locator("[data-handover=true] button").click()
