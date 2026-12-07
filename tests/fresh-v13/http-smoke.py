@@ -149,7 +149,7 @@ class Inputs(HTMLParser):
         a=dict(attrs)
         if tag=="select" and a.get("name")=="CountryCode": self.in_country=True
         if tag=="option" and self.in_country and "selected" in a: self.fields["CountryCode"]=a.get("value","")
-        if tag=="input" and a.get("name") in ("CustomerId","Version","Name","NameAr","Mobile","AlternateMobile","Area","Block","Street","House","Apartment","AddressNotes","Notes","CountryCode","City","District","PostalCode","AdditionalNumber","ShortAddress","__RequestVerificationToken"):
+        if tag=="input" and a.get("name") in ("CustomerId","Version","Name","NameAr","Mobile","AlternateMobile","Area","Block","Street","House","Apartment","AddressNotes","Notes","CountryCode","OriginalCountryCode","City","District","PostalCode","AdditionalNumber","ShortAddress","__RequestVerificationToken"):
             self.fields[a["name"]]=a.get("value","")
     def handle_endtag(self,tag):
         if tag=="select": self.in_country=False
@@ -228,8 +228,8 @@ print("GCC CUSTOMER HTTP PASS: five additional countries, required addresses, Sa
 
 # Country correction on an existing customer, not duplicate creation. Preserve all later fixtures.
 s,_,body=req(b,"/FreshAuth/Customers/Index?search=98760002")
-row=next(row for row in re.findall(r"<tr\\b[^>]*>(.*?)</tr>",body,re.S) if "CI Second Customer" in row)
-edit_path=html.unescape(re.search(r'href="([^"]*/Edit\\?id=\\d+)"',row).group(1))
+row=next(row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI Second Customer" in row)
+edit_path=html.unescape(re.search(r'href="([^"]*/Edit\?id=\d+)"',row).group(1))
 original=edit_form()
 ae=dict(original,CountryCode="AE",Mobile="0501234001",City="CI City",District="CI District",Street="CI Street",House="10")
 s,_,body=req(b,"/FreshAuth/Customers/Edit",ae)
