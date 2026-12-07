@@ -39,7 +39,14 @@
  }
  for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.addEventListener('input',()=>input.setCustomValidity(''));input.addEventListener('blur',()=>phone(input));}
  for(const id of ['House','PostalCode','AdditionalNumber','ShortAddress'])field(id).addEventListener('input',e=>{if(country.value==='SA'){e.target.value=digits(e.target.value);if(id==='ShortAddress')e.target.value=e.target.value.toUpperCase();}});
- country.addEventListener('change',refresh);
+ country.addEventListener('change',()=>{
+  if(root.dataset.originalCountry){
+   for(const id of ['Area','Block','Street','House','Apartment','AddressNotes','City','District','PostalCode','AdditionalNumber','ShortAddress'])field(id).value='';
+  }
+  refresh();
+  // Never silently turn an old international number into a different subscriber's number.
+  phone(field('Mobile'));phone(field('AlternateMobile'));
+ });
  root.closest('form').addEventListener('submit',e=>{phone(field('Mobile'));phone(field('AlternateMobile'));if(!root.closest('form').reportValidity())e.preventDefault();},true);
  refresh();
  }

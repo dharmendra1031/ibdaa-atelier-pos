@@ -144,10 +144,15 @@ class Inputs(HTMLParser):
     def __init__(self):
         super().__init__()
         self.fields={}
+        self.in_country=False
     def handle_starttag(self,tag,attrs):
         a=dict(attrs)
+        if tag=="select" and a.get("name")=="CountryCode": self.in_country=True
+        if tag=="option" and self.in_country and "selected" in a: self.fields["CountryCode"]=a.get("value","")
         if tag=="input" and a.get("name") in ("CustomerId","Version","Name","NameAr","Mobile","AlternateMobile","Area","Block","Street","House","Apartment","AddressNotes","Notes","CountryCode","City","District","PostalCode","AdditionalNumber","ShortAddress","__RequestVerificationToken"):
             self.fields[a["name"]]=a.get("value","")
+    def handle_endtag(self,tag):
+        if tag=="select": self.in_country=False
 def edit_form():
     status,_,markup=req(b,edit_path)
     check(status==200,"Edit page inaccessible")
@@ -220,6 +225,33 @@ for country,phone,expected in [("SA","0512340001","+966512340001"),("AE","050123
     check(req(b,"/FreshAuth/Customers/Edit",current)[0]==302,"GCC edit failed: "+country)
     check(edit_form()["Name"]=="CI GCC Edited "+country,"GCC edited name mismatch")
 print("GCC CUSTOMER HTTP PASS: five additional countries, required addresses, Saudi patterns, Oman protected ID and edits.")
+
+# Country correction on an existing customer, not duplicate creation. Preserve all later fixtures.
+s,_,body=req(b,"/FreshAuth/Customers/Index?search=98760002")
+row=next(row for row in re.findall(r"<tr\\b[^>]*>(.*?)</tr>",body,re.S) if "CI Second Customer" in row)
+edit_path=html.unescape(re.search(r'href="([^"]*/Edit\\?id=\\d+)"',row).group(1))
+original=edit_form()
+ae=dict(original,CountryCode="AE",Mobile="0501234001",City="CI City",District="CI District",Street="CI Street",House="10")
+s,_,body=req(b,"/FreshAuth/Customers/Edit",ae)
+check(s==200 and "already exists" in body,"Country change duplicate accepted")
+ae["Mobile"]="0501234002"
+check(req(b,"/FreshAuth/Customers/Edit",dict(ae,City=""))[0]==200,"Country change accepted incomplete address")
+check(req(b,"/FreshAuth/Customers/Edit",dict(ae,Mobile=original["Mobile"]))[0]==200,"Country change accepted old country phone")
+check(req(b,"/FreshAuth/Customers/Edit",ae)[0]==302,"Kuwait to UAE edit failed")
+current=edit_form()
+check(current["CustomerId"]==original["CustomerId"] and current["CountryCode"]=="AE" and current["Mobile"]=="+971501234002","UAE country readback")
+om=dict(current,CountryCode="OM",Mobile="91234002",City="",District="",Street="",House="")
+s,_,body=req(b,"/FreshAuth/Customers/Edit",om)
+check(s==200 and "National ID is required" in body,"Country transition to Oman without ID")
+check(req(b,"/FreshAuth/Customers/Edit",dict(om,NationalId="23456789"))[0]==302,"UAE to Oman edit failed")
+current=edit_form()
+check(current["CountryCode"]=="OM" and current["CustomerId"]==original["CustomerId"],"Oman country readback")
+check("23456789" not in req(b,edit_path)[2],"Transition National ID leaked")
+kw=dict(current,CountryCode="KW",Mobile="98760002",Area="",Block="",Street="",House="")
+check(req(b,"/FreshAuth/Customers/Edit",kw)[0]==302,"Oman to Kuwait edit failed")
+current=edit_form()
+check(current["CountryCode"]=="KW" and current["Mobile"]==original["Mobile"] and current["CustomerId"]==original["CustomerId"],"Country roundtrip identity mismatch")
+print("CUSTOMER COUNTRY EDIT PASS: KW to AE to OM to KW, duplicate/phone/address/ID validation, stable customer identity.")
 
 # History belongs to the selected customer/order/item; no financial projection.
 def hrefs(body, action):

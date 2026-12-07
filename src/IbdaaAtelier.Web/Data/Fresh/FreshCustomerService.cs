@@ -30,6 +30,8 @@ public sealed class FreshCustomerEditForm : FreshCustomerForm
 {
     [Range(1,long.MaxValue)] public long CustomerId {get;set;}
     [Required,StringLength(24)] public string Version {get;set;}="";
+    // Presentation only; UpdateAsync uses the locked database row, never this value.
+    public string OriginalCountryCode {get;set;}="";
 }
 public sealed class FreshCustomerConflictException : Exception { }
 public sealed record FreshCustomerRow(long Id,string Name,string? NameAr,string Mobile,string CountryCode);
@@ -153,7 +155,7 @@ public sealed class FreshCustomerService
         catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
     }
 
-    // Existing country and protected National ID are immutable in the general editor.
+    // Existing National ID is never read or redisplayed; country transitions update it only when necessary.
     private sealed record Editable(FreshCustomerEditForm Form, string? AddressJson);
     private static async Task<Editable?> ReadEditable(SqlConnection conn,SqlTransaction tx,long id,bool locking,CancellationToken ct)
     {
@@ -175,7 +177,7 @@ public sealed class FreshCustomerService
         return new(new FreshCustomerEditForm{
             CustomerId=rd.GetInt64(0),Name=rd.GetString(1),NameAr=Get(2),Mobile=rd.GetString(3),
             AlternateMobile=Get(4),Notes=Get(6),Version=Convert.ToBase64String((byte[])rd.GetValue(7)),
-            CountryCode=rd.GetString(8),Area=Part("area"),Block=Part("block"),Street=Part("street"),
+            CountryCode=rd.GetString(8),OriginalCountryCode=rd.GetString(8),Area=Part("area"),Block=Part("block"),Street=Part("street"),
             House=rd.GetString(8)=="KW"?Part("plotHouse")??Part("house"):Part("buildingNumber"),
             Apartment=Part("apartmentNumber")??Part("apartment"),AddressNotes=Part("deliveryNotes")??Part("notes"),
             City=Part("city"),District=Part("district"),PostalCode=Part("postalCode"),
@@ -209,10 +211,17 @@ public sealed class FreshCustomerService
         var existing=await ReadEditable(conn,tx,f.CustomerId,true,ct);
         if(existing is null) return false;
         if(!version.SequenceEqual(Convert.FromBase64String(existing.Form.Version))) throw new FreshCustomerConflictException();
-        if(existing.Form.CountryCode!=f.CountryCode || !string.IsNullOrWhiteSpace(f.NationalId))
-            throw new ArgumentException("Country and National ID cannot be changed here.");
-        // Preserve unknown address fields; migrate previously used Kuwait aliases.
-        var address=existing.AddressJson is null?new System.Text.Json.Nodes.JsonObject():
+        var countryChanged=existing.Form.CountryCode!=f.CountryCode;
+        byte[]? protectedId=null;
+        if(countryChanged && f.CountryCode=="OM")
+        {
+            if(string.IsNullOrWhiteSpace(f.NationalId)) throw new ArgumentException("Oman National ID is required.");
+            protectedId=nationalIds.Protect(f.NationalId);
+        }
+        else if(!string.IsNullOrWhiteSpace(f.NationalId))
+            throw new ArgumentException("National ID cannot be changed here; it is collected only when moving to Oman.");
+        // Preserve unknown fields within the same country; discard old-country address keys on transition.
+        var address=countryChanged||existing.AddressJson is null?new System.Text.Json.Nodes.JsonObject():
             (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse(existing.AddressJson)!;
         var parts=FreshGccCustomerPolicy.Address(f);
         address.Remove("apartment"); address.Remove("notes");
@@ -226,6 +235,8 @@ public sealed class FreshCustomerService
         if(json?.Length>4000) throw new ArgumentException("Address too long.");
         var changed=new List<string>();
         void Changed(string field,string? old,string? next){if(old!=next) changed.Add(field);}
+        Changed("Country",existing.Form.CountryCode,f.CountryCode);
+        if(countryChanged&&(existing.Form.CountryCode=="OM"||f.CountryCode=="OM"))changed.Add("ProtectedNationalId");
         Changed("Name",existing.Form.Name,name);
         Changed("NameAr",existing.Form.NameAr,Clean(f.NameAr));
         Changed("Mobile",existing.Form.Mobile,mobile);
@@ -237,11 +248,24 @@ public sealed class FreshCustomerService
         if(changed.Count==0){await tx.CommitAsync(ct);return true;}
         try
         {
-            await using var cmd=new SqlCommand("""
+            // Use a separate fixed statement only on transition, so same-country edits never touch protected ID.
+            var sql=countryChanged?"""
+                DECLARE @country tinyint=(SELECT CountryId FROM dbo.Countries WITH(HOLDLOCK) WHERE CountryCode=@countryCode AND IsActive=1);
+                IF @country IS NULL THROW 52200,'Selected country unavailable',1;
+                UPDATE dbo.Customers SET Name=@name,NameAr=@nameAr,Mobile=@mobile,
+                    AlternateMobile=@alternate,AddressJson=@address,Notes=@notes,CountryId=@country,ProtectedNationalId=@protectedId
+                WHERE CustomerId=@id AND RowVersion=@version;
+                """:"""
                 UPDATE dbo.Customers SET Name=@name,NameAr=@nameAr,Mobile=@mobile,
                     AlternateMobile=@alternate,AddressJson=@address,Notes=@notes
                 WHERE CustomerId=@id AND RowVersion=@version;
-                """,conn,tx);
+                """;
+            await using var cmd=new SqlCommand(sql,conn,tx);
+            if(countryChanged)
+            {
+                Param(cmd,"@countryCode",SqlDbType.Char,2,f.CountryCode);
+                cmd.Parameters.Add("@protectedId",SqlDbType.VarBinary,512).Value=(object?)protectedId??DBNull.Value;
+            }
             cmd.Parameters.Add("@id",SqlDbType.BigInt).Value=f.CustomerId;
             cmd.Parameters.Add("@version",SqlDbType.Timestamp,8).Value=version;
             Param(cmd,"@name",SqlDbType.NVarChar,120,name);

@@ -6,17 +6,17 @@
  var edit=Model is FreshCustomerEditForm;
  string T(string en,string arabic)=>ar?arabic:en;
 }
-<div data-customer-fields data-ar="@(ar?"true":"false")">
+<div data-customer-fields data-ar="@(ar?"true":"false")" data-original-country="@((Model as FreshCustomerEditForm)?.OriginalCountryCode)">
 <div class="row g-3">
 <div class="col-md-6">
 <label asp-for="CountryCode" class="form-label">@T("Country","الدولة") *</label>
-@if(edit){
-<input asp-for="CountryCode" type="hidden"/>
-<p class="form-control-plaintext">@Model.CountryCode</p>
-}else{
+@if(Model is FreshCustomerEditForm editing){
+<input type="hidden" name="OriginalCountryCode" value="@editing.OriginalCountryCode"/>
+}
 <select asp-for="CountryCode" class="form-select" required>
 <option value="KW">@T("Kuwait","الكويت")</option><option value="SA">@T("Saudi Arabia","السعودية")</option><option value="AE">@T("United Arab Emirates","الإمارات")</option><option value="BH">@T("Bahrain","البحرين")</option><option value="QA">@T("Qatar","قطر")</option><option value="OM">@T("Oman","عمان")</option>
-</select>}
+</select>
+@if(edit){<small class="text-secondary">@T("Changing country requires reviewing the mobile numbers and entering the new address. Existing invoices stay unchanged.","يتطلب تغيير الدولة مراجعة أرقام الهاتف وإدخال العنوان الجديد. لا تتغير الفواتير السابقة.")</small>}
 <span asp-validation-for="CountryCode" class="text-danger"></span>
 </div>
 </div>
@@ -26,7 +26,7 @@
 <div class="col-md-6"><label asp-for="NameAr" class="form-label">@T("Arabic name (optional)","الاسم بالعربية (اختياري)")</label><input asp-for="NameAr" class="form-control" dir="rtl" maxlength="120"/><span asp-validation-for="NameAr" class="text-danger"></span></div>
 <div class="col-md-6"><label asp-for="Mobile" class="form-label">@T("Mobile","الهاتف") *</label><div class="input-group" dir="ltr"><span class="input-group-text" data-dial-prefix>+965</span><input asp-for="Mobile" type="tel" class="form-control" dir="ltr" inputmode="tel" autocomplete="tel" maxlength="40" aria-describedby="customer-phone-help" required/></div><small id="customer-phone-help" class="text-secondary">@T("Enter local or full international number; saved with country code.","أدخل الرقم المحلي أو الدولي؛ يحفظ مع رمز الدولة.")</small><span asp-validation-for="Mobile" class="text-danger"></span></div>
 <div class="col-md-6"><label asp-for="AlternateMobile" class="form-label">@T("Alternate mobile (optional)","هاتف بديل (اختياري)")</label><div class="input-group" dir="ltr"><span class="input-group-text" data-dial-prefix>+965</span><input asp-for="AlternateMobile" type="tel" class="form-control" dir="ltr" inputmode="tel" maxlength="40"/></div><span asp-validation-for="AlternateMobile" class="text-danger"></span></div>
-@if(!edit){
+@if(!edit || (Model as FreshCustomerEditForm)?.OriginalCountryCode!="OM"){
 <div class="col-md-6" data-country-only="OM" data-required-for="OM"><label for="NationalId" class="form-label">@T("National ID","رقم الهوية") <span data-required-mark>*</span></label><input name="NationalId" id="NationalId" type="password" autocomplete="off" maxlength="64" class="form-control"/><small>@T("Required for Oman only; protected and never redisplayed.","مطلوب لعمان فقط ويحفظ بشكل محمي ولا يعرض مجدداً.")</small></div>
 }
 </div>

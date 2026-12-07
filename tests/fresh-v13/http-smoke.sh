@@ -9,7 +9,7 @@ GRANT SELECT ON dbo.Countries ([CountryId],[CountryCode],[IsActive]) TO ibdaa_ci
 GRANT SELECT ON dbo.Customers ([CustomerId],[Name],[NameAr],[Mobile]) TO ibdaa_ci_customer;
 GRANT SELECT ON dbo.Customers ([CountryId]) TO ibdaa_ci_customer;
 GRANT SELECT ON dbo.Customers ([AlternateMobile],[AddressJson],[Notes],[RowVersion]) TO ibdaa_ci_customer;
-GRANT UPDATE ON dbo.Customers ([Name],[NameAr],[Mobile],[AlternateMobile],[AddressJson],[Notes]) TO ibdaa_ci_customer;
+GRANT UPDATE ON dbo.Customers ([Name],[NameAr],[Mobile],[AlternateMobile],[AddressJson],[Notes],[CountryId],[ProtectedNationalId]) TO ibdaa_ci_customer;
 GRANT INSERT ON dbo.Customers TO ibdaa_ci_customer;
 GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_customer;
 GRANT SELECT ON dbo.Orders ([OrderId],[CustomerId],[InvoiceNumber],[SalesChannel],[OrderStatus],[CreatedAtUtc],[DeliveryDate]) TO ibdaa_ci_customer;
@@ -177,7 +177,7 @@ IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=108 AND EntityType=3 A
  THROW 52203,'Customer audit mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Customers WHERE Mobile='+96598760002')<>1
  THROW 52204,'Second customer fixture mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=109 AND EntityType=3 AND Remarks=N'Customer.Update')<>6
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=109 AND EntityType=3 AND Remarks=N'Customer.Update')<>9
  THROW 52205,'Customer edit audit mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Orders)<>100002 OR (SELECT COUNT(*) FROM dbo.OrderItems)<>300005
  THROW 52206,'Existing order history counts changed',1;
@@ -213,7 +213,8 @@ END CATCH;
 REVERT;
 IF NOT EXISTS(SELECT 1 FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Customers c ON c.CustomerId=o.CustomerId WHERE c.Mobile='+96500000000' AND m.NumericValue=100.00 AND m.Unit='cm') THROW 52215,'Original measurement changed',1;
 PRINT 'PASS: customer history is read-only; financial amounts denied';
-PRINT 'PASS: seven customer creates, six edits, protected Oman ID and denied ID read; existing order counts unchanged';
+IF NOT EXISTS(SELECT 1 FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId WHERE c.Mobile='+96598760002' AND k.CountryCode='KW' AND c.ProtectedNationalId IS NULL AND JSON_VALUE(c.AddressJson,'$.city') IS NULL AND JSON_VALUE(c.AddressJson,'$.buildingNumber') IS NULL) THROW 52216,'Country roundtrip did not remove old country data',1;
+PRINT 'PASS: seven customer creates, nine edits including country transitions, protected Oman ID and denied ID read; existing order counts unchanged';
 SQL
 } > customer-verify.sql
 run_file customer-verify.sql

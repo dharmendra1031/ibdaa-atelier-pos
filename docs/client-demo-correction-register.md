@@ -87,3 +87,5 @@ User-directed POS workflow: automatic date under cart, Confirm opens tailor and 
 See [invoice visual reference](client-invoice-visual-reference.md). User requires matching Shop, Home Visit and Website customer invoice designs. Original image saved in private Library. Receipt correction remains OPEN until actual renders and physical printing are checked.
 
 Invoice design constraint: static RDLC files only, no runtime report manipulation or alternative rendering pipeline. See client invoice reference. Actual correction and render verification remain OPEN.
+
+Customer country correction (user approved): existing editor dropdown, country-specific mobile/address checks, transactional country and protected ID transition, same customer ID, no order writes. Same-country Oman ID remains immutable; entering Oman requires new protected ID, leaving Oman clears it. Existing customer permissions and rowversion remain. HTTP transition and browser UI tests added; CI pending. No new tables.
