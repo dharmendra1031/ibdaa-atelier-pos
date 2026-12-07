@@ -2,11 +2,11 @@
 @using System.Globalization
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-    ViewData["Title"]=ar?"تعديل المسودة":"Edit draft";
+    ViewData["Title"]=ar?"تعديل المنتج":"Edit product";
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
-    <p>@(ar?"يبقى المنتج غير نشط":"Product remains inactive")</p>
+    <p>@(ar?"تطبق التغييرات على الطلبات الجديدة فقط. لا يتغير رمز المنتج أو نوعه أو حالته أو الطلبات السابقة.":"Changes apply to future orders only. Product code, type, availability and existing order snapshots remain unchanged.")</p>
     <form method="post" asp-action="Edit" asp-antiforgery="true">
         <input asp-for="ProductId" type="hidden"/>
         <input asp-for="Version" type="hidden"/>

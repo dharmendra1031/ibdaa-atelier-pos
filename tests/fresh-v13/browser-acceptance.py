@@ -433,6 +433,7 @@ with sync_playwright() as pw:
     pos.locator('a[href*="/Pos/Receipt?id="]').click()
     expect(pos.locator("[data-receipt-total]")).to_have_text("5.125")
     expect(pos.locator("[data-receipt-balance]")).to_have_text("0.000")
+    delivered_receipt_url=pos.url
     capture(pos, "18-final-receipt.png")
     assert not errors, "Browser lifecycle JavaScript errors: " + str(errors)
     print("BROWSER WRITE LIFECYCLE PASS: new customer, actual booking, advance, tailor stages, alteration, QC, balance, handover and receipt.")
@@ -498,9 +499,30 @@ with sync_playwright() as pw:
         capture(review,filename)
         review_context.close()
     print("ALTERATION REVIEW PASS: 14 proposals, 4 inspection prices, saved inactive service, POS exclusion, permissions, tablet and RTL mobile.")
-    # Administrative availability change only; the delivered order remains historical.
+    # Administrative name/price change after a real delivered order; verify immutable receipt.
     goto(page,"/FreshAuth/Products/Index?search=CI-SERVICE")
     page.get_by_role("link",name="CI-SERVICE",exact=True).click()
+    page.locator('a[href*="/Products/Edit?"]').click()
+    original_name=page.locator("#Name").input_value()
+    original_price=page.locator("#RegularPrice").input_value()
+    page.locator("#Name").fill(original_name+" revised")
+    page.locator("#RegularPrice").fill("6.125")
+    with page.expect_response(lambda r: "/Products/Edit" in r.url and r.request.method=="POST") as saved_product:
+        page.get_by_role("button",name="Save",exact=True).click()
+    assert saved_product.value.status==302,"Active product edit failed"
+    expect(page.locator("[data-product-deactivate=true]")).to_be_visible()
+    expect(page.locator("h1")).to_contain_text(original_name+" revised")
+    expect(page.locator("section")).to_contain_text("6.125 KWD")
+    pos.goto(delivered_receipt_url)
+    expect(pos.locator("[data-receipt-total]")).to_have_text("5.125")
+    expect(pos.locator("[data-receipt-balance]")).to_have_text("0.000")
+    # Restore synthetic test product's initial name/price before availability regression.
+    page.locator('a[href*="/Products/Edit?"]').click()
+    page.locator("#Name").fill(original_name)
+    page.locator("#RegularPrice").fill(original_price)
+    page.get_by_role("button",name="Save",exact=True).click()
+    expect(page.locator("[data-product-deactivate=true]")).to_be_visible()
+    print("ACTIVE PRODUCT EDIT BROWSER PASS: future name/price update, unchanged delivered receipt, preserved availability.")
     deactivate=page.locator("[data-product-deactivate=true]")
     expect(deactivate).to_be_visible()
     deactivate.locator('input[name=confirmed]').check()

@@ -34,7 +34,7 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():detail.Product.Active?StatusCode(409):View(detail.Form);}
+        try{var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():View(detail.Form);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpPost,ValidateAntiForgeryToken]
@@ -43,9 +43,9 @@ public sealed class FreshProductsController(FreshProductService products):Contro
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid)return View(form);
-        try{await products.UpdateDraftAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
+        try{await products.UpdateProductAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Draft changed or unavailable. Reload / أعد تحميل الصفحة");}
+        catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
         catch(ArgumentException){ModelState.AddModelError("","Invalid names or prices / الاسم أو السعر غير صالح");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);

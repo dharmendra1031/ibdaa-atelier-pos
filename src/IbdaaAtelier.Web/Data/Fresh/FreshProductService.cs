@@ -125,7 +125,7 @@ public sealed partial class FreshProductService
         await tx.CommitAsync(ct);
         return new(row,form,options,fields,images,charts,guide);
     }
-    public async Task<bool> UpdateDraftAsync(FreshAuthIdentity actor,FreshProductEditForm form,CancellationToken ct)
+    public async Task<bool> UpdateProductAsync(FreshAuthIdentity actor,FreshProductEditForm form,CancellationToken ct)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         byte[] version;
@@ -139,9 +139,16 @@ public sealed partial class FreshProductService
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await Check(conn,tx,actor,ct);
+        bool active;
+        await using(var state=new SqlCommand("SELECT IsActive FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@id AND RowVersion=@version",conn,tx))
+        {
+            Id(state,"@id",form.ProductId);state.Parameters.Add("@version",SqlDbType.Binary,8).Value=version;
+            if(await state.ExecuteScalarAsync(ct) is not bool current)throw new FreshProductConflictException();
+            active=current;
+        }
         await using var cmd=new SqlCommand("""
             UPDATE dbo.Products SET Name=@name,NameAr=@ar,RegularPrice=@price,DiscountPrice=@discount
-            WHERE ProductId=@id AND IsActive=0 AND RowVersion=@version;
+            WHERE ProductId=@id AND RowVersion=@version;
             """,conn,tx);
         Id(cmd,"@id",form.ProductId);
         cmd.Parameters.Add("@name",SqlDbType.NVarChar,150).Value=name;
@@ -152,10 +159,11 @@ public sealed partial class FreshProductService
         if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new FreshProductConflictException();
         await using var audit=new SqlCommand("""
             INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
-            VALUES(@actor,110,4,@id,N'Product.DraftUpdate',@changes);
+            VALUES(@actor,110,4,@id,@remark,@changes);
             """,conn,tx);
         Id(audit,"@actor",actor.UserId);audit.Parameters.Add("@id",SqlDbType.BigInt).Value=form.ProductId;
-        audit.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=JsonSerializer.Serialize(new {Name=name,NameAr=nameAr,form.RegularPrice,form.DiscountPrice});
+        audit.Parameters.Add("@remark",SqlDbType.NVarChar,200).Value=active?"Product.ActiveUpdate":"Product.DraftUpdate";
+        audit.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=JsonSerializer.Serialize(new {Name=name,NameAr=nameAr,form.RegularPrice,form.DiscountPrice,Active=active});
         await audit.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);return true;
     }
