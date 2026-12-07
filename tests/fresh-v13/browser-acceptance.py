@@ -1,4 +1,4 @@
-"""Real Chromium acceptance, using disposable test sessions; no extra business writes."""
+"""Real Chromium acceptance, using disposable test sessions and synthetic business writes at the end."""
 import http.cookiejar
 import os
 from pathlib import Path
@@ -123,5 +123,109 @@ with sync_playwright() as pw:
     capture(job, "11-tailor-jobs.png")
     denied = job.goto(BASE + "/FreshAuth/Pos/Orders", wait_until="domcontentloaded")
     assert denied is not None and denied.status == 403, "Tailor accessed financial order register"
+    # Full write lifecycle, after all HTTP/SQL fixture reconciliation.
+    # Never run these synthetic transactions against a persistent client database.
+    goto(page, "/FreshAuth/Customers/Create")
+    page.locator("#CountryCode").select_option("KW")
+    page.locator("#Name").fill("CI Browser Lifecycle")
+    page.locator("#NameAr").fill("عميل اختبار المتصفح")
+    page.locator("#Mobile").fill("98760199")
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(page.locator("tbody tr").filter(has_text="CI Browser Lifecycle")).to_have_count(1)
+    capture(page, "12-new-customer.png")
+
+    goto(pos, "/FreshAuth/Pos/Booking")
+    expect(pos.locator("#catalogue-page")).to_contain_text("Page 1")
+    pos.locator("#product-search").fill("CI-SERVICE")
+    pos.locator("#find-product").click()
+    expect(pos.locator("#product-grid button")).to_have_count(1)
+    expect(pos.locator("#product-grid")).to_contain_text("CI-SERVICE")
+    pos.locator("#product-grid button").click()
+    measurement = pos.locator("#item-fields input[id^=measurement-]").first
+    expect(measurement).to_be_visible()
+    measurement.fill("101.25")
+    expect(pos.locator("#add-line")).to_be_enabled()
+    pos.locator("#add-line").click()
+    expect(pos.locator("#cart-total")).to_have_text("5.125")
+    pos.locator("#customer-search").fill("96598760199")
+    pos.locator("#find-customer").click()
+    expect(pos.locator("#customer-list option")).to_have_count(2)
+    pos.locator("#customer-list").select_option(index=1)
+    with pos.expect_response(lambda response: "/FreshAuth/Pos/Book" == response.url.split(BASE)[-1]
+                             and response.request.method == "POST") as booked_response:
+        pos.locator("#book-submit").click()
+    booking = booked_response.value
+    assert booking.status == 200, "Browser booking failed: " + booking.text()[:300]
+    order = booking.json()
+    new_invoice = order["invoiceNumber"]
+    assert new_invoice.startswith("IBD-S-") and str(order["grandTotal"]) == "5.125"
+    expect(pos.locator("#booking-payment")).to_be_visible()
+    capture(pos, "13-booked-order.png")
+    pos.locator("#booking-payment").click()
+    expect(pos.locator("#amount")).to_have_value("5.125")
+    expect(pos.locator("[data-handover=true]")).to_have_count(0)
+
+    # These are synthetic references to simulated externally confirmed payments,
+    # not real KNET/card charges or a gateway integration test.
+    def collect(amount, reference):
+        pos.locator("#method").select_option("2")
+        pos.locator("#amount").fill(amount)
+        pos.locator("#reference").fill(reference)
+        with pos.expect_response(lambda response: response.url.endswith("/FreshAuth/Pos/Collect")
+                                 and response.request.method == "POST") as paid_response:
+            pos.locator("#collect-submit").click()
+        assert paid_response.value.status == 200, "Browser payment failed"
+        pos.wait_for_load_state("domcontentloaded")
+
+    collect("2.000", "CI-BROWSER-ADV-" + new_invoice)
+    expect(pos.locator("#amount")).to_have_value("3.125", timeout=10000)
+    capture(pos, "14-advance-payment.png")
+
+    goto(job, "/FreshAuth/JobCards/Index")
+    assigned = job.locator("[data-job-invoice]").filter(has_text=new_invoice)
+    expect(assigned).to_have_count(1)
+    assigned.get_by_role("link").click()
+    expect(job.locator("[data-job-card]")).to_contain_text("101.25")
+    card_path = job.url.removeprefix(BASE)
+    for next_stage in (2, 3, 4):
+        with job.expect_navigation(wait_until="domcontentloaded"):
+            job.locator("[data-production-update=true] button").click()
+        expect(job.locator("[data-production-status]")).to_have_attribute("data-production-status",str(next_stage))
+    expect(job.locator("[data-qc=true]")).to_have_count(0)
+    capture(job, "15-tailor-qc-handoff.png")
+
+    goto(pos, card_path)
+    pos.locator("#qc-reason").fill("CI fitting adjustment")
+    with pos.expect_navigation(wait_until="domcontentloaded"):
+        pos.locator('[data-qc=true] button[value=false]').click()
+    expect(pos.locator("[data-production-status]")).to_have_attribute("data-production-status","3")
+    goto(job, card_path)
+    with job.expect_navigation(wait_until="domcontentloaded"):
+        job.locator("[data-production-update=true] button").click()
+    expect(job.locator("[data-production-status]")).to_have_attribute("data-production-status","4")
+    goto(pos, card_path)
+    pos.locator("#qc-reason").fill("CI final quality approved")
+    with pos.expect_navigation(wait_until="domcontentloaded"):
+        pos.locator('[data-qc=true] button[value=true]').click()
+    expect(pos.locator("[data-production-status]")).to_have_attribute("data-production-status","5")
+    capture(pos, "16-quality-approved.png")
+
+    goto(pos, "/FreshAuth/Pos/Payment?" + urlencode({"invoice": new_invoice}))
+    expect(pos.locator("[data-order-ready]")).to_have_attribute("data-order-ready","true")
+    expect(pos.locator("[data-handover=true]")).to_have_count(0)
+    collect("3.125", "CI-BROWSER-BAL-" + new_invoice)
+    expect(pos.locator("[data-handover=true]")).to_be_visible(timeout=10000)
+    pos.locator('[data-handover=true] input[name=confirmed]').check()
+    with pos.expect_navigation(wait_until="domcontentloaded"):
+        pos.locator("[data-handover=true] button").click()
+    expect(pos.locator("[data-order-status]")).to_have_attribute("data-order-status","6")
+    expect(pos.locator("[data-handover=true]")).to_have_count(0)
+    capture(pos, "17-order-delivered.png")
+    pos.locator('a[href*="/Pos/Receipt?id="]').click()
+    expect(pos.locator("[data-receipt-total]")).to_have_text("5.125")
+    expect(pos.locator("[data-receipt-balance]")).to_have_text("0.000")
+    capture(pos, "18-final-receipt.png")
+    assert not errors, "Browser lifecycle JavaScript errors: " + str(errors)
+    print("BROWSER WRITE LIFECYCLE PASS: new customer, actual booking, advance, tailor stages, alteration, QC, balance, handover and receipt.")
     browser.close()
 print("BROWSER ACCEPTANCE PASS: original gallery, POS cart, receipt, customer/order registers, cash register, Arabic mobile and tailor isolation.")
