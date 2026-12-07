@@ -64,7 +64,7 @@ test("invoice uses one number, settings branding and typed payment/change fields
     for (const field of ["Tendered", "Change"]) {
         assert.match(xsd, new RegExp('name="' + field + '"'));
     }
-    for (const report of [a4, receipt]) {
+    for (const report of [a4]) {
         assert.match(report, /Invoice No \/ رقم الفاتورة/);
         assert.match(report, /Fields!PaymentStatus\.Value/);
         assert.match(report, /Fields!ReceiptFooter\.Value/);
@@ -74,6 +74,14 @@ test("invoice uses one number, settings branding and typed payment/change fields
         assert.doesNotMatch(report, /Order No \/ رقم الطلب/);
     }
     assert.match(receipt, /<Image Name="ShopLogo">/);
+    assert.match(receipt, /Invoice No\./);
+    assert.match(receipt, /Fields!PaymentStatus\.Value/);
+    for (const prefix of ["IBD-S-", "IBD-H-", "IBD-W-"]) assert.ok(receipt.includes(prefix));
+    assert.match(receipt, /<EmbeddedImage Name="ClientMonogram">/);
+    assert.match(receipt, /<EmbeddedImage Name="WebsiteQr">/);
+    assert.match(receipt, /WhatsApp 00965 98713551/);
+    assert.match(receipt, /Fields!Name\.Value = "Order discount" Or Fields!Name\.Value = "Delivery charge"/);
+    assert.doesNotMatch(receipt, /<Value>Discount \/|<Value>Refund \/|<Value>PAYMENTS \/|<Code>/);
     assert.match(preview, /asp-route-paper="80mm"/);
     assert.match(preview, /asp-route-paper="a4"/);
     assert.match(invoiceSmoke, /"Cash", "10\.000"/);

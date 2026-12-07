@@ -121,3 +121,17 @@ foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "sett
     }
 }
 Console.WriteLine("FRESH RECEIPT DATASET PASS: partial and settled payments, discount, delivery, recorded refund and exact KWD balances.");
+
+// Render each channel with the existing typed dataset.
+foreach (var channel in new[] { "S", "H", "W" })
+{
+    var sample = fresh with { Invoice = $"IBD-{channel}-00101" };
+    using var mapped = sample.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"));
+    var pdf = InvoiceReportService.RenderPdf(mapped, "80mm", Directory.GetParent(root)!.FullName);
+    if (pdf.Length < 500 || System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0,4)) != "%PDF") throw new Exception("Channel receipt failed: " + channel);
+    var pages = System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(pdf), @"/Type\s*/Page\b").Count;
+    if (pages != 1) throw new Exception("Channel receipt expected one page: " + channel);
+    var output = Environment.GetEnvironmentVariable("INVOICE_SMOKE_OUTPUT");
+    if (!string.IsNullOrWhiteSpace(output)) { Directory.CreateDirectory(output); await File.WriteAllBytesAsync(Path.Combine(output,$"Client-{channel}-80mm-TEST.pdf"),pdf); }
+    Console.WriteLine("CLIENT CHANNEL RDLC RENDER PASS: " + channel);
+}
