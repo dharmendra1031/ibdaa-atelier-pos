@@ -36,6 +36,9 @@ GRANT EXECUTE ON dbo.FreshCreateDraftCategory TO ibdaa_ci_catalogue;
 GRANT EXECUTE ON dbo.FreshCreateDraftProduct TO ibdaa_ci_catalogue;
 
 GO
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
 CREATE OR ALTER PROCEDURE dbo.FreshAddDraftImage @product int,@path nvarchar(260)
 AS
 BEGIN
@@ -54,7 +57,7 @@ BEGIN
     OR EXISTS(SELECT 1 FROM dbo.ProductImages WITH(HOLDLOCK) WHERE ProductId=@product AND ImagePath LIKE 'uploads/ibdaa-seed/%')
     THROW 52325,'Inactive new draft required',1;
  DECLARE @count int,@display int,@primary bit;
- SELECT @count=COUNT(*),@display=COALESCE(MAX(CONVERT(int,DisplayOrder)),-1)+1,@primary=CONVERT(bit,CASE WHEN COALESCE(SUM(CONVERT(int,IsPrimary)),0)=0 THEN 1 ELSE 0 END)
+ SELECT @count=COUNT(*),@display=COALESCE(MAX(CONVERT(int,DisplayOrder)),0)+1,@primary=CONVERT(bit,CASE WHEN COALESCE(SUM(CONVERT(int,IsPrimary)),0)=0 THEN 1 ELSE 0 END)
  FROM dbo.ProductImages WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product;
  IF @count>=200 OR @display>32767 THROW 52325,'Image limit reached',1;
  INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)

@@ -445,8 +445,39 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials-verify.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-fixture.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-http.py"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-verify.sql"
+# Exercise the exact draft image procedure under the restricted application principal.
+# Roll back the synthetic row, so the browser still starts with an empty gallery.
+{ cat concurrent-prefix.sql; cat <<'SQL'
+IF NOT EXISTS(SELECT 1 FROM sys.sql_modules WHERE object_id=OBJECT_ID('dbo.FreshAddDraftImage')
+ AND uses_ansi_nulls=1 AND uses_quoted_identifier=1) THROW 52326,'Draft image module SET options invalid',1;
+DECLARE @product int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-MADE' AND IsActive=0);
+DECLARE @path nvarchar(260)=N'uploads/ibdaa-manual/product-'+LOWER(REPLACE(CONVERT(varchar(36),NEWID()),'-',''))+N'.webp';
+IF @product IS NULL THROW 52326,'Missing draft image fixture',1;
+EXECUTE AS USER='ibdaa_ci_catalogue';
+BEGIN TRY
+ BEGIN TRAN;
+ EXEC dbo.FreshAddDraftImage @product,@path;
+ IF NOT EXISTS(SELECT 1 FROM dbo.ProductImages WHERE ProductId=@product AND ImagePath=@path AND IsPrimary=1 AND IsActive=0 AND DisplayOrder=1)
+   THROW 52326,'Draft image row not persisted correctly',1;
+ ROLLBACK;
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK;
+ REVERT;
+ THROW;
+END CATCH;
+REVERT;
+IF EXISTS(SELECT 1 FROM dbo.ProductImages WHERE ImagePath=@path) THROW 52326,'Draft image rollback failed',1;
+PRINT 'DRAFT IMAGE SQL PREFLIGHT PASS: restricted principal, primary image, one-based order, rollback.';
+SQL
+} > draft-image-preflight.sql
+run_file draft-image-preflight.sql
 if [[ -n "${IBDAA_BROWSER_OUTPUT:-}" ]]; then
-  python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"
+  if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"; then
+    # Emit only exception type and numeric SQL error, not request headers or secrets.
+    grep -Eo 'Error Number:[[:space:]]*[0-9]+|Microsoft\.Data\.SqlClient\.SqlException|System\.(InvalidOperationException|ArgumentException|FormatException|InvalidCastException|UnauthorizedAccessException|IO\.IOException)' "$http_work/web.log" | tail -n 20 || true
+    exit 1
+  fi
 fi
 # Actual restore rehearsal, after every functional and browser transaction.
 # Backup never leaves this disposable SQL Server container.
