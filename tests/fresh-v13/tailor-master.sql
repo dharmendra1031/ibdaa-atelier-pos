@@ -28,7 +28,7 @@ BEGIN
    INSERT @pool
    SELECT u.UserId,v.cap,b.used,CASE WHEN v.cap>b.used THEN v.cap-b.used ELSE 0 END
    FROM dbo.Users u
-   CROSS APPLY(SELECT CASE WHEN @open=1 AND u.DailyWorkMinutes>0 AND (u.WeeklyOffMask&@daybit)=0
+   CROSS APPLY(SELECT CASE WHEN @open=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 AND (u.WeeklyOffMask&@daybit)=0
     AND (u.LeaveJson IS NULL OR (LEFT(LTRIM(u.LeaveJson),1)='[' AND NOT EXISTS(SELECT 1 FROM OPENJSON(u.LeaveJson) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10 OR TRY_CONVERT(date,[value],23)=@viewDate)))
     THEN CONVERT(int,u.DailyWorkMinutes) ELSE 0 END AS cap) v
    CROSS APPLY(SELECT COALESCE(SUM(CONVERT(int,r.ReservedMinutes)),0) AS used FROM dbo.ProductionReservations r WHERE r.TailorId=u.UserId AND r.WorkDate=@viewDate AND r.Status IN(1,2)) b

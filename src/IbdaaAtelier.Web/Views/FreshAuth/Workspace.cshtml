@@ -71,7 +71,7 @@ else{
 @if(FreshProductService.CanViewOrderRegister(Model)){
 <a class="fresh-module-card" asp-controller="FreshPos" asp-action="Orders"><span class="fresh-module-icon" aria-hidden="true">◎</span><strong>@(ar?"الطلبات والمدفوعات":"Orders & payments")</strong><small>@(ar?"تحصيل الرصيد والتسليم":"Collect balances and handover")</small></a>}
 @if(FreshJobCardService.CanRead(Model)){
-<a class="fresh-module-card" asp-controller="FreshJobCards" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">✂</span><strong>@(ar?"الإنتاج":"Production")</strong><small>@(ar?"أوامر العمل وفحص الجودة":"Job cards and quality checks")</small></a>}
+<a class="fresh-module-card" asp-controller="FreshJobCards" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">✂</span><strong>@(Model.Role==FreshRole.Tailor?(ar?"أعمالي":"My jobs"):(ar?"الإنتاج":"Production"))</strong><small>@(Model.Role==FreshRole.Tailor?(ar?"القياسات ومراحل الخياطة":"Measurements and tailoring stages"):(ar?"أوامر العمل وفحص الجودة":"Job cards and quality checks"))</small></a>}
 @if(FreshCustomerService.CanRead(Model)){
 <a class="fresh-module-card" asp-controller="FreshCustomers" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">◉</span><strong>@(ar?"العملاء":"Customers")</strong><small>@(ar?"سجل العملاء":"Customer records")</small></a>}
 @if(FreshProductService.CanManagePurchases(Model)){

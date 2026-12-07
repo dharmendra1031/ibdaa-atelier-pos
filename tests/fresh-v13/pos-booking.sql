@@ -87,7 +87,7 @@ BEGIN
  -- All candidate tailor rows locked in ascending ID order, shared by capacity writers.
  DECLARE @tailors TABLE(id int PRIMARY KEY,cap int,offMask int,leave nvarchar(max));
  INSERT @tailors SELECT DISTINCT u.UserId,u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson FROM dbo.Users u JOIN dbo.TailorSkills s ON s.TailorId=u.UserId AND s.IsActive=1
- JOIN dbo.Products p ON p.CategoryId=s.CategoryId JOIN @lines l ON l.product=p.ProductId WHERE p.ProductType IN(2,3) AND u.Role=5 AND u.IsActive=1 AND u.DailyWorkMinutes>0;
+ JOIN dbo.Products p ON p.CategoryId=s.CategoryId JOIN @lines l ON l.product=p.ProductId WHERE p.ProductType IN(2,3) AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0;
  IF (SELECT COUNT(*) FROM @tailors)>100 THROW 52504,'Too many eligible tailors',1;
  DECLARE @lockId int,@dummy int;
  DECLARE lock_tailor CURSOR LOCAL FAST_FORWARD FOR SELECT id FROM @tailors ORDER BY id;
@@ -100,7 +100,7 @@ BEGIN
  CLOSE lock_tailor; DEALLOCATE lock_tailor;
  -- Refresh locked calendar/capacity, never interpret an unknown leave schema as available.
  UPDATE t SET cap=u.DailyWorkMinutes,offMask=u.WeeklyOffMask,leave=u.LeaveJson FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id;
- DELETE t FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id WHERE u.IsActive=0 OR u.Role<>5 OR t.cap IS NULL OR t.cap<=0 OR (t.leave IS NOT NULL AND (LEFT(LTRIM(t.leave),1)<>'[' OR EXISTS(SELECT 1 FROM OPENJSON(t.leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)));
+ DELETE t FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id WHERE u.IsActive=0 OR u.Role<>5 OR (u.PermissionMask&24576)<>24576 OR t.cap IS NULL OR t.cap<=0 OR (t.leave IS NOT NULL AND (LEFT(LTRIM(t.leave),1)<>'[' OR EXISTS(SELECT 1 FROM OPENJSON(t.leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)));
  DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date;
  DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @best TABLE(day date PRIMARY KEY,minutes smallint);

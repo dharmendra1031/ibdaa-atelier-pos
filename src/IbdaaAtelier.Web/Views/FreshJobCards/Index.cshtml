@@ -6,6 +6,7 @@
 <h1 class="h3">@ViewData["Title"]</h1>
 <p><a asp-controller="FreshAuth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></p>
 <small class="text-secondary">@(ar?"الأعداد في هذه الصفحة فقط":"Counts on this page only")</small><div class="fresh-kpi-grid mb-3">@foreach(var stage in new byte[]{1,2,3,4,5}){<div class="fresh-kpi"><small>@Stage(stage)</small><strong>@Model.Rows.Count(r=>r.Status==stage)</strong></div>}</div>
+<label for="job-search">@(ar?"بحث في الأعمال المعروضة":"Search listed jobs")</label><input id="job-search" type="search" class="form-control mb-2" data-filter-rows="tr[data-job-invoice]"/>
 <div class="table-responsive"><table class="table table-hover table-sm align-middle">
 <thead><tr><th>@(ar?"رقم الطلب":"Order")</th><th>@(ar?"المنتج":"Garment / service")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"الخياط":"Tailor")</th><th>@(ar?"موعد التسليم":"Due date")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
 <tbody>@foreach(var r in Model.Rows){
@@ -14,3 +15,4 @@
 @if(Model.Rows.Count==0){<p>@(ar?"لا توجد أعمال مسندة":"No assigned jobs.")</p>}
 @if(Model.Rows.Count==100){<a asp-action="Index" asp-route-before="@Model.Rows[^1].Id">@(ar?"التالي":"Next")</a>}
 </section>
+<script src="~/js/fresh-list-filter.js" asp-append-version="true"></script>

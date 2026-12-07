@@ -108,6 +108,7 @@ with sync_playwright() as pw:
     capture(page,"31-production-capacity.png")
     page.locator("[data-add-tailor=true]").click()
     expect(page.locator('form[data-staff=create] input[name=role]')).to_have_value("5")
+    expect(page.locator("#staff-search")).to_be_visible()
     goto(page,"/FreshAuth/Tailors/Index")
     page.locator('tr[data-tailor-active="true"] a').first.click()
     expect(page.locator("#daily-hours")).to_be_visible()
