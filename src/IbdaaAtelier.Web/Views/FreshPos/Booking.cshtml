@@ -5,14 +5,14 @@
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
  data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials="@Url.Action("BookingMaterials")">
 <div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@(ar?"نقطة البيع — طلب جديد":"POS billing — New order")</h1>@if(FreshHttpSession.Read(User) is {} actor&&FreshProductService.CanViewOrderRegister(actor)){<a asp-action="Orders" class="btn btn-outline-primary">@(ar?"الطلبات والمدفوعات":"Orders & payments")</a>}</div>
-<div class="row g-3">
-<div class="col-lg-7"><section class="fresh-pos-panel">
+<div class="fresh-pos-workspace">
+<div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 <label for="product-search" class="d-block mt-3">@(ar?"بحث عن المنتج":"Product search")</label>
 <div class="input-group"><input id="product-search" class="form-control" maxlength="100"/><button type="button" id="find-product" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
 <label for="pos-category" class="d-block mt-2">@(ar?"الفئة":"Category")</label><select id="pos-category" class="form-select mb-3"><option value="">@(ar?"كل الفئات":"All categories")</option></select>
 <div id="pos-category-buttons" class="fresh-category-buttons mb-3" role="group" aria-label="@(ar?"الفئات":"Categories")"></div>
 <p id="catalogue-page" class="small text-secondary" role="status"></p>
-<div id="product-grid" class="fresh-catalogue-grid" data-pos-grid="true" aria-live="polite"></div>
+<div class="fresh-product-scroll"><div id="product-grid" class="fresh-catalogue-grid" data-pos-grid="true" aria-live="polite"></div>
 <div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-outline-primary" id="previous-products" hidden>@(ar?"السابق":"Previous page")</button><button type="button" class="btn btn-outline-primary" id="more-products" hidden>@(ar?"التالي":"Next page")</button></div>
 <select id="product-list" hidden aria-label="Product"></select>
 <h2 class="h5 mt-4">@(ar?"تفاصيل المنتج والقياسات":"Product details & measurements")</h2>
@@ -20,20 +20,31 @@
 <div id="item-fields"></div>
 <div id="material-preview" class="mt-2" aria-live="polite"></div>
 <button id="add-line" class="btn btn-primary mt-2" disabled>@(ar?"إضافة للسلة":"Add to cart")</button>
-</form></section>
+</form></div></section>
 </div>
-<div class="col-lg-5"><section class="fresh-pos-panel">
-<h2 class="h5">@(ar?"العميل":"Customer")</h2><label for="customer-search">@(ar?"بحث عن العميل":"Customer search")</label>
-<div class="input-group"><input id="customer-search" class="form-control" maxlength="100"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
-<select id="customer-list" class="form-select mt-2" aria-label="Customer"></select>
-<div class="d-flex gap-2 align-items-center flex-wrap mt-2"><a asp-controller="FreshCustomers" asp-action="Index">@(ar?"إدارة العملاء":"Customer Master")</a><button type="button" id="new-pos-customer" class="btn btn-outline-primary btn-sm">@(ar?"عميل جديد":"New customer")</button></div>
-<hr/><h2 class="h5">@(ar?"السلة":"Order cart")</h2>
-<div class="table-responsive"><table class="table"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
-<p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
-<p>@(ar?"راجع مواعيد التسليم حسب التقويم والطاقة الإنتاجية ثم أكد الحجز. لا يتم تحصيل دفعة هنا.":"Preview delivery dates using the current calendar and production capacity, then confirm before booking. No payment is collected here.")</p>
+<div class="fresh-pos-checkout"><section class="fresh-pos-panel fresh-pos-cart-panel">
+<div class="fresh-customer-area">
+<div class="d-flex align-items-center justify-content-between gap-2"><h2 class="h5 mb-0">@(ar?"العميل":"Customer")</h2><button type="button" id="new-pos-customer" class="btn btn-outline-primary btn-sm">@(ar?"عميل جديد":"+ New customer")</button></div>
+<label for="customer-search" class="visually-hidden">@(ar?"بحث عن العميل":"Customer search")</label>
+<div class="fresh-customer-lookup mt-2">
+<div class="input-group"><input id="customer-search" type="search" class="form-control" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="customer-results" aria-expanded="false" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
+<div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
+</div>
+<p id="customer-search-status" class="visually-hidden" role="status"></p>
+<select id="customer-list" hidden aria-label="Customer"></select>
+<div id="selected-customer" class="fresh-selected-customer mt-2" aria-live="polite">
+<div class="min-w-0"><strong id="selected-customer-name">@(ar?"لم يتم اختيار عميل":"No customer selected")</strong><small id="selected-customer-mobile" class="d-block text-secondary" dir="ltr"></small></div>
+@if(FreshHttpSession.Read(User) is {} customerActor&&FreshCustomerService.CanHistory(customerActor)){<a id="pos-customer-history" asp-controller="FreshCustomers" asp-action="History" data-base="@Url.Action("History","FreshCustomers")" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm" hidden>@(ar?"السجل":"History")</a>}
+</div>
+</div>
+<div class="d-flex justify-content-between align-items-center gap-2 mt-2"><h2 class="h5 mb-0">@(ar?"السلة":"Order cart")</h2><span id="cart-count" class="small text-secondary"></span></div>
+<div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
+<div class="fresh-cart-paging d-flex justify-content-between align-items-center" id="cart-paging" hidden><button type="button" id="cart-prev" class="btn btn-outline-primary btn-sm">@(ar?"السابق":"Previous")</button><span id="cart-page" class="small"></span><button type="button" id="cart-next" class="btn btn-outline-primary btn-sm">@(ar?"التالي":"Next")</button></div>
+<div class="fresh-checkout-footer"><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
+<button type="button" id="open-order-details" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Order source & delivery")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
-<div class="border rounded p-3 mb-3">
+<dialog id="order-details-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تفاصيل الطلب والتسليم":"Order source & delivery")</h2><div class="border rounded p-3 mb-3">
 <label class="d-block">@(ar?"قناة البيع":"Order source")<select name="channel" id="order-channel" class="form-select"><option value="1">@(ar?"المحل":"Walk-in")</option><option value="2">@(ar?"زيارة منزلية":"Home visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website (manual entry)")</option></select></label>
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
 <label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"توصيل داخل الكويت":"Delivery / shipping")</option></select></label>
@@ -47,17 +58,16 @@
 <p class="small">@(ar?"تضاف رسوم التوصيل المحددة في الإعدادات عند الحفظ.":"Configured delivery charge is added on save.")</p>
 </div>
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
-</div>
-<button type="button" class="btn btn-outline-primary mb-2" id="preview-delivery" disabled>@(ar?"معاينة موعد التسليم":"Preview delivery dates")</button>
-<div id="delivery-quote" hidden class="border rounded p-2 mb-2">
+</div><button type="button" id="close-order-details" class="btn btn-primary w-100">@(ar?"تم":"Done")</button></dialog>
+<button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"معاينة موعد التسليم":"Preview delivery dates")</button>
+<dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد التسليم":"Review delivery dates")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
 <label class="d-block"><input id="confirm-delivery" type="checkbox"/> @(ar?"تم تأكيد الموعد مع العميل":"Customer/Admin confirms delivery dates")</label>
 </div>
-<button class="btn btn-success" id="book-submit" disabled>@(ar?"حفظ الطلب غير المدفوع":"Book unpaid order")</button>
+<div class="d-flex gap-2"><button type="button" id="close-delivery-quote" class="btn btn-outline-primary">@(ar?"رجوع":"Back")</button><button class="btn btn-success flex-fill" id="book-submit" disabled>@(ar?"حفظ الطلب غير المدفوع":"Book unpaid order")</button></div><p id="quote-result" role="status" class="small mb-0" style="white-space:pre-wrap"></p></dialog>
 </form>
 <a id="booking-payment" asp-action="Payment" class="btn btn-outline-success mt-2" hidden>@(ar?"تحصيل الدفعة":"Collect payment")</a>
-<div id="booking-result" role="status" class="mt-3" style="white-space:pre-wrap"></div>
-<a asp-action="Index">@(ar?"قائمة المنتجات":"Product list")</a>
+<div id="booking-result" role="status" class="small mt-1" style="white-space:pre-wrap"></div></div>
 </section></div>
 </div>
 </section>

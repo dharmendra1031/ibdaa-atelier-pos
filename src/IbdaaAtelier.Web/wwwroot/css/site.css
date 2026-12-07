@@ -1727,3 +1727,49 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .fresh-category-buttons{display:flex;gap:8px;flex-wrap:wrap;}
 [data-atelier-theme="website"] .fresh-category-buttons button[aria-pressed="true"]{background:var(--atelier-primary);color:#0A0A0A;border-color:var(--atelier-primary);}
 .fresh-category-buttons button{white-space:normal;text-align:start;}
+
+/* Fresh POS: only catalogue workspace scrolls on supported counter displays.
+   Cart uses explicit pages; long delivery forms live in native dialogs. */
+.fresh-pos-workspace{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;min-width:0;}
+.fresh-pos-products,.fresh-pos-cart-panel{min-width:0;}
+.fresh-pos-products{display:flex;flex-direction:column;gap:4px;}
+.fresh-product-scroll{min-height:0;}
+.fresh-customer-area{flex:0 0 auto;}
+.fresh-customer-lookup{position:relative;}
+.fresh-customer-results{position:absolute;inset-inline:0;top:100%;z-index:25;max-height:250px;overflow:auto;background:var(--atelier-surface);border:1px solid var(--atelier-border);border-radius:8px;box-shadow:0 8px 24px #0008;padding:6px;}
+.fresh-customer-option{display:flex;flex-direction:column;text-align:start;width:100%;border:0;border-bottom:1px solid var(--atelier-border);background:transparent;color:var(--atelier-ink);padding:8px;overflow-wrap:anywhere;}
+.fresh-customer-option small{color:var(--atelier-muted);}
+.fresh-customer-option:hover,.fresh-customer-option[aria-selected=true]{background:var(--atelier-primary);color:#0a0a0a;}
+.fresh-customer-option:hover small,.fresh-customer-option[aria-selected=true] small{color:#242018;}
+.fresh-selected-customer{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--atelier-border);border-radius:8px;padding:8px;}
+.fresh-selected-customer>div{min-width:0;}
+.fresh-selected-customer strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fresh-cart-table td:first-child{max-width:0;width:50%;overflow-wrap:anywhere;}
+.fresh-cart-table td:first-child>div{font-size:.72rem;}
+.fresh-cart-table td{vertical-align:middle;}
+.fresh-pos-dialog{width:min(640px,94vw);max-height:88dvh;overflow:auto;color:var(--atelier-ink);background:var(--atelier-surface);border:1px solid var(--atelier-border);border-radius:12px;padding:16px;}
+.fresh-pos-dialog::backdrop,#pos-customer-dialog::backdrop{background:#0009;}
+#pos-customer-dialog{background:var(--atelier-surface);color:var(--atelier-ink);}
+.fresh-checkout-footer .fresh-pos-total{margin:6px 0;padding:8px 12px;}
+.fresh-pos-cart-panel .fresh-cart-table{margin-block:6px;}
+@media screen and (min-width:1100px) and (min-height:680px){
+ .fresh-billing-page{height:100dvh;overflow:hidden;display:flex;flex-direction:column;}
+ .fresh-billing-page .site-header{flex:0 0 auto;position:relative;}
+ .fresh-billing-page .site-footer{display:none;}
+ .fresh-billing-page .fresh-app-layout,.fresh-billing-page .fresh-app-content,.fresh-billing-page .fresh-main,#fresh-booking{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;width:100%;margin-block:0;}
+ .fresh-billing-page .fresh-app-layout{min-height:0;}
+ .fresh-billing-page .fresh-mobile-menu{flex:0 0 auto;margin:0;}
+ .fresh-billing-page .fresh-main{padding:10px 16px;}
+ #fresh-booking .fresh-pos-toolbar{flex:0 0 auto;margin-bottom:8px;}
+ #fresh-booking .fresh-pos-workspace{flex:1 1 auto;min-height:0;}
+ .fresh-pos-catalogue,.fresh-pos-checkout{min-height:0;min-width:0;}
+ .fresh-pos-products,.fresh-pos-cart-panel{height:100%;padding:12px;}
+ .fresh-pos-products> :not(.fresh-product-scroll){flex:0 0 auto;}
+ .fresh-product-scroll{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding-inline-end:5px;}
+ .fresh-pos-cart-panel{display:flex;flex-direction:column;overflow:visible;}
+ .fresh-pos-cart-panel .fresh-cart-table{flex:0 0 auto;overflow:visible;}
+ .fresh-pos-cart-panel .fresh-cart-table td:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+ .fresh-pos-cart-panel .fresh-checkout-footer{margin-top:auto;flex:0 0 auto;}
+ .fresh-pos-cart-panel #booking-result{max-height:3.2em;overflow:hidden;}
+}
+@media screen and (max-width:1099.98px){.fresh-pos-workspace{grid-template-columns:minmax(0,1fr);}.fresh-pos-checkout{grid-row:1;}}
