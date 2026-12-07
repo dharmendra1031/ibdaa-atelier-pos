@@ -76,3 +76,5 @@ Batch 04: order payment workspace now includes scoped order items, production st
 See [POS deep audit](pos-deep-audit.md) for POS-01 through POS-43; all remain OPEN until verified. Batch 04 c7f751e 5/5 CI passed; no new functional changes in this audit.
 
 POS correction batch 01: scrollable cart, display-only item summary, new-order action, service controls, changed-price confirmation, manual material totals preserved. See POS audit for individual status. Browser refresh warning is not draft or committed-request recovery. CI pending.
+
+POS correction batch 02: mapped-material display and searchable extras; read-only ready-made stock and aggregate oversell guard at preview/commit; no variant stock redesign. CI pending.

@@ -8,7 +8,7 @@ public sealed record FreshPosCategory(int Id,string Name,string NameAr,byte Type
 public sealed record FreshPosOption(int Id,byte Type,string Name,string NameAr);
 public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,string[] Choices,decimal? Suggested);
 public sealed record FreshPosMaterialSuggestion(int Id,string Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal QuantityPerPiece,decimal Available);
-public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId);
+public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId,decimal? ReadyStock=null,bool? ReadyStockConfigured=null);
 public sealed partial class FreshProductService
 {
     public static bool CanBook(FreshAuthIdentity actor)=>
@@ -125,6 +125,15 @@ public sealed partial class FreshProductService
                     rd.IsDBNull(9)?null:rd.GetDecimal(9)));
         }
         if(fields.Count>200)throw new ArgumentException("Too many fields.");
-        await tx.CommitAsync(ct);return new(product,options,fields,sizeId);
+        decimal? readyStock=null;bool? readyConfigured=null;
+        if(product.Type==1)
+        {
+            await using var cmd=new SqlCommand("dbo.FreshPosReadyStock",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@product",id);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Ready-made stock unavailable.");
+            readyStock=rd.GetDecimal(0);readyConfigured=rd.GetBoolean(1);
+        }
+        await tx.CommitAsync(ct);return new(product,options,fields,sizeId,readyStock,readyConfigured);
     }
 }

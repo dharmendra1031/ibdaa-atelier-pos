@@ -20,6 +20,22 @@ GO
 IF OBJECT_ID(N'dbo.CK_MaterialStock_SaleItem',N'C') IS NULL
  ALTER TABLE dbo.MaterialStockMovements ADD CONSTRAINT CK_MaterialStock_SaleItem CHECK((MovementType=7 AND SaleOrderItemId IS NOT NULL) OR (MovementType<>7 AND SaleOrderItemId IS NULL));
 GO
+-- POS read-only availability, deliberately exposes no purchase cost.
+CREATE OR ALTER PROCEDURE dbo.FreshPosReadyStock @actor int,@version int,@product int
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (PermissionMask&10)=10 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53402,'POS permission required',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType WHERE p.ProductId=@product AND p.ProductType=1 AND p.IsActive=1 AND c.IsActive=1) THROW 53401,'Product unavailable',1;
+ SELECT CONVERT(decimal(28,3),COALESCE(SUM(CASE WHEN b.Balance>0 THEN b.Balance ELSE 0 END),0)),
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=@product AND IsActive=1) THEN 0 ELSE 1 END)
+ FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1
+ OUTER APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) b
+ WHERE l.ProductId=@product AND l.StockUnit=2;
+END;
+GO
+GRANT EXECUTE ON dbo.FreshPosReadyStock TO ibdaa_ci_catalogue;
+GO
 -- Internal booking-only procedure; no direct application grant.
 CREATE OR ALTER PROCEDURE dbo.FreshIssueReadyMade @actor int,@item bigint
 AS

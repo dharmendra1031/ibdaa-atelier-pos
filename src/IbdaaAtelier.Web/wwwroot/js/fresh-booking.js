@@ -6,7 +6,8 @@
  const message=x=>{if(el('item-dialog').open){el('item-error').textContent=x;return;}result.textContent=x;el('quote-result').textContent=x;}, name=x=>ar?(x.nameAr||x.name):x.name;
  function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
  async function get(url,args){const r=await fetch(url+'?'+new URLSearchParams(args),{credentials:'same-origin'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Request failed; reload or sign in.','تعذر الطلب'));return r.json();}
- function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;for(const b of el('order-source-buttons').querySelectorAll('button'))b.disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!el('confirm-delivery').checked));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(item.product.type!==1&&materialRows===null);}
+ function readyRemaining(){if(!item||item.product.type!==1)return null;if(item.readyStockConfigured!==true||item.readyStock===null||item.readyStock===undefined)return 0;return Math.max(0,Math.floor(Number(item.readyStock)-cart.reduce((sum,line,i)=>sum+(i!==editingLine&&line.productId===item.product.id?line.quantity:0),0)));}
+ function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;for(const b of el('order-source-buttons').querySelectorAll('button'))b.disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!el('confirm-delivery').checked));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(item.product.type!==1&&materialRows===null)||(item.product.type===1&&Number(el('line-qty')?.value)>readyRemaining());}
  function drawCart(focusLast=false){
   const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop;body.replaceChildren();
   const total=cart.reduce((sum,line)=>sum+Math.round(line.quotedPrice*1000)*line.quantity,0);
@@ -149,22 +150,40 @@
  if(materialRows===null){p.textContent=materialFailed?t('Material availability unavailable. Select product again.','تعذر عرض توفر المواد'):t('Loading materials…','جار تحميل المواد');box.append(p);sync();return;}
  const heading=document.createElement('h3');heading.className='h6 mb-1';heading.textContent=t('Shop materials','مواد المحل');box.append(heading);
  p.textContent=materialRows.length?t('Total for this line. Suggested quantities follow item quantity; manual totals stay unchanged. Zero excludes a material.','الإجمالي لهذا البند. تتغير الكميات المقترحة حسب العدد؛ وتبقى الكميات اليدوية كما هي. الصفر يستبعد المادة.'):t('No active shop materials available.','لا توجد مواد محل نشطة.');box.append(p);
+ const visibleRows=materialRows.filter(row=>Number(row.quantityPerPiece)>0||choices.has(row.id));
  const table=document.createElement('table');table.className='table table-sm small';const head=table.createTHead().insertRow();
  for(const label of [t('Material','المادة'),t('Planned total','الكمية المخططة'),t('Stock','المخزون')]){const th=document.createElement('th');th.textContent=label;head.append(th);}
  const body=table.createTBody();
- for(const row of materialRows){
+ for(const row of visibleRows){
  const tr=body.insertRow(),unit=row.unit===1?t('m','متر'):row.unit===2?t('pcs','قطعة'):t('spool','بكرة');
  const suggested=Math.round(Number(row.quantityPerPiece)*1000)*Number(el('line-qty')?.value||1)/1000;
  const input=document.createElement('input');input.type='number';input.min='0';input.step=row.unit===1?'0.001':'1';input.className='form-control form-control-sm';input.value=choices.has(row.id)?choices.get(row.id):suggested;
  tr.insertCell().textContent=row.code+' — '+name(row)+' '+(ar?(row.colourAr||row.colour||''):(row.colour||''))+' ('+unit+')';tr.insertCell().append(input);
  const stock=tr.insertCell();const refresh=()=>{const short=Number(input.value)>Number(row.available);tr.className=short?'table-warning':'';stock.textContent=Number(row.available).toFixed(3)+' '+unit+(short?' — '+t('Shortage','نقص'):'');};
  input.oninput=()=>{choices.set(row.id,input.value);refresh();};refresh();}
- if(materialRows.length)box.append(table);
+ if(visibleRows.length)box.append(table);
+ else {const empty=document.createElement('p');empty.className='small text-secondary';empty.textContent=t('No materials mapped to this item. Add a material if needed.','لا توجد مواد مرتبطة بهذا البند. أضف مادة عند الحاجة.');box.append(empty);}
+ const extras=materialRows.filter(row=>!visibleRows.some(v=>v.id===row.id));
+ if(extras.length){
+  const group=document.createElement('details');group.className='border rounded p-2 mb-2';
+  const summary=document.createElement('summary');summary.textContent=t('Add another material','إضافة مادة أخرى');group.append(summary);
+  const search=document.createElement('input');search.type='search';search.className='form-control mt-2';search.placeholder=t('Material name or code','اسم المادة أو رمزها');search.setAttribute('aria-label',search.placeholder);group.append(search);
+  const select=document.createElement('select');select.id='extra-material';select.className='form-select mt-2';select.setAttribute('aria-label',t('Select material','اختر مادة'));group.append(select);
+  const add=document.createElement('button');add.type='button';add.className='btn btn-outline-primary btn-sm mt-2';add.textContent=t('Add material','إضافة المادة');add.disabled=true;group.append(add);
+  function filterExtras(){const term=search.value.trim().toLocaleLowerCase();select.replaceChildren();option(select,'',t('Select material','اختر مادة'));for(const row of extras.filter(r=>(r.code+' '+r.name+' '+(r.nameAr||'')+' '+(r.colour||'')).toLocaleLowerCase().includes(term)))option(select,row.id,row.code+' — '+name(row));add.disabled=true;}
+  search.oninput=filterExtras;select.onchange=()=>add.disabled=!select.value;add.onclick=()=>{if(!select.value)return;choices.set(Number(select.value),'0');renderMaterials();};
+  filterExtras();box.append(group);
+ }
  const fabricTitle=document.createElement('h3');fabricTitle.className='h6 mt-2 mb-1';fabricTitle.textContent=t('Customer-supplied fabric (optional)','قماش العميل (اختياري)');box.append(fabricTitle);
  const fabricRow=document.createElement('div');fabricRow.className='fresh-fabric-row';box.append(fabricRow);
  const label=document.createElement('label');label.className='d-block';label.textContent=t('Description','وصف القماش');
  const own=document.createElement('input');own.className='form-control';own.maxLength=150;own.value=customerFabric;own.placeholder=t('Description','وصف القماش');own.oninput=()=>customerFabric=own.value;label.append(own);fabricRow.append(label);
  const length=document.createElement('input');length.type='number';length.min='0.001';length.step='0.001';length.className='form-control';length.placeholder=t('Total metres','إجمالي الأمتار');length.value=customerMeters;length.oninput=()=>customerMeters=length.value;const lengthLabel=document.createElement('label');lengthLabel.className='d-block';lengthLabel.textContent=t('Total metres','إجمالي الأمتار');lengthLabel.append(length);fabricRow.append(lengthLabel);sync();
+ }
+ function updateReadyStock(){
+  const stock=el('ready-stock');if(!stock||!item||item.product.type!==1)return;
+  const left=readyRemaining(),qty=el('line-qty');qty.max=String(Math.min(20,left));
+  stock.textContent=item.readyStockConfigured!==true?t('Size/colour stock is not configured. Ready-made sale unavailable.','مخزون المقاس واللون غير مهيأ. البيع غير متاح.'):t('Available for this line: ','المتاح لهذا البند: ')+left+' '+t('pcs','قطعة');
  }
  function refreshMethodSummary(){
  const methods=Array.from(el('item-fields').querySelectorAll('[data-measurement-method]'));
@@ -177,7 +196,11 @@
  const size=document.createElement('select');size.id='line-size';option(size,'',t('No size','بدون مقاس'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===1))option(size,x.id,name(x));}
  size.value=item.sizeId||'';size.onchange=()=>loadItem(size.value,true);const sizeField=field(t('Size','المقاس'),size);sizeField.classList.add('fresh-item-option');sizeField.hidden=item.product.type===3;
  const color=document.createElement('select');color.id='line-colour';option(color,'',t('No colour','بدون لون'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===2))option(color,x.id,name(x));}const colourField=field(t('Colour','اللون'),color);colourField.classList.add('fresh-item-option');colourField.hidden=item.product.type===3;
- const q=document.createElement('input');q.type='number';q.id='line-qty';q.min=1;q.max=20;q.value=1;q.required=true;q.oninput=()=>{updateLineTotal();renderMaterials();};field(t('Quantity (same measurements)','الكمية بنفس القياسات'),q).classList.add('fresh-item-option');
+ const q=document.createElement('input');q.type='number';q.id='line-qty';q.min=1;q.max=20;q.step=1;q.value=1;q.required=true;q.oninput=()=>{updateLineTotal();renderMaterials();sync();};field(item.product.type===1?t('Quantity','الكمية'):t('Quantity (same measurements)','الكمية بنفس القياسات'),q).classList.add('fresh-item-option');
+ if(item.product.type===1){
+  const stock=document.createElement('p');stock.id='ready-stock';stock.className='small border rounded p-2 mb-0 fresh-item-section-title';el('item-fields').append(stock);
+  updateReadyStock();
+ }
  if(item.product.type===2&&item.fields.length){
  const category=(item.product.category||'').toLowerCase(),arabicCategory=item.product.categoryAr||'';
  const guide=document.createElement('p');guide.className='fresh-measurement-guide small border rounded p-2 mb-0';guide.dataset.measurementReference='true';
@@ -254,14 +277,15 @@
   el('line-qty').value=String(line.quantity);el('line-colour').value=line.colourId||'';
   const saved=new Map(line.measurements.map(m=>[m.id,m]));
   for(const m of item.fields){const v=saved.get(m.id);const control=el('measurement-'+m.id);control.value=v?.value??'';control.dataset.edited='true';const method=el('method-'+m.id);if(method)method.value=v?.method??'';}
-  for(const row of materialRows||[])choices.set(row.id,String(line.materials?.find(m=>m.materialId===row.id)?.quantity??0));
+  for(const row of materialRows||[]){const savedMaterial=line.materials?.find(m=>m.materialId===row.id);if(savedMaterial||Number(row.quantityPerPiece)>0)choices.set(row.id,String(savedMaterial?.quantity??0));}
   const fabric=line.materials?.find(m=>m.customerFabric);customerFabric=fabric?.customerFabric||'';customerMeters=fabric?String(fabric.quantity):'';
-  refreshMethodSummary();updateLineTotal();renderMaterials();sync();
+  updateReadyStock();refreshMethodSummary();updateLineTotal();renderMaterials();sync();
  }
  products.onchange=openItem;
  el('item-fields').addEventListener('input',e=>{if(e.target.id?.startsWith('measurement-'))e.target.dataset.edited='true';});
  el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading)return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value),materials=[];
+ if(item.product.type===1&&(qty>readyRemaining()||!Number.isInteger(qty)||qty<1)){message(t('Not enough ready-made stock for this order.','لا يكفي المخزون الجاهز لهذا الطلب.'));return;}
  if(item.product.type!==1){if(!materialRows)return;
  for(const row of materialRows){const n=Number(choices.has(row.id)?choices.get(row.id):Math.round(Number(row.quantityPerPiece)*1000)*qty/1000);
  if(!Number.isFinite(n)||n<0||Math.abs(n*1000-Math.round(n*1000))>0.000001||(row.unit!==1&&!Number.isInteger(n))){message(t('Invalid material quantity.','كمية مواد غير صالحة'));return;}if(n>0)materials.push({materialId:row.id,customerFabric:null,quantity:n});}

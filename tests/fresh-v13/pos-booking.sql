@@ -65,6 +65,16 @@ BEGIN
  OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.sizeId AND OptionType=1 AND IsActive=1))
  OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.colourId AND OptionType=2 AND IsActive=1)))
  THROW 52501,'Product or price changed; reload cart',1;
+ -- Read-only availability check for preview and fresh confirmation, aggregated across duplicate product lines.
+ -- Actual issue still owns lot locks, stock writes and rollback. Replayed orders returned above are never re-issued.
+ IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product
+ WHERE p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND IsActive=1))
+ THROW 52506,'Ready-made variants require lot-level identity',1;
+ IF EXISTS(
+ SELECT 1 FROM (SELECT l.product,SUM(l.qty) AS requested FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=1 GROUP BY l.product) q
+ OUTER APPLY(SELECT COALESCE(SUM(CASE WHEN b.Balance>0 THEN b.Balance ELSE 0 END),0) AS available FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId AND h.Status=1 OUTER APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) b WHERE l.ProductId=q.product AND l.StockUnit=2) a
+ WHERE q.requested>a.available)
+ THROW 52506,'Insufficient ready-made stock',1;
  DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
  IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],'$.id')) IS NULL OR JSON_VALUE(j.[value],'$.value') IS NULL OR LEN(JSON_VALUE(j.[value],'$.value'))>500)
  THROW 52501,'Invalid measurement input',1;

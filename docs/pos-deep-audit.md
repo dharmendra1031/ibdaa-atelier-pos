@@ -55,3 +55,6 @@ Audited development c7f751e15bee096bcba59d05370c4173dc0c8cf1. CI 5/5 passed (477
 
 ## POS correction batch 01 (acceptance pending)
 CODE: POS-01/03 scrollable cart, POS-02 size/colour and measurement count, POS-09 explicit new order, POS-11 irrelevant service options hidden, POS-18 explicit price-change confirmation, POS-20 manual material totals preserved. Partial POS-08 beforeunload warning only (no persistent recovery), POS-10 scrollable result. No policy changes, new tables or customer data in browser storage. Automated browser checks added for three rows, material override and next-order link. Full CI and manual visual review still required.
+
+## POS correction batch 02 (acceptance pending)
+CODE POS-19/24: mapped materials first; optional searchable extra material picker, no stock-cost disclosure. CODE POS-29/30: ready-made stock readback, cart quantity validation and aggregate stock check at preview/confirmation, actual lot deduction remains atomic. Variant-level inventory remains unsupported and explicitly blocked; POS-13 partial (stock-focused availability within existing item dialog). Browser/HTTP assertions added. No changes to fulfillment dates or product activation. Batch 01 CI not yet complete at start of this batch.
