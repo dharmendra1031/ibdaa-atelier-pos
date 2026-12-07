@@ -17,66 +17,72 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var mvc = builder.Services.AddControllersWithViews();
-if (builder.Configuration.GetValue<bool>("FreshAuth:FreshOnly"))
-    mvc.ConfigureApplicationPartManager(manager =>
-        manager.FeatureProviders.Add(new FreshOnlyControllerFeatureProvider()));
-builder.Services.AddDbContext<AtelierDbContext>(options =>
-    options.UseSqlServer(builder.Configuration.GetConnectionString("AtelierDb")));
-builder.Services.AddScoped<IPasswordHasher<ShopUser>, PasswordHasher<ShopUser>>();
-builder.Services.AddScoped<OrderLineBuilder>();
-builder.Services.AddScoped<PosOrderService>();
-builder.Services.AddScoped<ProductImageFiles>();
-builder.Services.AddScoped<PaymentService>();
-builder.Services.AddScoped<RefundService>();
-builder.Services.AddScoped<OrderStatusService>();
-builder.Services.AddScoped<InvoiceReportService>();
-builder.Services.AddScoped<PrintQueueService>();
-builder.Services.AddScoped<CashRegisterService>();
-
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
-    {
-        options.LoginPath = "/Auth/Login";
-        options.AccessDeniedPath = "/Auth/Denied";
-        options.Cookie.Name = "IbdaaAtelier.Session";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
-            ? CookieSecurePolicy.SameAsRequest
-            : CookieSecurePolicy.Always;
-        options.Cookie.SameSite = SameSiteMode.Lax;
-        options.ExpireTimeSpan = TimeSpan.FromHours(8);
-        options.SlidingExpiration = true;
-        options.Events.OnValidatePrincipal = async context =>
-        {
-            var identity = context.Principal;
-            if (identity is null ||
-                !int.TryParse(identity.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
-                userId <= 0)
-            {
-                context.RejectPrincipal();
-                return;
-            }
-
-            var db = context.HttpContext.RequestServices.GetRequiredService<AtelierDbContext>();
-            var user = await db.Users.AsNoTracking()
-                .Where(item => item.UserId == userId)
-                .Select(item => new { item.IsActive, item.Role, item.UserName, item.AuthVersion })
-                .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
-
-            if (user is null || !user.IsActive ||
-                user.Role != identity.FindFirstValue(ClaimTypes.Role) ||
-                user.UserName != identity.FindFirstValue(ClaimTypes.Name) ||
-                user.AuthVersion.ToString(CultureInfo.InvariantCulture) != identity.FindFirstValue("auth_version"))
-            {
-                context.RejectPrincipal();
-                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            }
-        };
-    });
 var freshOnly = builder.Configuration.GetValue<bool>("FreshAuth:FreshOnly");
 var freshAuthEnabled = freshOnly || (builder.Environment.IsDevelopment() &&
     builder.Configuration.GetValue<bool>("FreshAuth:Enabled"));
+var mvc = builder.Services.AddControllersWithViews();
+if (freshOnly)
+    mvc.ConfigureApplicationPartManager(manager =>
+        manager.FeatureProviders.Add(new FreshOnlyControllerFeatureProvider()));
+// Product image validation is shared by the current and legacy catalogues.
+builder.Services.AddScoped<ProductImageFiles>();
+
+// Legacy database and services must not be registered in the FreshOnly host.
+if (!freshOnly)
+{
+    builder.Services.AddDbContext<AtelierDbContext>(options =>
+        options.UseSqlServer(builder.Configuration.GetConnectionString("AtelierDb")));
+    builder.Services.AddScoped<IPasswordHasher<ShopUser>, PasswordHasher<ShopUser>>();
+    builder.Services.AddScoped<OrderLineBuilder>();
+    builder.Services.AddScoped<PosOrderService>();
+    builder.Services.AddScoped<PaymentService>();
+    builder.Services.AddScoped<RefundService>();
+    builder.Services.AddScoped<OrderStatusService>();
+    builder.Services.AddScoped<InvoiceReportService>();
+    builder.Services.AddScoped<PrintQueueService>();
+    builder.Services.AddScoped<CashRegisterService>();
+
+    builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+        .AddCookie(options =>
+        {
+            options.LoginPath = "/Auth/Login";
+            options.AccessDeniedPath = "/Auth/Denied";
+            options.Cookie.Name = "IbdaaAtelier.Session";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+                ? CookieSecurePolicy.SameAsRequest
+                : CookieSecurePolicy.Always;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.SlidingExpiration = true;
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                var identity = context.Principal;
+                if (identity is null ||
+                    !int.TryParse(identity.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ||
+                    userId <= 0)
+                {
+                    context.RejectPrincipal();
+                    return;
+                }
+
+                var db = context.HttpContext.RequestServices.GetRequiredService<AtelierDbContext>();
+                var user = await db.Users.AsNoTracking()
+                    .Where(item => item.UserId == userId)
+                    .Select(item => new { item.IsActive, item.Role, item.UserName, item.AuthVersion })
+                    .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                if (user is null || !user.IsActive ||
+                    user.Role != identity.FindFirstValue(ClaimTypes.Role) ||
+                    user.UserName != identity.FindFirstValue(ClaimTypes.Name) ||
+                    user.AuthVersion.ToString(CultureInfo.InvariantCulture) != identity.FindFirstValue("auth_version"))
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                }
+            };
+        });
+}
 if (freshAuthEnabled)
 {
     var authConnection = builder.Configuration.GetConnectionString("FreshAuth")
@@ -97,7 +103,10 @@ if (freshAuthEnabled)
         ?? throw new InvalidOperationException("FreshCatalogue connection is required.");
     builder.Services.AddSingleton(new FreshProductService(catalogueConnection));
     builder.Services.AddSingleton(new FreshJobCardService(catalogueConnection));
-    builder.Services.AddAuthentication().AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
+    var authentication = freshOnly
+        ? builder.Services.AddAuthentication(FreshHttpSession.Scheme)
+        : builder.Services.AddAuthentication();
+    authentication.AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
 }
 builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
@@ -118,6 +127,8 @@ var app = builder.Build();
 
 if (args.Contains("--bootstrap-admin", StringComparer.OrdinalIgnoreCase))
 {
+    if (freshOnly)
+        throw new InvalidOperationException("Legacy administrator bootstrap is unavailable in FreshOnly mode.");
     var userName = app.Configuration["Bootstrap:AdminUser"]?.Trim();
     var password = app.Configuration["Bootstrap:AdminPassword"];
 
@@ -188,10 +199,13 @@ app.Use(async (context,next) =>
 });
 app.UseRouting();
 app.UseRateLimiter();
-// Use the fresh scheme exclusively under its route prefix; never load a legacy principal there.
-app.UseWhen(context => !context.Request.Path.StartsWithSegments("/FreshAuth"),
-    branch => branch.UseAuthentication());
-if (freshAuthEnabled)
+// The FreshOnly host uses one cookie scheme; compatibility mode isolates both schemes.
+if (freshOnly)
+    app.UseAuthentication();
+else
+    app.UseWhen(context => !context.Request.Path.StartsWithSegments("/FreshAuth"),
+        branch => branch.UseAuthentication());
+if (freshAuthEnabled && !freshOnly)
 {
     app.Use(async (context,next) =>
     {
