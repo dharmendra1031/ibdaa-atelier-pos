@@ -59,12 +59,12 @@ public sealed partial class FreshProductService
         }
         await tx.CommitAsync(ct);return row;
     }
-    public async Task<FreshPaymentResult> CollectAsync(FreshAuthIdentity actor,Guid key,long order,string? terminal,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
+    public async Task<FreshPaymentResult> CollectAsync(FreshAuthIdentity actor,Guid key,long order,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
     {
         if(!CanCollect(actor))throw new UnauthorizedAccessException();
         reference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim().ToUpperInvariant();
         static bool Money(decimal value)=>value>=0&&value<=999999999999999.999m&&decimal.Round(value,3)==value;
-        if(key==Guid.Empty||order<=0||string.IsNullOrWhiteSpace(terminal)||terminal.Length>20||!Money(amount)||amount<=0||method is <1 or >3||
+        if(key==Guid.Empty||order<=0||!Money(amount)||amount<=0||method is <1 or >3||
            (method==1&&(tendered is null||!Money(tendered.Value)||tendered.Value<amount||reference is not null))||
            (method!=1&&(tendered is not null||reference is null||reference.Length>100||reference.Any(c=>c<33||c>126))))
             throw new ArgumentException("Invalid payment details.");
@@ -72,6 +72,7 @@ public sealed partial class FreshProductService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try
         {
+            var terminal=await ResolveCashierCounterAsync(conn,tx,actor,ct);
             await using var cmd=new SqlCommand("dbo.FreshCollectPayment",conn,tx){CommandType=CommandType.StoredProcedure};
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;

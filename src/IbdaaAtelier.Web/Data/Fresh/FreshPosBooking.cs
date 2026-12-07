@@ -27,10 +27,9 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string? terminal,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
-        if(string.IsNullOrWhiteSpace(terminal)||terminal.Length>20)throw new ArgumentException("POS terminal code is missing or invalid. Ask the administrator to configure this POS terminal.");
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
         websiteRef=websiteRef?.Trim();notes=notes?.Trim();
@@ -66,6 +65,7 @@ public sealed partial class FreshProductService
         await CheckPos(conn,tx,actor,ct);
         try
         {
+            var terminal=await ResolveCashierCounterAsync(conn,tx,actor,ct);
             await using var cmd=new SqlCommand("dbo.FreshBookWalkIn",conn,tx){CommandType=CommandType.StoredProcedure,CommandTimeout=45};
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
@@ -99,7 +99,7 @@ public sealed partial class FreshProductService
                 "Configure the working calendar first"=>"Configure and confirm the shop working calendar in Delivery Settings.",
                 "Calendar format not supported"=>"Review the shop calendar and holidays in Delivery Settings.",
                 "Calendar horizon exceeded"=>"Review the shop working calendar and delivery days.",
-                "Active POS terminal not configured"=>"The configured POS terminal is not active. Check POS Terminals and the server terminal code.",
+                "Active POS terminal not configured"=>"Billing counter could not be opened. Contact support.",
                 "Customer or active country unavailable"=>"Customer or country is unavailable. Select an active customer country.",
                 "Country delivery days not configured"=>"Configure delivery days for the selected country.",
                 "Country shipping charge not configured"=>"Configure the shipping charge for the selected country.",
@@ -111,7 +111,7 @@ public sealed partial class FreshProductService
                 "Kuwait shipping requires area, block, street and house"=>"Enter area, block, street and house in Delivery details.",
                 "Required measurement missing"=>"Required measurement missing. Edit the item in the cart.",
                 "Product or price changed; reload cart"=>"Product or price changed. Edit the cart and confirm the updated price.",
-                _=>ex.Number switch{52504=>"Working calendar, active POS terminal or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."}
+                _=>ex.Number switch{52504=>"Working calendar or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."}
             };
             throw new ArgumentException(detail);
         }

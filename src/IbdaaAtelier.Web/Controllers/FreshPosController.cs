@@ -103,12 +103,12 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpPost,ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
-    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,[FromServices] IConfiguration configuration,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
+    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest("Invalid booking.");
-        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,configuration["FreshAuth:PosTerminalCode"],payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes,savedAddress,preview,confirmedQuote));}
+        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes,savedAddress,preview,confirmedQuote));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingQuoteException){return StatusCode(412,"Delivery quote changed or missing; preview and confirm again.");}
         catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}
@@ -137,33 +137,33 @@ public sealed class FreshPosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> Collect(Guid requestKey,long orderId,decimal amount,byte method,decimal? tendered,string? reference,[FromServices] IConfiguration configuration,CancellationToken ct)
+    public async Task<IActionResult> Collect(Guid requestKey,long orderId,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest("Invalid payment.");
-        try{return Json(await products.CollectAsync(actor,requestKey,orderId,configuration["FreshAuth:PosTerminalCode"],amount,method,tendered,reference,ct));}
+        try{return Json(await products.CollectAsync(actor,requestKey,orderId,amount,method,tendered,reference,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Payment request or external reference already used.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 
     [HttpGet]
-    public async Task<IActionResult> Register([FromServices] IConfiguration configuration,CancellationToken ct)
+    public async Task<IActionResult> Register(CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanViewRegister(actor))return StatusCode(403);
-        try{return View(new FreshRegisterPage(await products.RegisterAsync(actor,configuration["FreshAuth:PosTerminalCode"],0,null,null,null,ct),FreshProductService.CanManageRegister(actor)));}
+        try{return View(new FreshRegisterPage(await products.RegisterAsync(actor,0,null,null,null,ct),FreshProductService.CanManageRegister(actor)));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> RegisterChange(byte operation,Guid requestKey,long? sessionId,decimal cash,[FromServices] IConfiguration configuration,CancellationToken ct)
+    public async Task<IActionResult> RegisterChange(byte operation,Guid requestKey,long? sessionId,decimal cash,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageRegister(actor))return StatusCode(403);
         if(!ModelState.IsValid||operation is <1 or >2||!Request.Form.ContainsKey("cash"))return BadRequest("Invalid register request.");
-        try{await products.RegisterAsync(actor,configuration["FreshAuth:PosTerminalCode"],operation,requestKey,sessionId,cash,ct);return RedirectToAction(nameof(Register));}
+        try{await products.RegisterAsync(actor,operation,requestKey,sessionId,cash,ct);return RedirectToAction(nameof(Register));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Register already open, closed or request conflict. Review current register.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

@@ -50,9 +50,8 @@ if ([string]::IsNullOrWhiteSpace($config.FreshAuth.NationalIdKey)) {
 } elseif ($config.FreshAuth.NationalIdKey -cnotmatch '^[0-9a-fA-F]{64}$') {
     Write-Warning 'National ID writes disabled: configured key is invalid. Restore the original key when available.'
 }
-if ($config.FreshAuth.PosTerminalCode -notmatch '^[A-Za-z0-9_-]{1,20}$') {
-    throw 'The existing POS terminal code is required.'
-}
+# Drop obsolete manual counter setting from copied installations.
+$config.FreshAuth.PSObject.Properties.Remove('PosTerminalCode')
 if ($null -ne $config.FreshAuth.PSObject.Properties['Enabled'] -or
     $null -ne $config.FreshAuth.PSObject.Properties['FreshOnly']) {
     throw 'Remove retired mode switches from the private settings before packaging.'

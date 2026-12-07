@@ -11,12 +11,13 @@ try {
     New-Item -ItemType Directory -Path $images | Out-Null
     Set-Content -LiteralPath (Join-Path $images 'fixture.txt') -Value 'Packaging fixture only'
     $config = Get-Content -LiteralPath (Join-Path $root 'src\IbdaaAtelier.Web\appsettings.json') -Raw | ConvertFrom-Json
+    $config.ConnectionStrings.AtelierDb = ''
     $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $settings
     $rejected = $false
     try {
         & (Join-Path $root 'scripts\publish-windows.ps1') -Settings $settings -ProductImages $images -OutputDirectory $output
     } catch {
-        if ($_.Exception.Message -notmatch 'POS terminal code') { throw }
+        if ($_.Exception.Message -notmatch 'Exactly one configured connection string') { throw }
         $rejected = $true
     }
     if (!$rejected -or (Test-Path $output)) { throw 'Incomplete configuration produced a release.' }
@@ -25,7 +26,6 @@ try {
     # Real SQL login and transactions are covered by the separate SQL integration suite.
     $config.ConnectionStrings.AtelierDb = 'Server=127.0.0.1,1;Database=IbdaaAtelier_StartupFixture;User ID=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=1;'
     $config.FreshAuth.NationalIdKey = 'invalid-key-fixture'
-    $config.FreshAuth.PosTerminalCode = 'FIXTURE-POS'
     $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $settings
     & (Join-Path $root 'scripts\publish-windows.ps1') -Settings $settings -ProductImages $images -OutputDirectory $output
     $archives = @(Get-ChildItem -LiteralPath $output -Filter 'IBDAA.zip' -File -Recurse)
@@ -35,7 +35,6 @@ try {
     $actual = Get-Content -LiteralPath (Join-Path $extract 'appsettings.json') -Raw | ConvertFrom-Json
     if ($actual.ConnectionStrings.AtelierDb -ne $config.ConnectionStrings.AtelierDb -or
         $actual.FreshAuth.NationalIdKey -cne $config.FreshAuth.NationalIdKey -or
-        $actual.FreshAuth.PosTerminalCode -ne $config.FreshAuth.PosTerminalCode -or
         $actual.FreshAuth.ImageDirectory -ne 'ProductImages') {
         throw 'Private settings were not preserved.'
     }

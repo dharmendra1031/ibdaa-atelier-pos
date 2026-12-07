@@ -34,7 +34,6 @@ test("Published runtime starts from a relocated folder using only appsettings.js
         config.ConnectionStrings = { AtelierDb: fixtureConnection("sa") };
         config.FreshAuth = {
             NationalIdKey: "",
-            PosTerminalCode: "FIXTURE-POS",
             ImageDirectory: "ProductImages"
         };
         writeFileSync(configPath, JSON.stringify(config, null, 2));

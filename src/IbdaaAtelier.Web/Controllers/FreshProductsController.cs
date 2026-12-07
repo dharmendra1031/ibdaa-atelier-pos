@@ -435,28 +435,25 @@ public sealed class FreshProductsController(FreshProductService products):Contro
     }
 
     [HttpGet]
-    public Task<IActionResult> ShopSetup([FromServices] IConfiguration configuration,CancellationToken ct)=>ShopSettingsPage(configuration,ct,"all");
+    public Task<IActionResult> ShopSetup(CancellationToken ct)=>ShopProfile(ct);
     [HttpGet]
-    public Task<IActionResult> ShopProfile([FromServices] IConfiguration configuration,CancellationToken ct)=>ShopSettingsPage(configuration,ct,"shop");
-    [HttpGet]
-    public Task<IActionResult> PosTerminals([FromServices] IConfiguration configuration,CancellationToken ct)=>ShopSettingsPage(configuration,ct,"terminals");
-    private async Task<IActionResult> ShopSettingsPage(IConfiguration configuration,CancellationToken ct,string section)
+    public async Task<IActionResult> ShopProfile(CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        try{ViewData["SetupSection"]=section;return View("ShopSetup",await products.ShopSetupAsync(actor,0,null,null,null,null,null,null,null,configuration["FreshAuth:PosTerminalCode"],ct));}
+        try{return View("ShopSetup",await products.ShopSetupAsync(actor,0,null,null,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost,ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,string? terminalCode,string? terminalName,string? printer,byte? paper,int? terminalId,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null,string? section=null)
+    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,bool confirmed,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        if(!ModelState.IsValid||operation is <1 or >5 or 4||operation==5&&!confirmed)return BadRequest("Invalid setup request.");
-        try{await products.ShopSetupAsync(actor,operation,expected,store,terminalCode,terminalName,printer,paper,terminalId,configuration["FreshAuth:PosTerminalCode"],ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(section=="shop"?nameof(ShopProfile):section=="terminals"?nameof(PosTerminals):nameof(ShopSetup));}
+        if(!ModelState.IsValid||operation is not (1 or 5)||operation==5&&!confirmed)return BadRequest("Invalid setup request.");
+        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(nameof(ShopProfile));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshProductConflictException){return Conflict("Setup changed or POS code already exists. Reload.");}
+        catch(FreshProductConflictException){return Conflict("Shop settings changed. Reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 }
