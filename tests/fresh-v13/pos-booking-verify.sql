@@ -13,6 +13,12 @@ IF EXISTS(SELECT WorkDate FROM dbo.ProductionReservations WHERE TailorId=@tailor
 IF EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId CROSS JOIN dbo.ShopSettings s WHERE i.OrderId=@order AND (EXISTS(SELECT 1 FROM OPENJSON(JSON_QUERY(s.SettingsJson,'$.holidays')) WHERE TRY_CONVERT(date,[value],23)=r.WorkDate) OR EXISTS(SELECT 1 FROM OPENJSON((SELECT LeaveJson FROM dbo.Users WHERE UserId=@tailor)) WHERE TRY_CONVERT(date,[value],23)=r.WorkDate))) THROW 52528,'Holiday or leave reserved',1;
 IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE OrderId=@order) THROW 52529,'Unpaid order incorrectly collected',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Orders o WHERE o.OrderId=@order AND o.DeliveryDate=(SELECT MAX(DeliveryDate) FROM dbo.OrderItems WHERE OrderId=@order) AND o.DeliveryDate>=DATEADD(day,14,CONVERT(date,DATEADD(hour,3,o.CreatedAtUtc)))) THROW 52530,'Capacity did not extend baseline',1;
+IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND RegularPrice=6.125 AND DiscountPrice=5.125) THROW 52524,'Discount fixture not active',1;
+IF (SELECT COUNT(*) FROM dbo.OrderItems WHERE OrderId=@order AND UnitPrice=5.125 AND LineTotal=30.750)<>2 THROW 52524,'Discounted line totals incorrect',1;
+IF (SELECT COUNT(*) FROM dbo.Orders o CROSS APPLY OPENJSON(o.InvoiceSnapshotJson,'$.items') WITH(unitPrice decimal(18,3),lineTotal decimal(18,3)) j WHERE o.OrderId=@order AND j.unitPrice=5.125 AND j.lineTotal=30.750)<>2 THROW 52524,'Discounted invoice snapshot incorrect',1;
+PRINT 'DISCOUNT PRICE PASS: catalogue and booking use 5.125 KWD, regular quote rejected, persisted line and invoice snapshot totals correct.';
+-- Restore the original test product for later fixtures; booked invoice stays unchanged.
+UPDATE dbo.Products SET RegularPrice=5.125,DiscountPrice=NULL WHERE ProductCode='CI-SERVICE';
 PRINT 'PASS: persisted order, two measurement snapshots, 360 reserved minutes, no holiday/leave/capacity violation, no payment; one audit';
 
 -- A real booked reservation must not be invalidated by closing its day.

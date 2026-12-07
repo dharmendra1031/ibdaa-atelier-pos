@@ -9,6 +9,9 @@ SET XACT_ABORT ON;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52520,'Development only',1;
 DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@tailor int=(SELECT UserId FROM dbo.Users WHERE UserName='ci-auth-tailor'),@category int=(SELECT CategoryId FROM dbo.Products WHERE ProductCode='CI-SERVICE');
 BEGIN TRAN;
+-- Exercise the real discount path without changing existing booking totals.
+UPDATE dbo.Products SET RegularPrice=6.125,DiscountPrice=5.125 WHERE ProductCode='CI-SERVICE' AND RegularPrice=5.125 AND DiscountPrice IS NULL;
+IF @@ROWCOUNT<>1 THROW 52520,'Discount test fixture missing',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.ShopSettings WHERE SettingsId=1 AND JSON_VALUE(SettingsJson,'$.calendarConfirmed')='true') THROW 52910,'Actual HTTP calendar save required',1;
 UPDATE dbo.ShopSettings SET WorkingDaysMask=127,SettingsJson=JSON_MODIFY(JSON_MODIFY(SettingsJson,'$.setupComplete',CAST(0 AS bit)),'$.holidays',JSON_QUERY(CONCAT('["',CONVERT(varchar(10),DATEADD(day,1,@today),23),'"]'))) WHERE SettingsId=1;
 UPDATE dbo.Users SET DailyWorkMinutes=30,WeeklyOffMask=0,LeaveJson=CONCAT('["',CONVERT(varchar(10),DATEADD(day,2,@today),23),'"]') WHERE UserId=@tailor;

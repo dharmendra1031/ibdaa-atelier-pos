@@ -65,6 +65,7 @@ check(s==200,"Booking customer search")
 customers=json.loads(body);check(len(customers)==1 and customers[0]["name"]=="CI Edited Customer","Customer mapping")
 s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?search=CI-SERVICE")
 check(s==200,"Booking product search");p=json.loads(body)[0]
+check(p["price"]==5.125,"Catalogue must return discounted selling price")
 for mode in ("products","services"):
     s,_,mode_body=req(b,"/FreshAuth/Pos/BookingProducts?search=SERVICE&mode="+mode)
     check(s==200 and (any(x["id"]==p["id"] for x in json.loads(mode_body))==(mode=="services")),"Product mode and substring search")
@@ -77,11 +78,13 @@ s,_,body=req(b,"/FreshAuth/Pos/BookingProducts?categoryId="+str(p["categoryId"])
 check(s==200 and all(x["id"]<category_products[-1]["id"] for x in json.loads(body)),"POS cursor pagination")
 s,_,body=req(b,"/FreshAuth/Pos/BookingItem?id="+str(p["id"]))
 check(s==200,"Booking item");item=json.loads(body);m=item["fields"][0]["id"]
+check(item["product"]["price"]==5.125,"Item must return discounted selling price")
 line={"productId":p["id"],"quantity":6,"sizeId":None,"colourId":None,"quotedPrice":p["price"],"measurements":[{"id":m,"value":"100.25","method":2}]}
 form={"requestKey":str(uuid.uuid4()),"customerId":customers[0]["id"],"payload":json.dumps([line,dict(line,measurements=[{"id":m,"value":"100.25","method":1}])]),"__RequestVerificationToken":token(page)}
 path="/FreshAuth/Pos/Book"
 check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[])])))[0]==400,"Missing measurement accepted")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,quotedPrice=1)])))[0]==400,"Tampered price accepted")
+check(req(b,path,dict(form,payload=json.dumps([dict(line,quotedPrice=6.125)])))[0]==400,"Regular price accepted instead of active discount")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"value":"200"}])])))[0]==400,"Out of range accepted")
 check(req(b,path,dict(form,payload=json.dumps([dict(line,measurements=[{"id":m,"value":"100.25","method":9}])])))[0]==400,"Invalid method accepted")
 check(req(b,path,{"requestKey":form["requestKey"]})[0]==400,"Booking CSRF")
