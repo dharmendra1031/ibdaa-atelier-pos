@@ -21,10 +21,8 @@ public sealed partial class FreshProductService
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try{
-            var terminal=await ResolveCashierCounterAsync(conn,tx,actor,ct);
             await using var cmd=new SqlCommand("dbo.FreshRegister",conn,tx){CommandType=CommandType.StoredProcedure};
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
-            cmd.Parameters.Add("@terminalCode",SqlDbType.VarChar,20).Value=terminal;
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=(object?)key??DBNull.Value;
             cmd.Parameters.Add("@session",SqlDbType.BigInt).Value=(object?)session??DBNull.Value;

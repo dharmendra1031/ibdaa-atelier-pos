@@ -43,6 +43,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-config-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-chart-write.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-measure-edit.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/catalogue-activate.sql"
+run_file "$GITHUB_WORKSPACE/database/fresh-cashier-only.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-booking.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/pos-payment.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/sales-fulfillment.sql"
@@ -127,7 +128,6 @@ run_file catalogue-config-preflight.sql
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
     ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
     FreshAuth__Enabled=true \
-    FreshAuth__PosTerminalCode=CI-POS \
     FreshAuth__ImageDirectory="$http_work/originals" \
     FreshAuth__NationalIdKey="$national_id_key" \
     ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
@@ -357,8 +357,8 @@ BEGIN CATCH
 END CATCH;
 REVERT;
 IF (SELECT COUNT(*) FROM dbo.Products WHERE IsActive=1)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND IsActive=1) THROW 52361,'Product activated',1;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 52362,'Table count changed',1;
-PRINT 'PASS: one chart cell, two audits, foreign field/size, colour, text and direct write denied; 23 tables';
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>22 THROW 52362,'Table count changed',1;
+PRINT 'PASS: one chart cell, two audits, foreign field/size, colour, text and direct write denied; 22 tables';
 SQL
 } > catalogue-chart-verify.sql
 run_file catalogue-chart-verify.sql
@@ -405,8 +405,8 @@ IF EXISTS(SELECT 1 FROM dbo.MeasurementDefinitions WHERE FieldCode IN('CI_CHEST'
     THROW 52382,'Activation review changed field state',1;
 IF EXISTS(SELECT 1 FROM dbo.ProductOptions o JOIN dbo.Products p ON p.ProductId=o.ProductId WHERE p.ProductCode='CI-MADE' AND o.IsActive=1)
     THROW 52383,'Activation review changed option state',1;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>23 THROW 52384,'Table count changed',1;
-PRINT 'PASS: only CI-SERVICE and its category active; other draft fields/options unchanged; 23 tables';
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>22 THROW 52384,'Table count changed',1;
+PRINT 'PASS: only CI-SERVICE and its category active; other draft fields/options unchanged; 22 tables';
 SQL
 } > catalogue-activation-review-verify.sql
 run_file catalogue-activation-review-verify.sql

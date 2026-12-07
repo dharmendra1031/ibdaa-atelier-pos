@@ -72,12 +72,10 @@ public sealed partial class FreshProductService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try
         {
-            var terminal=await ResolveCashierCounterAsync(conn,tx,actor,ct);
             await using var cmd=new SqlCommand("dbo.FreshCollectPayment",conn,tx){CommandType=CommandType.StoredProcedure};
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
-            cmd.Parameters.Add("@terminalCode",SqlDbType.VarChar,20).Value=terminal;
             cmd.Parameters.Add("@method",SqlDbType.TinyInt).Value=method;
             cmd.Parameters.Add("@reference",SqlDbType.VarChar,100).Value=(object?)reference??DBNull.Value;
             void AddMoney(string name,decimal? value){var p=cmd.Parameters.Add(name,SqlDbType.Decimal);p.Precision=18;p.Scale=3;p.Value=(object?)value??DBNull.Value;}

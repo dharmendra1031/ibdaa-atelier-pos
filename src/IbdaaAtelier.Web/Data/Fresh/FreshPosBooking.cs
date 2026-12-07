@@ -65,12 +65,10 @@ public sealed partial class FreshProductService
         await CheckPos(conn,tx,actor,ct);
         try
         {
-            var terminal=await ResolveCashierCounterAsync(conn,tx,actor,ct);
             await using var cmd=new SqlCommand("dbo.FreshBookWalkIn",conn,tx){CommandType=CommandType.StoredProcedure,CommandTimeout=45};
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@customer",SqlDbType.BigInt).Value=customer;
-            cmd.Parameters.Add("@terminalCode",SqlDbType.VarChar,20).Value=terminal;
             cmd.Parameters.Add("@payload",SqlDbType.NVarChar,-1).Value=canonical;
             cmd.Parameters.Add("@channel",SqlDbType.TinyInt).Value=channel;
             cmd.Parameters.Add("@fulfillment",SqlDbType.TinyInt).Value=fulfillment;
@@ -99,7 +97,6 @@ public sealed partial class FreshProductService
                 "Configure the working calendar first"=>"Configure and confirm the shop working calendar in Delivery Settings.",
                 "Calendar format not supported"=>"Review the shop calendar and holidays in Delivery Settings.",
                 "Calendar horizon exceeded"=>"Review the shop working calendar and delivery days.",
-                "Active POS terminal not configured"=>"Billing counter could not be opened. Contact support.",
                 "Customer or active country unavailable"=>"Customer or country is unavailable. Select an active customer country.",
                 "Country delivery days not configured"=>"Configure delivery days for the selected country.",
                 "Country shipping charge not configured"=>"Configure the shipping charge for the selected country.",
