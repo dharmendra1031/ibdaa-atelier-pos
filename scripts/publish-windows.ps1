@@ -39,8 +39,11 @@ $integrated = (Read-ConnectionValue @('Integrated Security','Trusted_Connection'
 if ([string]::IsNullOrWhiteSpace($server) -or
     [string]::IsNullOrWhiteSpace($database) -or
     $database.Trim() -in @('master','model','msdb','tempdb') -or
-    (!$integrated -and ([string]::IsNullOrWhiteSpace($user) -or $user.Trim() -eq 'sa'))) {
-    throw 'Configure the existing application database and non-admin SQL or Windows account.'
+    (!$integrated -and [string]::IsNullOrWhiteSpace($user))) {
+    throw 'Configure the existing application database and SQL or Windows authentication.'
+}
+if (!$integrated -and $user.Trim() -eq 'sa') {
+    Write-Warning 'Existing sa login retained. A restricted application account is recommended for production.'
 }
 if ($config.FreshAuth.NationalIdKey -cnotmatch '^[0-9a-fA-F]{64}$') {
     throw 'The existing 64-character NationalIdKey is required. Do not replace an existing key.'

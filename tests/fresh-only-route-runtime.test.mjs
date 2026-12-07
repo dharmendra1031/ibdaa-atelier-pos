@@ -32,7 +32,7 @@ test("Published runtime starts from a relocated folder using only appsettings.js
         const configPath = join(folder, "appsettings.json");
         const config = JSON.parse(readFileSync(configPath, "utf8"));
         assert.deepEqual(Object.keys(config.ConnectionStrings), ["AtelierDb"]);
-        config.ConnectionStrings = { AtelierDb: fixtureConnection("fixture_application") };
+        config.ConnectionStrings = { AtelierDb: fixtureConnection("sa") };
         config.FreshAuth = {
             NationalIdKey: randomBytes(32).toString("hex"),
             PosTerminalCode: "FIXTURE-POS",

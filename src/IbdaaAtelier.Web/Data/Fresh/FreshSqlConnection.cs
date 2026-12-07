@@ -5,16 +5,16 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 internal static class FreshSqlConnection
 {
     // The database and service accounts come from trusted application configuration.
-    // Actual least-privilege authorization remains enforced by SQL grants and procedures.
+    // Preserve existing SQL login compatibility. A dedicated least-privilege
+    // account is recommended; the configured login determines its SQL privileges.
     internal static SqlConnectionStringBuilder Validate(string connectionString)
     {
         var cs = new SqlConnectionStringBuilder(connectionString);
         if (string.IsNullOrWhiteSpace(cs.DataSource) ||
             string.IsNullOrWhiteSpace(cs.InitialCatalog) ||
             new[] { "master", "model", "msdb", "tempdb" }.Contains(cs.InitialCatalog, StringComparer.OrdinalIgnoreCase) ||
-            (!cs.IntegratedSecurity && (string.IsNullOrWhiteSpace(cs.UserID) ||
-            string.Equals(cs.UserID.Trim(), "sa", StringComparison.OrdinalIgnoreCase))))
-            throw new InvalidOperationException("ConnectionStrings:AtelierDb must specify a SQL Server, application database and non-admin SQL or Windows account.");
+            (!cs.IntegratedSecurity && string.IsNullOrWhiteSpace(cs.UserID)))
+            throw new InvalidOperationException("ConnectionStrings:AtelierDb must specify a SQL Server, application database and SQL or Windows authentication.");
         return cs;
     }
 

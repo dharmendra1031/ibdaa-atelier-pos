@@ -23,7 +23,7 @@ try {
 
     # Startup-only fixture deliberately points at a closed loopback SQL port.
     # Real SQL login and transactions are covered by the separate SQL integration suite.
-    $config.ConnectionStrings.AtelierDb = 'Server=127.0.0.1,1;Database=IbdaaAtelier_StartupFixture;Integrated Security=True;Encrypt=True;Connect Timeout=1;'
+    $config.ConnectionStrings.AtelierDb = 'Server=127.0.0.1,1;Database=IbdaaAtelier_StartupFixture;User ID=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=1;'
     $config.FreshAuth.NationalIdKey = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $config.FreshAuth.PosTerminalCode = 'FIXTURE-POS'
     $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $settings
