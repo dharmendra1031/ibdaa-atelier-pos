@@ -50,3 +50,68 @@ for path in ("/FreshAuth/Workspace", "/FreshAuth/Customers/Index",
         assert "CI-SERVICE" in body or len(body) > 2
 assert request("/Pos")[0] == 404
 print("PASS: published login, workspace, customer, POS catalogue, order and register reads through one account.")
+
+# The existing isolated ready-made fixture has exactly one unit remaining.
+# Consume it through the published single-connection host, then settle and verify.
+import json
+import uuid
+from decimal import Decimal
+
+def get_json(path):
+    status, _, body = request(path)
+    assert status == 200, f"{path}: HTTP {status}"
+    return json.loads(body, parse_float=Decimal)
+
+def post_json(path, data):
+    status, _, body = request(path, data)
+    assert status == 200, f"{path}: HTTP {status}"
+    return json.loads(body, parse_float=Decimal)
+
+def form_token(path):
+    status, _, body = request(path)
+    assert status == 200, f"{path}: HTTP {status}"
+    parser = Token()
+    parser.feed(body)
+    assert parser.value, "Missing antiforgery token"
+    return parser.value
+
+customers = get_json("/FreshAuth/Pos/BookingCustomers?search=96598760001")
+products = get_json("/FreshAuth/Pos/BookingProducts?search=CI-READY")
+assert len(customers) == 1 and len(products) == 1
+product = products[0]
+item_path = "/FreshAuth/Pos/BookingItem?id=" + str(product["id"])
+assert get_json(item_path)["readyStock"] == 1
+line = {"productId": product["id"], "quantity": 1, "sizeId": None, "colourId": None,
+        "quotedPrice": float(product["price"]), "measurements": []}
+form = {"customerId": customers[0]["id"], "requestKey": str(uuid.uuid4()),
+        "channel": 1, "fulfillment": 1, "payload": json.dumps([line]),
+        "__RequestVerificationToken": form_token("/FreshAuth/Pos/Booking")}
+book = "/FreshAuth/Pos/Book"
+preview = post_json(book, dict(form, preview="true"))
+form["confirmedQuote"] = preview["quote"]
+order = post_json(book, form)
+assert order["id"] > 0 and order["invoiceNumber"] and not order["replayed"]
+assert order["grandTotal"] == product["price"] and order["grandTotal"] > 0
+replay = post_json(book, form)
+assert replay["id"] == order["id"] and replay["replayed"]
+assert get_json(item_path)["readyStock"] == 0
+assert request(book, dict(form, requestKey=str(uuid.uuid4()), preview="true"))[0] == 400
+
+payment_page = "/FreshAuth/Pos/Payment?invoice=" + urllib.parse.quote(order["invoiceNumber"])
+payment = {"requestKey": str(uuid.uuid4()), "orderId": order["id"],
+           "amount": format(order["grandTotal"], ".3f"), "method": 2,
+           "reference": "CI-SINGLE-KNET-001", "__RequestVerificationToken": form_token(payment_page)}
+collect = "/FreshAuth/Pos/Collect"
+receipt = post_json(collect, payment)
+assert receipt["outstanding"] == 0 and not receipt["replayed"]
+repeat = post_json(collect, payment)
+assert repeat["transactionId"] == receipt["transactionId"] and repeat["replayed"]
+assert request(collect, dict(payment, requestKey=str(uuid.uuid4()), amount="0.001",
+                            reference="CI-SINGLE-KNET-002"))[0] == 400
+status, _, body = request(payment_page)
+assert status == 200 and "Paid in full" in body
+status, _, body = request("/FreshAuth/Pos/Receipt?id=" + str(order["id"]))
+assert status == 200 and order["invoiceNumber"] in body
+status, _, body = request("/FreshAuth/Pos/Orders?search=" + urllib.parse.quote(order["invoiceNumber"]))
+assert status == 200 and order["invoiceNumber"] in body
+print("PASS: single-account booking, stock decrement, replay safety, KNET settlement, receipt and order readback.")
