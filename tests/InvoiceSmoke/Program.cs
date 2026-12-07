@@ -34,6 +34,14 @@ foreach (System.Data.DataColumn column in data.Header.Columns)
         "LogoMime" => "image/png",
         "PaymentStatus" => "PARTIALLY PAID / مدفوع جزئياً",
         "ReceiptFooter" => "Thank you for visiting IBDAA Atelier / شكراً لزيارتكم",
+        "SalesChannel" => "",
+        "CashierName" => "",
+        "Location" => "Test address, Kuwait",
+        "VisitArea" => "",
+        "TailorNames" => "",
+        "NetSubtotal" => "80.000",
+        "ShippingCharge" => "0.000",
+        "ReceiptPaymentMethod" => "Cash / WAMD / KNET",
         _ => "11-11-2026"
     };
 }
@@ -42,7 +50,7 @@ header["Logo"] = Convert.FromBase64String(
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABHUlEQVR42u3bvQnCQBjG8cuR0oAgYmXhAqYVXMHaEdI5gaXYOoBzuIAjmM5OsBYERbGKAxhzuWjg3rv/W4Z8vb978kG4REVRqJBLq8ALAAACr7jJRlmSOnvn3N4Okc36kc1TwOXGm0JoH5u3OV9jAqQ1bpsGngK+j76pD+1786Z+uARCGP2qvkgAAAAAAAAAAAAAAAAAABBkxW0fYJ3vVH80/Hk/r8dTLQYTEgAAAMLuAcvxrHR5p9dVm9P+Y/lqOlfn/EgCAAAAAAAAAAAAAAAAAAAAAABA8PeAb3W/XFWWpCQAAAAAcA/Adsq5lCrriwTYaPk2+sYE+ILAdPmKqv3LjMT5w3USrP+5M2nNWyVAShpa/WuMN0EAAPCu3ksZVtkJgHPYAAAAAElFTkSuQmCC");
 data.Header.Rows.Add(header);
 data.Lines.Rows.Add(1, "Long dress alteration with custom sleeves", "تعديل فستان بأكمام مخصصة",
-    "Size: XL\nChest / الصدر: 100 cm\nWaist / الخصر: 85 cm", 2, "40.000", "80.000");
+    "Size: XL\nChest / الصدر: 100 cm\nWaist / الخصر: 85 cm", 2, "40.000", "80.000", "XL", "", "Item");
 data.Payments.Rows.Add(1L, "Cash", "10.000", "11-11-2026 10:00", "15.000", "5.000");
 data.Payments.Rows.Add(2L, "WAMD", "5.000", "11-11-2026 10:01", "", "");
 data.Payments.Rows.Add(3L, "KNET", "10.000", "11-11-2026 10:02", "", "");
@@ -125,8 +133,26 @@ Console.WriteLine("FRESH RECEIPT DATASET PASS: partial and settled payments, dis
 // Render each channel with the existing typed dataset.
 foreach (var channel in new[] { "S", "H", "W" })
 {
-    var sample = fresh with { Invoice = $"IBD-{channel}-00101" };
+    var sample = fresh with {
+        Invoice = $"IBD-{channel}-00101",
+        SalesChannel = channel switch { "S" => "Shop", "H" => "Home Visit", _ => "Website" },
+        CashierName = "Synthetic cashier", VisitArea = channel == "H" ? "Synthetic area" : "",
+        TailorNames = "Synthetic tailor A, Synthetic tailor B"
+    };
     using var mapped = sample.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"));
+    var headerRow = mapped.Header.Rows[0];
+    if ((string)headerRow["SalesChannel"] != sample.SalesChannel ||
+        (string)headerRow["CashierName"] != sample.CashierName ||
+        (string)headerRow["VisitArea"] != sample.VisitArea ||
+        (string)headerRow["TailorNames"] != sample.TailorNames ||
+        (string)headerRow["NetSubtotal"] != "75.000" ||
+        (string)headerRow["ShippingCharge"] != "2.500" ||
+        (string)headerRow["ReceiptPaymentMethod"] != "Cash / KNET" ||
+        (string)mapped.Lines.Rows[0]["SizeName"] != "XL" ||
+        (string)mapped.Lines.Rows[0]["ColourName"] != "Blue" ||
+        (string)mapped.Lines.Rows[1]["LineKind"] != "Discount" ||
+        (string)mapped.Lines.Rows[2]["LineKind"] != "Shipping")
+        throw new Exception("Typed channel dataset mismatch: " + channel);
     var pdf = InvoiceReportService.RenderPdf(mapped, "80mm", Directory.GetParent(root)!.FullName);
     if (pdf.Length < 500 || System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0,4)) != "%PDF") throw new Exception("Channel receipt failed: " + channel);
     var pages = System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(pdf), @"/Type\s*/Page\b").Count;

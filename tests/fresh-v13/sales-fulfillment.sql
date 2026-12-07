@@ -76,8 +76,12 @@ BEGIN
  IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&1030)=1030 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53601,'Receipt permission required',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Orders o WHERE OrderId=@order AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1)) AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N'Order.WalkInBooked',N'Order.HomeBooked',N'Order.WebsiteBooked'))) THROW 53601,'Order unavailable',1;
  SELECT o.InvoiceNumber,o.CustomerName,COALESCE(o.CustomerNameAr,N''),o.CustomerMobile,o.CreatedAtUtc,o.DeliveryDate,o.Subtotal,o.DiscountAmount,o.ShippingCharge,o.GrandTotal,o.OrderStatus,
- COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.name'),N''),N'IBDAA Atelier'),COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.nameAr'),N''),N'إبداع أتيليه'),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.address'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.addressAr'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.mobile'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.email'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.footer'),N'')
- FROM dbo.Orders o LEFT JOIN dbo.ShopSettings s ON s.SettingsId=1 WHERE o.OrderId=@order;
+ COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.name'),N''),N'IBDAA Atelier'),COALESCE(NULLIF(JSON_VALUE(SettingsJson,'$.receipt.nameAr'),N''),N'إبداع أتيليه'),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.address'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.addressAr'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.mobile'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.email'),N''),COALESCE(JSON_VALUE(SettingsJson,'$.receipt.footer'),N''),
+ CASE o.SalesChannel WHEN 1 THEN N'Shop' WHEN 2 THEN N'Home Visit' WHEN 3 THEN N'Website' ELSE N'' END,
+ COALESCE(u.Name,N''),CASE WHEN o.SalesChannel=2 THEN COALESCE(JSON_VALUE(o.DeliveryAddressJson,'$.area'),N'') ELSE N'' END,
+ COALESCE((SELECT STRING_AGG(CONVERT(nvarchar(max),t.Name),N', ') WITHIN GROUP (ORDER BY t.Name)
+ FROM (SELECT DISTINCT tu.Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N'')
+ FROM dbo.Orders o LEFT JOIN dbo.ShopSettings s ON s.SettingsId=1 LEFT JOIN dbo.Users u ON u.UserId=o.CashierId WHERE o.OrderId=@order;
  SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''),COALESCE(ColorName,N''),Quantity,UnitPrice,LineTotal FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
  SELECT TransactionId,TransactionType,PaymentMethod,Amount,CreatedAtUtc,TenderedAmount,ChangeAmount FROM dbo.FinancialTransactions WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
 END;

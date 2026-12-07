@@ -11,6 +11,10 @@ public sealed record FreshReceiptPayment(long Id,byte Kind,byte Method,decimal A
 public sealed record FreshReceipt(string Invoice,string Customer,string CustomerAr,string Mobile,DateTime Created,DateTime Due,decimal Subtotal,decimal Discount,decimal Shipping,decimal Total,byte Status,IReadOnlyList<FreshReceiptLine> Lines,IReadOnlyList<FreshReceiptPayment> Payments)
 {
     public FreshReceiptBrand Brand {get;init;}=FreshReceiptBrand.Default;
+    public string SalesChannel {get;init;}="";
+    public string CashierName {get;init;}="";
+    public string VisitArea {get;init;}="";
+    public string TailorNames {get;init;}="";
     public decimal Refunded=>Payments.Where(p=>p.Kind==2).Sum(p=>p.Amount);
     public decimal Received=>Payments.Where(p=>p.Kind is 1 or 4).Sum(p=>p.Amount)-Refunded;
     public decimal Outstanding=>Status==7?0:Math.Max(0,Total-Received);
@@ -27,11 +31,16 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         header["ShopAddress"]=Brand.Address;header["ShopAddressAr"]=Brand.AddressAr;header["ShopMobile"]=Brand.Mobile;header["ShopEmail"]=Brand.Email;header["ReceiptFooter"]=Brand.Footer;header["LogoMime"]="";
         header["CustomerName"]=Customer;header["CustomerNameAr"]=CustomerAr;header["CustomerMobile"]=Mobile;
         header["Total"]=Money(Total);header["Paid"]=Money(Received);header["Refunded"]=Money(Refunded);header["Balance"]=Money(Outstanding);header["PaymentStatus"]=PaymentStatus;
+        header["SalesChannel"]=SalesChannel;header["CashierName"]=CashierName;
+        header["Location"]=Brand.Address;header["VisitArea"]=VisitArea;header["TailorNames"]=TailorNames;
+        header["NetSubtotal"]=Money(Total-Shipping);header["ShippingCharge"]=Money(Shipping);
+        var methods=Payments.Where(p=>p.Kind is 1 or 4).Select(p=>Method(p.Method).Split(" / ")[0]).Distinct().ToArray();
+        header["ReceiptPaymentMethod"]=methods.Length==0?"Not recorded":string.Join(" / ",methods);
         header["Logo"]=DBNull.Value;data.Header.Rows.Add(header);
         int n=0;
-        foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total));
-        if(Discount>0)data.Lines.Rows.Add(++n,"Order discount","خصم الطلب","",1,Money(-Discount),Money(-Discount));
-        if(Shipping>0)data.Lines.Rows.Add(++n,"Delivery charge","رسوم التوصيل","",1,Money(Shipping),Money(Shipping));
+        foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item");
+        if(Discount>0)data.Lines.Rows.Add(++n,"Order discount","خصم الطلب","",1,Money(-Discount),Money(-Discount),"","","Discount");
+        if(Shipping>0)data.Lines.Rows.Add(++n,"Delivery charge","رسوم التوصيل","",1,Money(Shipping),Money(Shipping),"","","Shipping");
         foreach(var p in Payments)data.Payments.Rows.Add(p.Id,(p.Kind==2?"REFUND ":"")+Method(p.Method),Money(p.Kind==2?-p.Amount:p.Amount),p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture),p.Tendered is decimal tender?Money(tender):"",p.Change is decimal change?Money(change):"");
         return data;
     }
@@ -118,7 +127,7 @@ public sealed partial class FreshProductService
             {
                 if(await r.ReadAsync(ct))
                 {
-                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11)};
+                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11),SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21)};
                     await r.NextResultAsync(ct);
                     while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)));
                     await r.NextResultAsync(ct);

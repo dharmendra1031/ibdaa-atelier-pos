@@ -24,6 +24,14 @@
         <xs:element name="ReceiptFooter" type="xs:string" minOccurs="1" />
         <xs:element name="Logo" type="xs:base64Binary" minOccurs="0" />
         <xs:element name="LogoMime" type="xs:string" minOccurs="1" />
+        <xs:element name="SalesChannel" type="xs:string" minOccurs="0" />
+        <xs:element name="CashierName" type="xs:string" minOccurs="0" />
+        <xs:element name="Location" type="xs:string" minOccurs="0" />
+        <xs:element name="VisitArea" type="xs:string" minOccurs="0" />
+        <xs:element name="TailorNames" type="xs:string" minOccurs="0" />
+        <xs:element name="NetSubtotal" type="xs:string" minOccurs="0" />
+        <xs:element name="ShippingCharge" type="xs:string" minOccurs="0" />
+        <xs:element name="ReceiptPaymentMethod" type="xs:string" minOccurs="0" />
       </xs:sequence></xs:complexType></xs:element>
       <xs:element name="InvoiceLines"><xs:complexType><xs:sequence>
         <xs:element name="LineNumber" type="xs:int" minOccurs="1" />
@@ -33,6 +41,9 @@
         <xs:element name="Quantity" type="xs:int" minOccurs="1" />
         <xs:element name="UnitPrice" type="xs:string" minOccurs="1" />
         <xs:element name="LineTotal" type="xs:string" minOccurs="1" />
+        <xs:element name="SizeName" type="xs:string" minOccurs="0" />
+        <xs:element name="ColourName" type="xs:string" minOccurs="0" />
+        <xs:element name="LineKind" type="xs:string" minOccurs="0" />
       </xs:sequence></xs:complexType></xs:element>
       <xs:element name="InvoicePayments"><xs:complexType><xs:sequence>
         <xs:element name="PaymentId" type="xs:long" minOccurs="1" />

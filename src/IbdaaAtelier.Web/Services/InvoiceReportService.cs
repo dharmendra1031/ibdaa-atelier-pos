@@ -93,6 +93,15 @@ public sealed class InvoiceReportService(AtelierDbContext db, IWebHostEnvironmen
             netPaid <= 0m ? "UNPAID / غير مدفوع" :
             balance > 0m ? "PARTIALLY PAID / مدفوع جزئياً" : "PAID / مدفوع";
         header["ReceiptFooter"] = savedBrand?.ReceiptFooter ?? shop?.ReceiptFooter ?? "";
+        header["SalesChannel"] = "";
+        header["CashierName"] = "";
+        header["Location"] = savedBrand?.Address ?? shop?.Address ?? "";
+        header["VisitArea"] = "";
+        header["TailorNames"] = "";
+        header["NetSubtotal"] = Money(order.Total);
+        header["ShippingCharge"] = Money(0m);
+        var methods = payments.Select(p => p.Method == "Card" ? "WAMD" : p.Method).Distinct().ToArray();
+        header["ReceiptPaymentMethod"] = methods.Length == 0 ? "Not recorded" : string.Join(" / ", methods);
         header["LogoMime"] = logoMime;
         header["Logo"] = logo is null ? DBNull.Value : logo;
         data.Header.Rows.Add(header);
@@ -117,11 +126,11 @@ public sealed class InvoiceReportService(AtelierDbContext db, IWebHostEnvironmen
 
             data.Lines.Rows.Add(++lineNumber, item.Name, item.NameAr,
                 string.Join(Environment.NewLine, details), item.Quantity,
-                Money(item.UnitPrice), Money(item.LineTotal));
+                Money(item.UnitPrice), Money(item.LineTotal), item.SizeName ?? "", item.ColorName ?? "", "Item");
         }
         if (order.DiscountAmount > 0)
             data.Lines.Rows.Add(++lineNumber, "Order discount", "خصم الطلب",
-                "", 1, "-" + Money(order.DiscountAmount), "-" + Money(order.DiscountAmount));
+                "", 1, "-" + Money(order.DiscountAmount), "-" + Money(order.DiscountAmount), "", "", "Discount");
 
         foreach (var payment in payments)
         {

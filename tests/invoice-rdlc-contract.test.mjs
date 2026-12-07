@@ -16,7 +16,7 @@ test("separate A4 and 80mm RDLC layouts use the same XSD-defined data sources", 
         assert.match(report, /InvoiceLines/);
         assert.match(report, /InvoicePayments/);
         assert.match(report, /GroupExpression/);
-        assert.match(report, /Fields!Details\.Value/);
+        if (report === a4) assert.match(report, /Fields!Details\.Value/);
     }
     assert.match(a4, /<PageWidth>21cm<\/PageWidth>/);
     assert.match(receipt, /<PageWidth>8cm<\/PageWidth>/);
@@ -80,7 +80,12 @@ test("invoice uses one number, settings branding and typed payment/change fields
     assert.match(receipt, /<EmbeddedImage Name="ClientMonogram">/);
     assert.match(receipt, /<EmbeddedImage Name="WebsiteQr">/);
     assert.match(receipt, /WhatsApp 00965 98713551/);
-    assert.match(receipt, /Fields!Name\.Value = "Order discount" Or Fields!Name\.Value = "Delivery charge"/);
+    assert.match(receipt, /Fields!LineKind\.Value &lt;&gt; "Item"/);
+    for (const field of ["SalesChannel","CashierName","Location","VisitArea","TailorNames","NetSubtotal","ShippingCharge","ReceiptPaymentMethod","SizeName","ColourName","LineKind"]) {
+        assert.ok(xsd.includes(`name="${field}"`));
+        assert.ok(receipt.includes(`Fields!${field}.Value`));
+    }
+    assert.doesNotMatch(receipt, /Fields!Details\.Value|Regex\.Match/);
     assert.doesNotMatch(receipt, /<Value>Discount \/|<Value>Refund \/|<Value>PAYMENTS \/|<Code>/);
     assert.match(preview, /asp-route-paper="80mm"/);
     assert.match(preview, /asp-route-paper="a4"/);
