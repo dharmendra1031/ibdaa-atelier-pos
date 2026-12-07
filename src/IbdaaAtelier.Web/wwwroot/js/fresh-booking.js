@@ -1,12 +1,12 @@
 (() => {
  const root=document.getElementById('fresh-booking'); if(!root)return;
  const ar=root.dataset.ar==='true', t=(en,a)=>ar?a:en, el=id=>document.getElementById(id);
- let item=null, materialRows=null, materialFailed=false, cart=[], busy=false, completed=false, uncertain=false, loadVersion=0, choices=new Map(), customerFabric='', customerMeters='';
+ let item=null, materialRows=null, materialFailed=false, cart=[], busy=false, completed=false, uncertain=false, itemLoading=false, loadVersion=0, choices=new Map(), customerFabric='', customerMeters='';
  const result=el('booking-result'), customer=el('customer-list'), products=el('product-list');
  const message=x=>{if(el('item-dialog').open){el('item-error').textContent=x;return;}result.textContent=x;el('quote-result').textContent=x;}, name=x=>ar?(x.nameAr||x.name):x.name;
  function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
  async function get(url,args){const r=await fetch(url+'?'+new URLSearchParams(args),{credentials:'same-origin'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Request failed; reload or sign in.','تعذر الطلب'));return r.json();}
- function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!el('confirm-delivery').checked));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value;el('add-line').disabled=busy||completed||uncertain||!item||(item.product.type!==1&&materialRows===null);}
+ function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!el('confirm-delivery').checked));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value;el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(item.product.type!==1&&materialRows===null);}
  let cartPage=0;const cartPageSize=2;
  function drawCart(){const body=el('cart-lines');body.replaceChildren();const total=cart.reduce((sum,line)=>sum+line.quantity*line.quotedPrice,0);const pages=Math.max(1,Math.ceil(cart.length/cartPageSize));cartPage=Math.min(cartPage,pages-1);el('cart-count').textContent=t('Items: ','العناصر: ')+cart.length;el('cart-paging').hidden=pages===1;el('cart-page').textContent=(cartPage+1)+' / '+pages;el('cart-prev').disabled=cartPage===0;el('cart-next').disabled=cartPage>=pages-1;
  cart.slice(cartPage*cartPageSize,(cartPage+1)*cartPageSize).forEach((line,j)=>{const i=cartPage*cartPageSize+j;const tr=document.createElement('tr');for(const s of [line.label,line.quantity,(line.quantity*line.quotedPrice).toFixed(3)]){const td=document.createElement('td');td.textContent=s;tr.append(td);}if(line.materials?.length){const note=document.createElement('div');note.className='small text-secondary';note.textContent=t('Planned materials: ','المواد المخططة: ')+line.materials.length;tr.cells[0].append(note);}const td=document.createElement('td'),btn=document.createElement('button');btn.type='button';btn.className='btn btn-sm btn-outline-danger';btn.textContent=t('Remove','حذف');btn.disabled=busy||completed||uncertain;btn.onclick=()=>{cart.splice(i,1);invalidateQuote();drawCart();};td.append(btn);tr.append(td);body.append(tr);});el('cart-total').textContent=total.toFixed(3);sync();}
@@ -167,23 +167,37 @@
  field(t('Measurement method','طريقة القياس'),method,group);}
  }renderMaterials();sync();}
  const itemDialog=el('item-dialog');
- function clearItem(){++loadVersion;item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';products.value='';for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed','false');render();}
+ function clearItem(){++loadVersion;itemLoading=false;item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';products.value='';for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed','false');render();}
  function closeItem(){if(itemDialog.open)itemDialog.close();clearItem();}
  el('close-item').onclick=closeItem;el('cancel-item').onclick=closeItem;
  itemDialog.addEventListener('cancel',e=>{e.preventDefault();closeItem();});
  async function openItem(){if(!products.value||busy||completed||uncertain)return;el('item-product-name').textContent=products.selectedOptions[0]?.textContent||'';el('item-product-price').textContent='';el('item-error').textContent='';if(!itemDialog.open)itemDialog.showModal();await loadItem('');}
  async function loadItem(size,keep=false){
- const version=++loadVersion, id=products.value, previous=item;
- const values=new Map();if(keep&&previous){for(const m of previous.fields){const input=el('measurement-'+m.id);if(input&&(input.value!==String(m.suggested??'')||input.dataset.edited==='true'))values.set(input.id,input.value);const method=el('method-'+m.id);if(method)values.set(method.id,method.value);}for(const key of ['line-qty','line-colour']){const control=el(key);if(control)values.set(key,control.value);}}
- const savedChoices=keep?new Map(choices):new Map(), savedFabric=keep?customerFabric:'', savedMeters=keep?customerMeters:'';
- item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';render();el('item-error').textContent='';el('item-loading').textContent=t('Loading product…','جار تحميل المنتج…');
- try{if(!id)return;const args={id};if(size)args.sizeId=size;const next=await get(root.dataset.item,args);if(version!==loadVersion||!itemDialog.open)return;item=next;choices=savedChoices;customerFabric=savedFabric;customerMeters=savedMeters;render();
- for(const [key,value] of values){const control=el(key);if(control){control.value=value;if(key.startsWith('measurement-'))control.dataset.edited='true';}}
- if(next.product.type!==1){try{const rows=await get(root.dataset.materials,{id:next.product.id});if(version===loadVersion){materialRows=rows;renderMaterials();}}catch{if(version===loadVersion){materialFailed=true;renderMaterials();}}}
- }catch(e){if(version===loadVersion)message(e.message);}finally{if(version===loadVersion)el('item-loading').textContent='';}}
+ if(itemLoading)return;
+ const version=++loadVersion,id=products.value,previous=keep?item:null;
+ const values=new Map();
+ if(previous){for(const m of previous.fields){const input=el('measurement-'+m.id);if(input&&(input.value!==String(m.suggested??'')||input.dataset.edited==='true'))values.set(input.id,input.value);const method=el('method-'+m.id);if(method)values.set(method.id,method.value);}for(const key of ['line-qty','line-colour']){const control=el(key);if(control)values.set(key,control.value);}}
+ // Keep the current form intact until the replacement has loaded successfully.
+ if(!previous){item=null;materialRows=null;materialFailed=false;choices.clear();customerFabric='';customerMeters='';render();}
+ const controls=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#material-preview input,#material-preview select')).filter(x=>!x.disabled);
+ for(const control of controls)control.disabled=true;
+ itemLoading=true;sync();el('item-error').textContent='';el('item-loading').textContent=t('Loading product…','جار تحميل المنتج…');
+ try{
+  if(!id)return;const args={id};if(size)args.sizeId=size;
+  const next=await get(root.dataset.item,args);if(version!==loadVersion||!itemDialog.open)return;
+  let rows=previous?materialRows:null;
+  if(next.product.type!==1&&rows===null){rows=await get(root.dataset.materials,{id:next.product.id});if(version!==loadVersion||!itemDialog.open)return;}
+  item=next;materialRows=rows;materialFailed=false;render();
+  for(const [key,value] of values){const control=el(key);if(control){control.value=value;if(key.startsWith('measurement-'))control.dataset.edited='true';}}
+  renderMaterials();
+ }catch(e){if(version===loadVersion){
+   if(previous){const control=el('line-size');if(control)control.value=previous.sizeId||'';message(t('Size could not be changed. Previous size and entered details are preserved. Try again.','تعذر تغيير المقاس. تم الاحتفاظ بالمقاس السابق والبيانات المدخلة. أعد المحاولة.'));}
+   else message(e.message);
+ }}finally{if(version===loadVersion){for(const control of controls)control.disabled=false;itemLoading=false;el('item-loading').textContent='';sync();}}
+ }
  products.onchange=openItem;
  el('item-fields').addEventListener('input',e=>{if(e.target.id?.startsWith('measurement-'))e.target.dataset.edited='true';});
- el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain)return;if(cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
+ el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading)return;if(cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value),materials=[];
  if(item.product.type!==1){if(!materialRows)return;
  for(const row of materialRows){const n=Number(choices.has(row.id)?choices.get(row.id):Math.round(Number(row.quantityPerPiece)*1000)*qty/1000);
