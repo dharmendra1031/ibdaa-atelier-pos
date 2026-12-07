@@ -1,3 +1,5 @@
+using IbdaaAtelier.Web.Data.Fresh;
+using IbdaaAtelier.Web.Services;
 using IbdaaAtelier.Web.Reports.DataSets;
 using Microsoft.Reporting.NETCore;
 
@@ -69,3 +71,53 @@ foreach (var name in new[] { "InvoiceA4.rdlc", "Invoice80mm.rdlc" })
             Path.GetFileNameWithoutExtension(name) + "-TEST.pdf"), pdf);
     }
 }
+
+
+// Exercise the same FreshReceipt.Prepare and RenderPdf code used by the
+// authenticated FreshAuth receipt endpoint. All data below is synthetic.
+var created = new DateTime(2026, 12, 7, 7, 30, 0, DateTimeKind.Utc);
+var fresh = new FreshReceipt("IBD-S-CI-TEST", "Synthetic customer", "عميل تجريبي",
+    "00000000", created, created.AddDays(5), 80.000m, 5.000m, 2.500m, 77.500m, 1,
+    new[] { new FreshReceiptLine("Test garment", "ملابس تجريبية", "XL", "Blue", 2, 40.000m, 80.000m) },
+    new[] {
+        new FreshReceiptPayment(1, 1, 1, 20.000m, created, 25.000m, 5.000m),
+        new FreshReceiptPayment(2, 1, 2, 10.000m, created, null, null),
+        new FreshReceiptPayment(3, 2, 1, 2.000m, created, null, null)
+    });
+if (fresh.Received != 28.000m || fresh.Refunded != 2.000m || fresh.Outstanding != 49.500m)
+    throw new Exception("Fresh partial receipt reconciliation failed.");
+var settled = fresh with {
+    Status = 6,
+    Payments = fresh.Payments.Append(new FreshReceiptPayment(4, 1, 3, 49.500m, created, null, null)).ToArray()
+};
+if (settled.Received != 77.500m || settled.Outstanding != 0m)
+    throw new Exception("Fresh settled receipt reconciliation failed.");
+foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "settled", Receipt: settled) })
+{
+    using var mapped = scenario.Receipt.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"));
+    var h = mapped.Header.Rows[0];
+    if ((string)h["OrderNumber"] != scenario.Receipt.Invoice ||
+        (string)h["Total"] != "77.500" ||
+        (string)h["Paid"] != FreshReceipt.Money(scenario.Receipt.Received) ||
+        (string)h["Refunded"] != "2.000" ||
+        (string)h["Balance"] != FreshReceipt.Money(scenario.Receipt.Outstanding) ||
+        mapped.Lines.Rows.Count != 3 || mapped.Payments.Rows.Count != scenario.Receipt.Payments.Count)
+        throw new Exception("Fresh receipt RDLC dataset mismatch: " + scenario.Name);
+    foreach (var paper in new[] { "a4", "80mm" })
+    {
+        var pdf = InvoiceReportService.RenderPdf(mapped, paper, Directory.GetParent(root)!.FullName);
+        if (pdf.Length < 500 || System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0, 4)) != "%PDF")
+            throw new Exception("Fresh receipt PDF failed: " + scenario.Name + " " + paper);
+        var pages = System.Text.RegularExpressions.Regex.Matches(
+            System.Text.Encoding.Latin1.GetString(pdf), @"/Type\s*/Page\b").Count;
+        if (pages < 1) throw new Exception("Fresh receipt PDF has no pages.");
+        Console.WriteLine($"FRESH RECEIPT PDF PASS: {scenario.Name}, {paper}, {pages} pages.");
+        var output = Environment.GetEnvironmentVariable("INVOICE_SMOKE_OUTPUT");
+        if (!string.IsNullOrWhiteSpace(output))
+        {
+            Directory.CreateDirectory(output);
+            await File.WriteAllBytesAsync(Path.Combine(output, $"Fresh-{scenario.Name}-{paper}-TEST.pdf"), pdf);
+        }
+    }
+}
+Console.WriteLine("FRESH RECEIPT DATASET PASS: partial and settled payments, discount, delivery, recorded refund and exact KWD balances.");
