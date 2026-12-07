@@ -306,7 +306,20 @@ with sync_playwright() as pw:
     pos.locator("#line-qty").fill("1")
     pos.locator("#add-line").click()
     expect(pos.locator("#cart-total")).to_have_text("5.125")
-    print("CART EDIT PASS: channel required, editable line with measurements and method preserved, cancel preserves original line.")
+    # A three-item order must remain in one accessible scrollable cart.
+    for _ in range(2):
+        pos.locator("#product-grid button").first.click()
+        expect(pos.locator("#add-line")).to_be_enabled()
+        pos.locator("#item-fields input[id^=measurement-]").first.fill("100.25")
+        pos.locator("#common-method").select_option("2")
+        pos.locator("#add-line").click()
+    expect(pos.locator("#cart-lines tr")).to_have_count(3)
+    expect(pos.locator("#cart-total")).to_have_text("15.375")
+    expect(pos.locator("#cart-lines tr").last).to_contain_text("Measurements: 1")
+    pos.locator("#cart-lines tr").last.get_by_role("button",name="Remove").click()
+    pos.locator("#cart-lines tr").last.get_by_role("button",name="Remove").click()
+    expect(pos.locator("#cart-total")).to_have_text("5.125")
+    print("CART EDIT PASS: channel required, editable line with measurements and method preserved, cancel preserves original line; three-line scrollable cart.")
     expect(pos.locator("#book-submit")).to_be_disabled()
     capture(pos, "03-pos-cart.png")
     pos.locator('[data-mode="products"]').click()
@@ -542,6 +555,12 @@ with sync_playwright() as pw:
     planned=pos.locator("#material-preview tbody tr").filter(has_text="BROWSER-FABRIC")
     expect(planned.locator("input")).to_have_value("2.5")
     expect(planned).to_contain_text("10.000")
+    planned.locator("input").fill("3.125")
+    pos.locator("#line-qty").fill("2")
+    expect(planned.locator("input")).to_have_value("3.125")
+    pos.locator("#line-qty").fill("1")
+    expect(planned.locator("input")).to_have_value("3.125")
+    planned.locator("input").fill("2.5")
     # Exclude the pre-existing HTTP-test mapping, so the browser order costs
     # only the dedicated purchase lot and earlier fixture totals stay unchanged.
     pos.locator("#material-preview tbody tr").filter(has_text="CI-UI-MAT").locator("input").fill("0")
@@ -574,6 +593,7 @@ with sync_playwright() as pw:
     new_invoice = order["invoiceNumber"]
     assert new_invoice.startswith("IBD-S-") and str(order["grandTotal"]) == "5.125"
     expect(pos.locator("#booking-payment")).to_be_visible()
+    expect(pos.locator("#booking-new")).to_be_visible()
     capture(pos, "13-booked-order.png")
     pos.locator("#booking-payment").click()
     expect(pos.locator("#amount")).to_have_value("5.125")

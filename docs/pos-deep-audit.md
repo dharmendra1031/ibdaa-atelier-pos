@@ -1,5 +1,5 @@
 # POS focused audit — 2026-12-07
-Audited development c7f751e15bee096bcba59d05370c4173dc0c8cf1. CI 5/5 passed (47788152928, 47788153110, 47788153086). Source audit, not a new live browser run or physical receipt inspection. All findings OPEN until correction and targeted acceptance. P0 business-policy items require reconciliation with approved SRS; do not silently change rules.
+Audited development c7f751e15bee096bcba59d05370c4173dc0c8cf1. CI 5/5 passed (47788152928, 47788153110, 47788153086). Source audit, not a new live browser run or physical receipt inspection. Findings OPEN unless implementation and targeted acceptance are recorded below. P0 business-policy items require reconciliation with approved SRS; do not silently change rules.
 | ID | Finding | Priority / acceptance |
 |---|---|---|
 | POS-01 | Two cart rows per page | P1 scrollable cart, fixed checkout |
@@ -52,3 +52,6 @@ Audited development c7f751e15bee096bcba59d05370c4173dc0c8cf1. CI 5/5 passed (477
 - Existing browser acceptance includes measurement reload 503, cart edit/cancel, Arabic mobile, one service purchase-to-delivery, payment history. Not proof of every user journey or visual acceptance.
 ## Minimal correction sequence
 1. Cart correctness/recovery and compact layout. 2. Product-type relevant fields and stock/measurement review. 3. Mapped material planning with explicit manual overrides. 4. Quote/assignment/fulfillment consistency. 5. Confirm-and-pay with recoverable request keys, existing ledger and receipt. 6. Full four-role acceptance, no product activation or production deployment.
+
+## POS correction batch 01 (acceptance pending)
+CODE: POS-01/03 scrollable cart, POS-02 size/colour and measurement count, POS-09 explicit new order, POS-11 irrelevant service options hidden, POS-18 explicit price-change confirmation, POS-20 manual material totals preserved. Partial POS-08 beforeunload warning only (no persistent recovery), POS-10 scrollable result. No policy changes, new tables or customer data in browser storage. Automated browser checks added for three rows, material override and next-order link. Full CI and manual visual review still required.
