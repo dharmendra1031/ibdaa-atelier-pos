@@ -5,8 +5,7 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshCountryPolicy(byte Id,string Code,string Name,string NameAr,short Days,decimal? Shipping,string Version);
-public sealed record FreshTerminalLabel(string Code,string Name);
-public sealed record FreshDeliverySettingsPage(string StoreCode,byte Mask,string Holidays,string Version,bool Confirmed,IReadOnlyList<FreshCountryPolicy> Countries,IReadOnlyList<FreshTerminalLabel> Terminals,int AlertDays);
+public sealed record FreshDeliverySettingsPage(string StoreCode,byte Mask,string Holidays,string Version,bool Confirmed,IReadOnlyList<FreshCountryPolicy> Countries,int AlertDays);
 public sealed partial class FreshProductService
 {
     public static bool CanManageSettings(FreshAuthIdentity actor)=>
@@ -52,12 +51,10 @@ public sealed partial class FreshProductService
                 try{holidayText=string.Join("\n",JsonSerializer.Deserialize<string[]>(raw)??[]);}
                 catch(JsonException){throw new ArgumentException("Existing holiday format requires review.");}
                 var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(3));var confirmed=rd.GetBoolean(4);var alert=rd.GetInt32(5);
-                var countries=new List<FreshCountryPolicy>();var terminals=new List<FreshTerminalLabel>();
+                var countries=new List<FreshCountryPolicy>();
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))countries.Add(new(rd.GetByte(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetInt16(4),rd.IsDBNull(5)?null:rd.GetDecimal(5),rd.GetString(6)));
-                await rd.NextResultAsync(ct);
-                while(await rd.ReadAsync(ct))terminals.Add(new(rd.GetString(0),rd.GetString(1)));
-                result=new(store,work,holidayText,version,confirmed,countries,terminals,alert);
+                result=new(store,work,holidayText,version,confirmed,countries,alert);
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
         }

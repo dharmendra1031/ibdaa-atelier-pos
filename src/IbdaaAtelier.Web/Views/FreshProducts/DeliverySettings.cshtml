@@ -7,9 +7,8 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<a asp-action="ShopSetup" class="btn btn-outline-primary mb-2">@(ar?"إعداد المتجر ونقاط البيع":"Shop and POS setup")</a>
+<a asp-action="ShopSetup" class="btn btn-outline-primary mb-2">@(ar?"إعدادات المتجر":"Shop settings")</a>
 <p>@(ar?"رمز المتجر":"Store code"): @Model.StoreCode</p>
-<p>@(ar?"نقاط البيع الحالية":"Configured POS terminals"): @string.Join(", ",Model.Terminals.Select(x=>x.Code+" — "+x.Name))</p>
 <div class="fresh-kpi-grid mb-3">
 <div class="fresh-kpi"><small>@(ar?"التقويم":"Calendar")</small><strong data-calendar-confirmed="@(Model.Confirmed?"true":"false")">@(Model.Confirmed?(ar?"مؤكد":"Confirmed"):(ar?"غير مؤكد":"Not confirmed"))</strong></div>
 <div class="fresh-kpi"><small>@(ar?"رسوم الشحن المحددة":"Configured shipping rates")</small><strong data-shipping-configured="@Model.Countries.Count(x=>x.Shipping.HasValue)">@Model.Countries.Count(x=>x.Shipping.HasValue)/@Model.Countries.Count</strong></div>
