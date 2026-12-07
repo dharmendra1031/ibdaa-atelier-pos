@@ -13,7 +13,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{ViewData["Search"]=search;ViewData["CategoryId"]=categoryId;ViewData["Categories"]=await products.PosCategoriesAsync(actor,ct);return View(await products.PosSearchAsync(actor,search,before,ct,categoryId,mode));}
+        try{ViewData["Search"]=search;ViewData["CategoryId"]=categoryId;ViewData["Categories"]=await products.PosCategoriesAsync(actor,ct);return View(await products.PosSearchAsync(actor,search,before,ct,categoryId));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -53,7 +53,7 @@ public sealed class FreshPosController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{return Json(await products.PosSearchAsync(actor,search,before,ct,categoryId));}
+        try{return Json(await products.PosSearchAsync(actor,search,before,ct,categoryId,mode));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
