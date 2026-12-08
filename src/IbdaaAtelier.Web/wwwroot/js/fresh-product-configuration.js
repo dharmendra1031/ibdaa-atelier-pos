@@ -1,16 +1,19 @@
 (() => {
- const product=document.querySelector('[data-product-create]');
+ const product=document.querySelector('[data-product-form]');
  if(product){
  const type=product.querySelector('#ProductType'),group=product.querySelector('[data-production-duration]'),duration=product.querySelector('#EstimatedMinutes');
  const category=product.querySelector('#CategoryId');
  const refresh=()=>{
-   const categoryType=category.selectedOptions[0]?.dataset.categoryType;
-   for(const option of type.options){option.disabled=categoryType==='2'?option.value!=='3':option.value==='3';option.hidden=option.disabled;}
-   if(type.selectedOptions[0]?.disabled)type.value=[...type.options].find(o=>!o.disabled)?.value||'';
+   if(category){
+     const categoryType=category.selectedOptions[0]?.dataset.categoryType;
+     for(const option of type.options){option.disabled=categoryType==='2'?option.value!=='3':option.value==='3';option.hidden=option.disabled;}
+     if(type.selectedOptions[0]?.disabled)type.value=[...type.options].find(o=>!o.disabled)?.value||'';
+   }
    const ready=type.value==='1';group.hidden=ready;duration.disabled=ready;if(ready)duration.value='';
-   duration.required=!ready&&product.querySelector('#Active').checked;
+   duration.required=!ready&&(product.querySelector('#Active')?.checked??false);
    const measurements=product.querySelector('[data-inline-measurements]');
    measurements.hidden=ready;measurements.querySelectorAll('input,select,button').forEach(x=>x.disabled=ready);
+   const options=product.querySelector('[data-inline-options]');options.hidden=type.value==='3';options.querySelectorAll('input,select,button').forEach(x=>x.disabled=options.hidden);
  };
  const reindex=(container)=>[...container.querySelectorAll('[data-config-row]')].forEach((row,n)=>row.querySelectorAll('[name]').forEach(x=>x.name=x.name.replace(/\[\d+\]/,'['+n+']')));
  product.addEventListener('click',e=>{
@@ -18,7 +21,7 @@
     if(add){const kind=add.dataset.addRow,container=product.querySelector('[data-rows="'+kind+'"]');if(container.children.length>=200)return;container.append(product.querySelector('[data-template="'+kind+'"]').content.cloneNode(true));reindex(container);}
     if(remove){const row=remove.closest('[data-config-row]'),container=row.parentElement;row.remove();reindex(container);}
  });
- category.addEventListener('change',refresh);type.addEventListener('change',refresh);product.querySelector('#Active').addEventListener('change',refresh);refresh();
+ category?.addEventListener('change',refresh);type.addEventListener('change',refresh);product.querySelector('#Active')?.addEventListener('change',refresh);refresh();
  }
  const measure=document.querySelector('[data-measurement-create]');
  if(measure){

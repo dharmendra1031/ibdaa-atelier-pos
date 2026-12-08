@@ -1,0 +1,86 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshProductCreateForm
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    var edit=ViewData["ProductEdit"] as FreshProductEditForm;
+    var editing=edit is not null;
+    var service=Model.ProductType==3;
+    var categories=(IReadOnlyList<FreshCategoryRow>?)ViewData["Categories"]??Array.Empty<FreshCategoryRow>();
+    var master=ViewData["MasterType"] as byte?;
+}
+    <form data-product-form="true" data-product-create="@(!editing?"true":null)" data-product-edit-mode="@(editing?"true":null)" asp-action="@(editing?"Edit":"Create")" method="post" enctype="multipart/form-data" asp-antiforgery="true">
+
+        @if(editing&&edit is not null){
+            <input type="hidden" name="ProductId" value="@edit.ProductId"/>
+            <input type="hidden" name="Version" value="@edit.Version"/>
+            <input type="hidden" name="fromAlterations" value="@(ViewData["FromAlterations"] is true?"true":"false")"/>
+            @if(edit.ChangeDuration){<input type="hidden" name="ChangeDuration" value="true"/>}
+        }
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <h2 class="h5">@(ar?"بيانات المنتج":"Product information")</h2>
+        <div class="row g-3">
+            @if(!editing){
+            <div class="col-md-6"><label asp-for="CategoryId">@(ar?"الفئة":"Category")</label>
+            <select asp-for="CategoryId" class="form-select" required><option value="">@(ar?"اختر الفئة":"Select category")</option>
+            @foreach(var cat in categories.Where(c=>!master.HasValue||c.Type==1)){<option value="@cat.Id" data-category-type="@cat.Type">@(ar?cat.NameAr:cat.Name)@(cat.ParentName is null?"":" — "+cat.ParentName)</option>}
+            </select></div>
+            <div class="col-md-6"><label asp-for="ProductType">@(ar?"النوع":"Product type")</label>
+            <input type="hidden" name="masterType" value="@master"/><select asp-for="ProductType" class="form-select">@if(master!=2){<option value="1">@(ar?"جاهز":"Ready-made")</option>}@if(master!=1){<option value="2">@(ar?"تفصيل":"Made-to-measure")</option>}@if(!master.HasValue){<option value="3">@(ar?"خدمة":"Service")</option>}</select></div>
+            <div class="col-md-6"><label asp-for="ProductCode">@(ar?"الرمز":"Product code")</label><input asp-for="ProductCode" class="form-control" dir="ltr"/></div>
+            }else{<input type="hidden" id="ProductType" value="@Model.ProductType"/>}
+            <div class="col-md-6"><label asp-for="Name">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control"/></div>
+            <div class="col-md-6"><label asp-for="NameAr">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control"/></div>
+            <div class="col-md-6"><label asp-for="RegularPrice">@(ar?"السعر":"Regular price") KWD</label><input asp-for="RegularPrice" type="number" min="0.001" step="0.001" class="form-control" dir="ltr"/></div>
+            <div class="col-md-6"><label asp-for="DiscountPrice">@(ar?"سعر الخصم":"Discount price") KWD</label><input asp-for="DiscountPrice" type="number" min="0.001" step="0.001" class="form-control" dir="ltr"/></div>
+            <div class="col-md-6" data-production-duration><label asp-for="EstimatedMinutes">@(ar?"الوقت المتوقع بالدقائق":"Production time (minutes)")</label><input asp-for="EstimatedMinutes" type="number" min="1" max="32767" class="form-control"/></div>
+        </div>
+        <section class="border-top pt-3 mt-3" data-inline-measurements>
+            <h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
+            <p class="text-secondary">@(ar?"يمكن استخدام قياسات الفئة الموجودة أو إضافة قياسات المنتج.":"Use existing category measurements or add product measurements here.")</p>
+            <div data-rows="Measurements">
+            @for(var n=0;n<Model.Measurements.Count;n++){var field=Model.Measurements[n];
+                <div class="row g-2 align-items-end mb-2" data-config-row>
+                    <div class="col-md-2"><label>@(ar?"الرمز":"Code")</label><input name="Measurements[@n].FieldCode" value="@field.FieldCode" class="form-control" required maxlength="40"/></div>
+                    <div class="col-md-3"><label>English</label><input name="Measurements[@n].Name" value="@field.Name" class="form-control" required maxlength="100"/></div>
+                    <div class="col-md-3"><label>العربية</label><input name="Measurements[@n].NameAr" value="@field.NameAr" class="form-control" required maxlength="100"/></div>
+                    <div class="col-md-2"><label>@(ar?"الوحدة":"Unit")</label><select name="Measurements[@n].Unit" class="form-select"><option value="cm" selected="@(field.Unit=="cm")">cm</option><option value="in" selected="@(field.Unit=="in")">in</option><option value="mm" selected="@(field.Unit=="mm")">mm</option></select></div>
+                    <input type="hidden" name="Measurements[@n].InputType" value="1"/><div class="col-auto"><label><input type="checkbox" name="Measurements[@n].IsRequired" value="true" checked="@field.IsRequired"/> @(ar?"مطلوب":"Required")</label></div>
+                    <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary">×</button></div>
+                </div>
+            }</div>
+            <button type="button" data-add-row="Measurements" class="btn btn-outline-primary">+ @(ar?"قياس":"Measurement")</button>
+        </section>
+        <section class="border-top pt-3 mt-3" data-inline-options>
+            <h2 class="h5">@(ar?"المقاسات والألوان":"Sizes & colours")</h2>
+            <div data-rows="Options">
+            @for(var n=0;n<Model.Options.Count;n++){var option=Model.Options[n];
+                <div class="row g-2 align-items-end mb-2" data-config-row>
+                    <div class="col-md-2"><select name="Options[@n].OptionType" class="form-select" aria-label="Type"><option value="1" selected="@(option.OptionType==1)">@(ar?"مقاس":"Size")</option><option value="2" selected="@(option.OptionType==2)">@(ar?"لون":"Colour")</option></select></div>
+                    <div class="col-md-4"><label>English</label><input name="Options[@n].Name" value="@option.Name" class="form-control" maxlength="100" required/></div>
+                    <div class="col-md-4"><label>العربية</label><input name="Options[@n].NameAr" value="@option.NameAr" class="form-control" maxlength="100" required/></div>
+                    <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary">×</button></div>
+                </div>
+            }</div>
+            <button type="button" data-add-row="Options" class="btn btn-outline-primary">+ @(ar?"مقاس أو لون":"Size / colour")</button>
+        </section>
+        <template data-template="Measurements"><div class="row g-2 align-items-end mb-2" data-config-row>
+            <div class="col-md-2"><label>@(ar?"الرمز":"Code")</label><input name="Measurements[0].FieldCode" class="form-control" required maxlength="40"/></div>
+            <div class="col-md-3"><label>English</label><input name="Measurements[0].Name" class="form-control" required maxlength="100"/></div>
+            <div class="col-md-3"><label>العربية</label><input name="Measurements[0].NameAr" class="form-control" required maxlength="100"/></div>
+            <div class="col-md-2"><label>@(ar?"الوحدة":"Unit")</label><select name="Measurements[0].Unit" class="form-select"><option>cm</option><option>in</option><option>mm</option></select></div>
+            <input type="hidden" name="Measurements[0].InputType" value="1"/><div class="col-auto"><label><input type="checkbox" name="Measurements[0].IsRequired" value="true" checked/> @(ar?"مطلوب":"Required")</label></div>
+            <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary">×</button></div></div></template>
+        <template data-template="Options"><div class="row g-2 align-items-end mb-2" data-config-row>
+            <div class="col-md-2"><select name="Options[0].OptionType" class="form-select" aria-label="Type"><option value="1">@(ar?"مقاس":"Size")</option><option value="2">@(ar?"لون":"Colour")</option></select></div>
+            <div class="col-md-4"><label>English</label><input name="Options[0].Name" class="form-control" required maxlength="100"/></div>
+            <div class="col-md-4"><label>العربية</label><input name="Options[0].NameAr" class="form-control" required maxlength="100"/></div>
+            <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary">×</button></div></div></template>
+        <div class="mt-3"><label for="product-image">@(ar?"صور المنتج (اختيارية)":"Product images (optional)")</label>
+        <input id="product-image" name="images" type="file" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="form-control"/>
+        <small class="text-secondary">@(ar?"الصورة الأولى هي الرئيسية. JPG, PNG, WebP، ٥ ميغابايت لكل صورة، ٢٥ ميغابايت إجمالاً.":"First image is the main photo. JPG, PNG, WebP, 5 MB each, 25 MB total.")</small></div>
+        @if(!editing){<label class="d-block mt-3"><input asp-for="Active"/> @(ar?"متاح للبيع":"Available for sale")</label>}
+        <button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ":"Save")</button>
+        <a asp-action="@(editing?"Detail":service?"AlterationReview":master==1?"ReadyMade":master==2?"TailoringProducts":"Index")" asp-route-id="@(editing?edit?.ProductId:null)" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+    </form>
+<script src="~/js/fresh-product-configuration.js" asp-append-version="true"></script>

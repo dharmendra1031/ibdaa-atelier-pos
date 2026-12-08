@@ -559,6 +559,21 @@ for client in (b,tailor,admin):
     s,_,markup=req(client,"/dashboard")
     check(req(client,edit_measure_post,dict(edit_form,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized measurement edit POST")
 print("MEASUREMENT EDIT HTTP PASS: category field, stale/no-op, chart limits and preserved chart, CSRF and role denials.")
+s,_,markup=req(owner_browser,"/products/edit?id="+made_id)
+check(s==200 and 'data-product-form="true"' in markup,"Common product edit form missing")
+parser=ProductInputs();parser.feed(markup)
+atomic_edit=parser.fields
+old_name=atomic_edit["Name"]
+bad=dict(atomic_edit,Name="CI atomic rollback",**{"Options[0].OptionType":"1","Options[0].Name":"CI XL","Options[0].NameAr":"كبير جدا"})
+check(req(owner_browser,"/products/edit",bad)[0]==200,"Duplicate configuration did not fail")
+s,_,markup=req(owner_browser,"/products/edit?id="+made_id)
+parser=ProductInputs();parser.feed(markup)
+check(s==200 and parser.fields["Name"]==old_name and parser.fields["Version"]==atomic_edit["Version"],"Failed edit did not roll back")
+good=dict(parser.fields,**{"Options[0].OptionType":"2","Options[0].Name":"CI Atomic Colour","Options[0].NameAr":"لون تجريبي"})
+check(req(owner_browser,"/products/edit",good)[0]==302,"Combined edit failed")
+s,_,markup=req(owner_browser,"/products/detail?id="+made_id)
+check(s==200 and "CI Atomic Colour" in markup,"Combined option edit not rendered")
+print("COMMON PRODUCT FORM HTTP PASS: atomic basic/configuration save and duplicate rollback.")
 
 # Read-only activation review: draft validity is distinct from publication readiness.
 def activation_id(code):

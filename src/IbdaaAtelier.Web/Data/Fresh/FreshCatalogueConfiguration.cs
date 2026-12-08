@@ -48,7 +48,7 @@ public sealed partial class FreshProductService
         await tx.CommitAsync(ct);
         return id;
     }
-    private static async Task<int> InsertMeasurementAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,FreshMeasurementCreateForm form,CancellationToken ct)
+    private static async Task<int> InsertMeasurementAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,FreshMeasurementCreateForm form,CancellationToken ct,bool allowActive=false)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         var code=form.FieldCode.Trim().ToUpperInvariant();
@@ -81,6 +81,7 @@ public sealed partial class FreshProductService
             await using var cmd=new SqlCommand("dbo.FreshCreateDraftMeasurement",conn,tx){CommandType=CommandType.StoredProcedure};
             Id(cmd,"@scope",form.ScopeId);
             cmd.Parameters.Add("@categoryScope",SqlDbType.Bit).Value=form.CategoryScope;
+            if(allowActive)cmd.Parameters.Add("@allowActive",SqlDbType.Bit).Value=true;
             Param(cmd,"@code",SqlDbType.VarChar,40,code);
             Param(cmd,"@name",SqlDbType.NVarChar,100,name);Param(cmd,"@ar",SqlDbType.NVarChar,100,ar);
             Param(cmd,"@unit",SqlDbType.VarChar,10,unit);Param(cmd,"@choices",SqlDbType.NVarChar,4000,options);
@@ -105,7 +106,7 @@ public sealed partial class FreshProductService
         await tx.CommitAsync(ct);
         return id;
     }
-    private static async Task<int> InsertOptionAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,FreshOptionCreateForm form,CancellationToken ct)
+    private static async Task<int> InsertOptionAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,FreshOptionCreateForm form,CancellationToken ct,bool allowActive=false)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         var name=RequiredName(form.Name);var ar=RequiredName(form.NameAr);
@@ -115,6 +116,7 @@ public sealed partial class FreshProductService
         {
             await using var cmd=new SqlCommand("dbo.FreshCreateDraftOption",conn,tx){CommandType=CommandType.StoredProcedure};
             Id(cmd,"@product",form.ProductId);cmd.Parameters.Add("@type",SqlDbType.TinyInt).Value=form.OptionType;
+            if(allowActive)cmd.Parameters.Add("@allowActive",SqlDbType.Bit).Value=true;
             Param(cmd,"@name",SqlDbType.NVarChar,100,name);Param(cmd,"@ar",SqlDbType.NVarChar,100,ar);Param(cmd,"@hex",SqlDbType.Char,7,hex);
             cmd.Parameters.Add("@display",SqlDbType.SmallInt).Value=form.DisplayOrder;
             var id=(int)(await cmd.ExecuteScalarAsync(ct))!;

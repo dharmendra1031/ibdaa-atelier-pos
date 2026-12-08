@@ -5,6 +5,7 @@
 }
 <div class="border-top pt-3 mt-3" data-product-gallery="true" id="product-gallery">
     <h2 class="h5">@(ar?"صور المنتج":"Product gallery")</h2>
+    @if(ViewData["EditingProduct"] is not true){
     <form method="post" asp-action="UploadDraftImage" enctype="multipart/form-data" asp-antiforgery="true" class="border rounded p-3 mb-3" data-draft-image-upload="true">
         <input type="hidden" name="id" value="@Model.ProductId"/>
         <label for="draft-image">@(ar?"صورة المنتج الأصلية (JPG, PNG, WebP، حتى ٥ ميغابايت)":"Shop-owned product photograph (JPG, PNG, WebP, up to 5 MB)")</label>
@@ -12,6 +13,7 @@
         <p class="small mt-2">@(ar?"الصورة الأولى رئيسية. لا تتغير حالة المنتج.":"The first image is primary. Product availability remains unchanged.")</p>
         <button class="btn btn-primary">@(ar?"رفع الصورة":"Upload image")</button>
     </form>
+    }
     @if(Model.Images.Count==0){<p>@(ar?"لا توجد صور":"No image records")</p>}
     <div class="row g-3">
     @foreach(var image in Model.Images){

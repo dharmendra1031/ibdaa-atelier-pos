@@ -32,23 +32,6 @@ public sealed class ProductsController(FreshProductService products):Controller
         if(result is ViewResult view){view.ViewName="Index";ViewData["MasterType"]=(byte)2;}
         return result;
     }
-    [HttpGet("/measurements"),HttpGet("/options")]
-    public IActionResult ConfigurationProducts(string? search,int? before)
-    {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid)return BadRequest();
-        return RedirectToAction(nameof(Index),new{search,before});
-    }
-
-    [HttpGet("/products/measurement-details"),HttpGet("/products/option-details")]
-    public IActionResult ConfigurationProduct(int id)
-    {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid||id<=0)return BadRequest();
-        return RedirectToAction(nameof(Detail),new{id});
-    }
     [HttpGet("/products/detail")]
     public async Task<IActionResult> Detail(int id,CancellationToken ct)
     {
@@ -67,16 +50,23 @@ public sealed class ProductsController(FreshProductService products):Controller
         try{return await ProductWorkspaceAsync(actor,id,true,fromAlterations,null,ct);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
-    [HttpPost("/products/edit"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(FreshProductEditForm form,CancellationToken ct,bool fromAlterations=false)
+    [HttpPost("/products/edit"),ValidateAntiForgeryToken,RequestSizeLimit(26*1024*1024)]
+    public async Task<IActionResult> Edit(FreshProductEditForm form,[FromServices] IConfiguration configuration,[FromServices] IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct,bool fromAlterations=false,List<IFormFile>? images=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid)return await ProductWorkspaceAsync(actor,form.ProductId,true,fromAlterations,form,ct);
-        try{await products.UpdateProductAsync(actor,form,ct);return fromAlterations?RedirectToAction(nameof(AlterationReview)):RedirectToAction(nameof(Detail),new{id=form.ProductId});}
+        try
+        {
+            var bytes=await ReadProductPhotosAsync(images,files,ct);
+            await products.UpdateProductAsync(actor,form,ct,bytes,configuration["FreshAuth:ImageDirectory"]);
+            return fromAlterations?RedirectToAction(nameof(AlterationReview)):RedirectToAction(nameof(Detail),new{id=form.ProductId});
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid names, prices or production time / تحقق من الاسم والسعر والمدة");}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate measurement or option / قياس أو خيار مكرر");}
+        catch(ArgumentException ex){ModelState.AddModelError("","Invalid product details / بيانات المنتج غير صالحة: "+ex.Message);}
+        catch(IOException){ModelState.AddModelError("","Image storage is unavailable / تخزين الصور غير متاح");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return await ProductWorkspaceAsync(actor,form.ProductId,true,fromAlterations,form,ct);
     }
@@ -89,6 +79,7 @@ public sealed class ProductsController(FreshProductService products):Controller
             var detail=await products.DetailAsync(actor,id,ct);
             if(detail is null)return NotFound();
             ViewData["EditingProduct"]=editing;
+            if(editing)ViewData["EditProductId"]=id;
             ViewData["FromAlterations"]=fromAlterations&&detail.Product.Type==3;
             ViewData["ProductGallery"]=await products.GalleryAsync(actor,id,photoOffset,ct);
             if(detail.Product.Type==2||chartRequested)ViewData["ProductChart"]=await products.ChartAsync(actor,id,chartSizeId,ct);
@@ -180,6 +171,16 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid category details");}
         return View(form);
     }
+    private static async Task<List<(byte[] Content,string Extension)>> ReadProductPhotosAsync(List<IFormFile>? images,IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct)
+    {
+        var photos=images?.Where(file=>file.Length>0).ToList()??[];
+        if(photos.Sum(file=>file.Length)>25L*1024*1024||photos.Count>200)
+            throw new ArgumentException("Choose up to 200 images with a combined size of at most 25 MB.");
+        var bytes=new List<(byte[] Content,string Extension)>();
+        foreach(var photo in photos)bytes.Add(await files.ReadAsync(photo,ct));
+        return bytes;
+    }
+
     [HttpGet("/products/create")]
     public async Task<IActionResult> Create(int? categoryId,CancellationToken ct,string? proposal=null,byte? productType=null)
     {
@@ -228,15 +229,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         if(!ModelState.IsValid)return View(form);
         try
         {
-            var photos=images?.Where(file=>file.Length>0).ToList()??[];
-            if(photos.Sum(file=>file.Length)>25L*1024*1024||photos.Count>200)
-                throw new ArgumentException("Choose up to 200 images with a combined size of at most 25 MB.");
-            var bytes=new List<(byte[] Content,string Extension)>();
-            foreach(var photo in photos)
-            {
-                var (content,extension)=await files.ReadAsync(photo,ct);
-                bytes.Add((content,extension));
-            }
+            var bytes=await ReadProductPhotosAsync(images,files,ct);
             var id=await products.CreateProductAsync(actor,form,ct,bytes,configuration["FreshAuth:ImageDirectory"]);
             return RedirectToAction(nameof(Detail),new{id});
         }

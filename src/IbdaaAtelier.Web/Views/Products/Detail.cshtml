@@ -4,6 +4,12 @@
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     var editing=ViewData["EditingProduct"] is true;
+    if(editing)ViewData["ProductEdit"]=Model.Form;
+    var commonForm=new FreshProductCreateForm{
+        ProductType=Model.Product.Type,Name=Model.Form.Name,NameAr=Model.Form.NameAr,RegularPrice=Model.Form.RegularPrice,
+        DiscountPrice=Model.Form.DiscountPrice,EstimatedMinutes=Model.Form.EstimatedMinutes,Active=Model.Product.Active,
+        Measurements=Model.Form.Measurements,Options=Model.Form.Options
+    };
     var gallery=ViewData["ProductGallery"] as FreshGalleryPage;
     var chart=ViewData["ProductChart"] as FreshChartPage;
     var optionForm=ViewData["OptionCreate"] as FreshOptionCreateForm;
@@ -26,7 +32,7 @@
             <p class="text-secondary mb-2">@(ar?Model.Product.Name:Model.Product.NameAr)</p>
             <p>@Model.Product.Category · @kind</p>
             @if(editing){
-                <partial name="_ProductEditor" model="Model.Form"/>
+                <partial name="_ProductForm" model="commonForm"/>
             }else{
                 <div class="d-flex flex-wrap gap-4 mb-3">
                     <div><div class="small text-secondary">@T("Regular price","السعر")</div><strong class="h4" dir="ltr">@Model.Product.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</strong></div>
@@ -58,12 +64,12 @@
     @if(measurementForm is not null){<partial name="_MeasurementCreate" model="measurementForm"/>}
     @if(measurementEdit is not null){<partial name="_MeasurementEdit" model="measurementEdit"/>}
     @if(gallery is not null){<partial name="_ProductGallery" model="gallery"/>}
-    @if(!editing){
+    @if(Model.Product.Type!=3||Model.Fields.Count>0||Model.Product.Type!=1){
         @if(Model.Product.Type!=3){
             <div class="border-top pt-3 mt-3" data-config-options="true">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                     <h2 class="h5 mb-0">@T("Sizes & colours","المقاسات والألوان")</h2>
-                    @if(!Model.Product.Active){<a asp-action="AddOption" asp-route-id="@Model.Product.Id" asp-fragment="product-config-form" class="btn btn-sm btn-outline-primary">@T("Add size / colour","مقاس أو لون")</a>}
+                    @if(!editing&&!Model.Product.Active){<a asp-action="AddOption" asp-route-id="@Model.Product.Id" asp-fragment="product-config-form" class="btn btn-sm btn-outline-primary">@T("Add size / colour","مقاس أو لون")</a>}
                 </div>
                 <div class="row g-3">@foreach(var type in new byte[]{1,2}){<div class="col-md-6"><h3 class="h6">@(type==1?T("Sizes","المقاسات"):T("Colours","الألوان"))</h3><div class="d-flex flex-wrap gap-2">@foreach(var o in Model.Options.Where(x=>x.Type==type)){<span class="border rounded px-2 py-1">@(ar?o.NameAr:o.Name) @if(!o.Active){<small class="text-secondary">(@T("Inactive","غير نشط"))</small>}</span>}@if(!Model.Options.Any(x=>x.Type==type)){<span class="text-secondary">—</span>}</div></div>}</div>
             </div>
@@ -71,11 +77,11 @@
         @if(Model.Product.Type!=1||Model.Fields.Count>0){
             <div class="border-top pt-3 mt-3" data-config-measurements="true">
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><h2 class="h5 mb-0">@T("Measurements","القياسات")</h2>
-                    @if(!Model.Product.Active){<a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" asp-fragment="product-config-form" class="btn btn-sm btn-outline-primary">@T("Add measurement","قياس جديد")</a>}
+                    @if(!editing&&!Model.Product.Active){<a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" asp-fragment="product-config-form" class="btn btn-sm btn-outline-primary">@T("Add measurement","قياس جديد")</a>}
                 </div>
                 @if(Model.Fields.Count==0){<p class="text-secondary">@T("No measurements configured","لا توجد قياسات")</p>}
                 else{<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>@T("Measurement","القياس")</th><th>@T("Unit","الوحدة")</th><th>@T("Type","النوع")</th><th>@T("Required","مطلوب")</th><th>@T("Scope","النطاق")</th><th>@T("Status","الحالة")</th></tr></thead><tbody>
-                @foreach(var m in Model.Fields){<tr><td>@(ar?m.NameAr:m.Name)</td><td>@(m.Unit??"—")</td><td>@(m.InputType switch{1=>T("Numeric","رقمي"),2=>T("Text","نص"),_=>T("Selection","اختيار")})</td><td>@(m.Required?T("Yes","نعم"):T("No","لا"))</td><td>@(m.CategoryScope?T("Category","الفئة"):T("Product","المنتج"))</td><td>@(m.Active?T("Active","نشط"):T("Inactive","غير نشط")) @if(!Model.Product.Active&&!m.Active){<a asp-action="EditMeasurement" asp-route-id="@Model.Product.Id" asp-route-measurementId="@m.Id" asp-fragment="product-config-form" class="btn btn-sm btn-outline-secondary">@T("Edit measurement","تعديل")</a>}</td></tr>}
+                @foreach(var m in Model.Fields){<tr><td>@(ar?m.NameAr:m.Name)</td><td>@(m.Unit??"—")</td><td>@(m.InputType switch{1=>T("Numeric","رقمي"),2=>T("Text","نص"),_=>T("Selection","اختيار")})</td><td>@(m.Required?T("Yes","نعم"):T("No","لا"))</td><td>@(m.CategoryScope?T("Category","الفئة"):T("Product","المنتج"))</td><td>@(m.Active?T("Active","نشط"):T("Inactive","غير نشط")) @if(!editing&&!Model.Product.Active&&!m.Active){<a asp-action="EditMeasurement" asp-route-id="@Model.Product.Id" asp-route-measurementId="@m.Id" asp-fragment="product-config-form" class="btn btn-sm btn-outline-secondary">@T("Edit measurement","تعديل")</a>}</td></tr>}
                 </tbody></table></div>}
             </div>
         }

@@ -19,6 +19,8 @@ public sealed class FreshProductEditForm
     [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal? DiscountPrice {get;set;}
     public bool ChangeDuration {get;set;}
     [Range(1,32767)] public short? EstimatedMinutes {get;set;}
+    [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever] public List<FreshMeasurementCreateForm> Measurements {get;set;}=[];
+    [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever] public List<FreshOptionCreateForm> Options {get;set;}=[];
 }
 public sealed record FreshProductDetail(FreshProductRow Product,FreshProductEditForm Form,IReadOnlyList<FreshCatalogueOption> Options,IReadOnlyList<FreshCatalogueField> Fields,int ImageCount,int ChartCount,string? Guide);
 public sealed class FreshProductConflictException:Exception { }
@@ -128,7 +130,7 @@ public sealed partial class FreshProductService
         await tx.CommitAsync(ct);
         return new(row,form,options,fields,images,charts,guide);
     }
-    public async Task<bool> UpdateProductAsync(FreshAuthIdentity actor,FreshProductEditForm form,CancellationToken ct)
+    public async Task<bool> UpdateProductAsync(FreshAuthIdentity actor,FreshProductEditForm form,CancellationToken ct,IReadOnlyList<(byte[] Content,string Extension)>? images=null,string? imageDirectory=null)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         byte[] version;
@@ -150,6 +152,8 @@ public sealed partial class FreshProductService
             if(!await reader.ReadAsync(ct))throw new FreshProductConflictException();
             active=reader.GetBoolean(0);type=reader.GetByte(1);oldMinutes=reader.IsDBNull(2)?null:reader.GetInt16(2);
         }
+        if(form.Measurements.Count>200||form.Options.Count>200||type==1&&form.Measurements.Count>0||type==3&&form.Options.Count>0)
+            throw new ArgumentException("Invalid product configuration.");
         var changeDuration=form.ChangeDuration&&form.EstimatedMinutes!=oldMinutes;
         if(changeDuration&&(type==1||active&&form.EstimatedMinutes is null))throw new ArgumentException("Enter a valid production time for tailoring or alteration products.");
         await using var cmd=new SqlCommand("""
@@ -183,7 +187,25 @@ public sealed partial class FreshProductService
         audit.Parameters.Add("@remark",SqlDbType.NVarChar,200).Value=active?"Product.ActiveUpdate":"Product.DraftUpdate";
         audit.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=JsonSerializer.Serialize(new {Name=name,NameAr=nameAr,form.RegularPrice,form.DiscountPrice,Active=active,EstimatedMinutes=changeDuration?form.EstimatedMinutes:oldMinutes});
         await audit.ExecuteNonQueryAsync(ct);
-        await tx.CommitAsync(ct);return true;
+        var imagePaths=new List<string>();bool commitAttempted=false;
+        try
+        {
+            foreach(var field in form.Measurements)
+            {
+                field.ScopeId=form.ProductId;field.CategoryScope=false;
+                await InsertMeasurementAsync(conn,tx,actor,field,ct,true);
+            }
+            foreach(var option in form.Options)
+            {
+                option.ProductId=form.ProductId;
+                await InsertOptionAsync(conn,tx,actor,option,ct,true);
+            }
+            if(images is not null)
+                foreach(var image in images)
+                    imagePaths.Add(await InsertProductImageAsync(conn,tx,actor,form.ProductId,image.Content,image.Extension,imageDirectory,ct));
+            commitAttempted=true;await tx.CommitAsync(ct);return true;
+        }
+        finally{if(!commitAttempted)foreach(var path in imagePaths)File.Delete(path);}
     }
 
     private static FreshCategoryRow CategoryRow(SqlDataReader rd)=>new(rd.GetInt32(0),rd.IsDBNull(1)?null:rd.GetInt32(1),rd.GetByte(2),
