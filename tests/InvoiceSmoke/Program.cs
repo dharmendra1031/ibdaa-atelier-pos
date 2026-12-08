@@ -42,6 +42,7 @@ foreach (System.Data.DataColumn column in data.Header.Columns)
         "NetSubtotal" => "80.000",
         "ShippingCharge" => "0.000",
         "ReceiptPaymentMethod" => "Cash / WAMD / KNET",
+        "ReceiptPaymentMethodAr" => "نقداً / WAMD / KNET",
         _ => "11-11-2026"
     };
 }
@@ -55,7 +56,7 @@ data.Payments.Rows.Add(1L, "Cash", "10.000", "11-11-2026 10:00", "15.000", "5.00
 data.Payments.Rows.Add(2L, "WAMD", "5.000", "11-11-2026 10:01", "", "");
 data.Payments.Rows.Add(3L, "KNET", "10.000", "11-11-2026 10:02", "", "");
 
-foreach (var name in new[] { "InvoiceA4.rdlc", "Invoice80mm.rdlc" })
+foreach (var name in new[] { "InvoiceA4.rdlc", "Invoice80mm.rdlc", "Invoice80mmAr.rdlc" })
 {
     using var report = new LocalReport();
     using var definition = File.OpenRead(Path.Combine(root, name));
@@ -161,3 +162,25 @@ foreach (var channel in new[] { "S", "H", "W" })
     if (!string.IsNullOrWhiteSpace(output)) { Directory.CreateDirectory(output); await File.WriteAllBytesAsync(Path.Combine(output,$"Client-{channel}-80mm-TEST.pdf"),pdf); }
     Console.WriteLine("CLIENT CHANNEL RDLC RENDER PASS: " + channel);
 }
+
+// Verify the actual culture-based renderer with the shared saved receipt dataset.
+var previousCulture=System.Globalization.CultureInfo.CurrentUICulture;
+try
+{
+    System.Globalization.CultureInfo.CurrentUICulture=System.Globalization.CultureInfo.GetCultureInfo("ar-KW");
+    foreach(var channel in new[]{"S","H","W"})
+    {
+        var sample=fresh with {Invoice=$"IBD-{channel}-00101",SalesChannel=channel=="S"?"Shop":channel=="H"?"Home Visit":"Website",CashierName="أمين الصندوق",VisitArea="الكويت",TailorNames="خياط تجريبي"};
+        using var mapped=sample.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd"));
+        if((string)mapped.Header.Rows[0]["ReceiptPaymentMethodAr"]!="نقداً / KNET"||(string)mapped.Header.Rows[0]["Total"]!="77.500")
+            throw new Exception("Arabic dataset mismatch.");
+        var pdf=InvoiceReportService.RenderPdf(mapped,"80mm",Directory.GetParent(root)!.FullName);
+        if(pdf.Length<500||System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0,4))!="%PDF")throw new Exception("Arabic PDF failed: "+channel);
+        var pages=System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(pdf),@"/Type\s*/Page\b").Count;
+        if(pages!=1)throw new Exception("Arabic channel receipt expected one page: "+channel);
+        var output=Environment.GetEnvironmentVariable("INVOICE_SMOKE_OUTPUT");
+        if(!string.IsNullOrWhiteSpace(output)){Directory.CreateDirectory(output);await File.WriteAllBytesAsync(Path.Combine(output,$"Arabic-{channel}-80mm-TEST.pdf"),pdf);}
+        Console.WriteLine("ARABIC CHANNEL RDLC RENDER PASS: "+channel);
+    }
+}
+finally{System.Globalization.CultureInfo.CurrentUICulture=previousCulture;}

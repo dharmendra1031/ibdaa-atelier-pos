@@ -32,6 +32,7 @@
         <xs:element name="NetSubtotal" type="xs:string" minOccurs="0" />
         <xs:element name="ShippingCharge" type="xs:string" minOccurs="0" />
         <xs:element name="ReceiptPaymentMethod" type="xs:string" minOccurs="0" />
+        <xs:element name="ReceiptPaymentMethodAr" type="xs:string" minOccurs="0" />
       </xs:sequence></xs:complexType></xs:element>
       <xs:element name="InvoiceLines"><xs:complexType><xs:sequence>
         <xs:element name="LineNumber" type="xs:int" minOccurs="1" />

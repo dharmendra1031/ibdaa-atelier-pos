@@ -26,6 +26,7 @@ jobs:
           test -s "$RUNNER_TEMP/ibdaa-publish/Reports/DataSets/InvoiceDataSet.xsd"
           test -s "$RUNNER_TEMP/ibdaa-publish/Reports/InvoiceA4.rdlc"
           test -s "$RUNNER_TEMP/ibdaa-publish/Reports/Invoice80mm.rdlc"
+          test -s "$RUNNER_TEMP/ibdaa-publish/Reports/Invoice80mmAr.rdlc"
       - name: Public-page HTTP and RTL smoke
         run: bash tests/http-smoke.sh
       - name: Current application JavaScript syntax

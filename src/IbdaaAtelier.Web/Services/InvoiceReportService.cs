@@ -10,7 +10,8 @@ public static class InvoiceReportService
         var reportName = paper switch
         {
             "a4" => "InvoiceA4.rdlc",
-            "80mm" => "Invoice80mm.rdlc",
+            "80mm" => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar"
+                ? "Invoice80mmAr.rdlc" : "Invoice80mm.rdlc",
             _ => throw new ArgumentException("Unknown paper size.", nameof(paper))
         };
 

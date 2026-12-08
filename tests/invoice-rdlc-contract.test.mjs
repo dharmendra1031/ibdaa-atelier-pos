@@ -85,3 +85,18 @@ test("invoice uses one number, settings branding and typed payment/change fields
     assert.match(invoiceSmoke, /"WAMD", "5\.000"/);
     assert.match(invoiceSmoke, /"KNET", "10\.000"/);
 });
+
+
+test("Arabic 80mm is a static RTL copy using the existing renderer and dataset", () => {
+    const arabic = read("src/IbdaaAtelier.Web/Reports/Invoice80mmAr.rdlc");
+    assert.match(arabic, /<Language>ar-KW<\/Language>/);
+    assert.match(arabic, /<PageWidth>8cm<\/PageWidth>/);
+    assert.match(arabic, /<LayoutDirection>RTL<\/LayoutDirection>/);
+    assert.match(arabic, /<Direction>RTL<\/Direction>/);
+    assert.match(arabic, /Fields!NameAr\.Value/);
+    assert.match(arabic, /Fields!ReceiptPaymentMethodAr\.Value/);
+    assert.match(xsd, /name="ReceiptPaymentMethodAr"/);
+    assert.match(mapper, /CurrentUICulture\.TwoLetterISOLanguageName/);
+    assert.match(mapper, /Invoice80mmAr\.rdlc/);
+    assert.match(ci, /Reports\/Invoice80mmAr\.rdlc/);
+});
