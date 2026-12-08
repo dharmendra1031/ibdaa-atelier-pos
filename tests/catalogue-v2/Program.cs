@@ -254,3 +254,55 @@ await jobs.ChangeDeliveryAsync(actor,job.Id,job.Version,oldDue,oldDue.AddDays(1)
 Check((await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single().OrderDue==oldDue.AddDays(1).ToDateTime(TimeOnly.MinValue),"V2 revised delivery date persisted");
 Check((await pos.ReceiptAsync(actor,alterationBooking.Id,ct))!.TailorNamesAr=="خياط","V2 Arabic receipt reads assigned tailor");
 Console.WriteLine("V2 PRODUCTION ACCEPTANCE PASS");
+
+// Existing GCC customer workflows through the restricted application connection.
+var customerService=new FreshCustomerService(cs,new FreshNationalIdProtector(Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))));
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("""
+        INSERT dbo.Countries(CountryCode,Name,NameAr,PhoneCode,DeliveryDays,ShippingCharge)
+        VALUES('SA',N'Saudi Arabia',N'السعودية','+966',14,5),('AE',N'UAE',N'الإمارات','+971',14,5),
+              ('BH',N'Bahrain',N'البحرين','+973',14,5),('QA',N'Qatar',N'قطر','+974',14,5),
+              ('OM',N'Oman',N'عمان','+968',14,5);
+        """,db);
+    await cmd.ExecuteNonQueryAsync(ct);
+}
+var gccIds=new Dictionary<string,long>();
+foreach(var (countryCode,mobile,normalized) in new[]{
+    ("KW","٥٥٥٠١٢٣٥","+96555501235"),("SA","0501234567","+966501234567"),
+    ("AE","0501234567","+971501234567"),("BH","36012345","+97336012345"),
+    ("QA","55012345","+97455012345"),("OM","92012345","+96892012345")})
+{
+    var f=new FreshCustomerForm{Name="CI "+countryCode,NameAr="عميل تجريبي",CountryCode=countryCode,Mobile=mobile,
+        City="Test city",District="Test district",Street="Test street",House="1234",
+        Area="Test area",Block="1",PostalCode="12345",AdditionalNumber="4321",ShortAddress="ABCD1234",
+        NationalId=countryCode=="OM"?"12345678":null};
+    var customerId=await customerService.CreateAsync(cashier,f,ct);
+    gccIds.Add(countryCode,customerId);
+    Check((await customerService.SearchAsync(actor,normalized,null,ct)).Rows.Single().Id==customerId,"V2 customer create and mobile search "+countryCode);
+    Check((await customerService.GetEditAsync(actor,customerId,ct))!.Mobile==normalized,"V2 normalized saved mobile "+countryCode);
+    await Reject<FreshCustomerDuplicateException>(()=>customerService.CreateAsync(cashier,f,ct),"Duplicate customer mobile rejected "+countryCode);
+}
+var saEdit=(await customerService.GetEditAsync(actor,gccIds["SA"],ct))!;
+saEdit.PostalCode="123";
+await Reject<ArgumentException>(()=>customerService.UpdateAsync(actor,saEdit,ct),"Invalid Saudi address rejected");
+var omEdit=(await customerService.GetEditAsync(actor,gccIds["OM"],ct))!;
+Check(omEdit.NationalId is null,"Oman National ID never redisplayed");
+omEdit.Notes="CI same-country edit";
+Check(await customerService.UpdateAsync(actor,omEdit,ct),"Oman same-country edit without re-entry of ID");
+await Reject<UnauthorizedAccessException>(()=>customerService.SearchAsync(currentTailor,null,null,ct),"Tailor cannot search customer master");
+await Reject<UnauthorizedAccessException>(()=>customerService.HistoryAsync(cashier,bookingCustomer,null,ct),"Cashier without all-orders permission cannot read customer history");
+var history=(await customerService.HistoryAsync(actor,bookingCustomer,null,ct))!;
+Check(history.Orders.Any(x=>x.Id==booking.Id),"V2 customer order history");
+var historyOrder=(await customerService.HistoryOrderAsync(actor,bookingCustomer,booking.Id,null,ct))!;
+var historyMeasurement=(await customerService.HistoryMeasurementsAsync(actor,bookingCustomer,booking.Id,historyOrder.Items.Single().Id,null,ct))!;
+Check(historyMeasurement.Measurements.Any(x=>x.Numeric==101m&&x.Method==2),"V2 original customer measurement history");
+var customerEdit=(await customerService.GetEditAsync(actor,bookingCustomer,ct))!;
+customerEdit.CountryCode="AE";customerEdit.Mobile="0509876543";customerEdit.City="Test city";customerEdit.District="Test district";
+customerEdit.Street="Test street";customerEdit.House="1234";
+Check(await customerService.UpdateAsync(actor,customerEdit,ct),"V2 customer country and mobile change");
+await Reject<FreshCustomerConflictException>(()=>customerService.UpdateAsync(actor,customerEdit,ct),"Stale customer edit rejected");
+Check((await customerService.GetEditAsync(actor,bookingCustomer,ct))!.Mobile=="+971509876543","V2 customer country change normalized new mobile");
+Check((await pos.ReceiptAsync(actor,booking.Id,ct))!.Mobile=="+96555509999","Old invoice retains original customer mobile");
+Console.WriteLine("V2 GCC CUSTOMER ACCEPTANCE PASS");

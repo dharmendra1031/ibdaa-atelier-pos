@@ -151,6 +151,7 @@ public sealed class FreshCustomerService
             return id;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
+        catch(SqlException ex) when(ex.Number==52200) {throw new ArgumentException("Selected country is unavailable.");}
     }
 
     // Existing National ID is never read or redisplayed; country transitions update it only when necessary.
@@ -288,6 +289,7 @@ public sealed class FreshCustomerService
             return true;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627) {throw new FreshCustomerDuplicateException();}
+        catch(SqlException ex) when(ex.Number==52200) {throw new ArgumentException("Selected country is unavailable.");}
     }
 
     public static bool CanHistory(FreshAuthIdentity a)=>CanRead(a)&&FreshAuthorization.Can(a,FreshPermission.ViewAllOrders);

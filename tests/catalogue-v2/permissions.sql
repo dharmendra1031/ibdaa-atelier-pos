@@ -20,6 +20,14 @@ GRANT SELECT,INSERT,UPDATE ON dbo.ProductSizes TO ibdaa_catalogue_ci;
 GRANT SELECT,INSERT,UPDATE ON dbo.ProductColours TO ibdaa_catalogue_ci;
 GRANT SELECT,INSERT,DELETE ON dbo.SizeChartValues TO ibdaa_catalogue_ci;
 GRANT SELECT,INSERT,UPDATE ON dbo.ProductImages TO ibdaa_catalogue_ci;
+-- Existing Customer Master and history queries; do not grant National ID reads.
+GRANT SELECT ON dbo.Countries(CountryId,CountryCode,IsActive) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.Customers(CustomerId,Name,NameAr,Mobile,AlternateMobile,CountryId,AddressJson,Notes,RowVersion) TO ibdaa_catalogue_ci;
+GRANT INSERT ON dbo.Customers TO ibdaa_catalogue_ci;
+GRANT UPDATE ON dbo.Customers(Name,NameAr,Mobile,AlternateMobile,CountryId,AddressJson,Notes,ProtectedNationalId) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.Orders(CustomerId,OrderId,InvoiceNumber,SalesChannel,OrderStatus,CreatedAtUtc,DeliveryDate) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.OrderItems(OrderItemId,OrderId,ProductName,ProductNameAr,Quantity,SizeName,ColorName,ProductionStatus) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,NumericValue,TextValue) TO ibdaa_catalogue_ci;
 EXECUTE AS USER='ibdaa_catalogue_ci';
 IF IS_ROLEMEMBER('db_owner')<>0 OR HAS_PERMS_BY_NAME('dbo.FinancialTransactions','OBJECT','UPDATE')<>0
    OR HAS_PERMS_BY_NAME('dbo.ActivityLogs','OBJECT','DELETE')<>0
