@@ -80,7 +80,7 @@ BEGIN
  IF (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
  THROW 52501,''Invalid cart'',1;
  IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
- WHERE p.ProductId IS NULL OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
+ WHERE p.ProductId IS NULL OR p.ProductType NOT IN(2,3) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
  OR (p.ProductType=3 AND (l.sizeId IS NOT NULL OR l.colourId IS NOT NULL))
  OR (p.RequireSize=1 AND l.sizeId IS NULL)
   OR (p.RequireColour=1 AND l.colourId IS NULL)
@@ -202,7 +202,6 @@ BEGIN
    SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,COALESCE(p.DiscountPrice,p.RegularPrice),COALESCE(p.DiscountPrice,p.RegularPrice)*@qty,@tailor,@bestWork,@due
    FROM dbo.Products p LEFT JOIN dbo.Sizes s ON s.SizeId=@size LEFT JOIN dbo.Colours c ON c.ColourId=@colour WHERE p.ProductId=@product;
    SET @item=SCOPE_IDENTITY();
-   IF @type=1 UPDATE dbo.OrderItems SET ProductionStatus=5 WHERE OrderItemId=@item;
    INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,InputType,NumericValue,TextValue)
    SELECT @item,m.MeasurementId,md.Name,md.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,v.method,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
    FROM @values v JOIN dbo.ProductMeasurements m ON m.MeasurementId=v.id AND m.ProductId=@product JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId WHERE v.n=@n;

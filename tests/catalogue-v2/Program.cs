@@ -73,19 +73,18 @@ await category.SaveAsync(actor,cat with {Measurements=cat.Measurements.Select(x=
 Check((await product.GetAsync(actor,id,ct))!.Measurements.Single(x=>x.InputType==1).MinValue==20m,"Category changes do not overwrite products");
 var currentCategory=await category.GetAsync(actor,cid,ct)??throw new Exception("Missing category");
 await Reject<CatalogueConflictException>(()=>category.SaveAsync(actor,currentCategory with {IsActive=false},ct),"Active product protects category");
-var ready=await product.SaveAsync(actor,draft with {Code="CI-READY",Name="Ready",NameAr="جاهز",Type=1,ProductionMinutes=null,
-    Sizes=edited.Sizes,Colours=edited.Colours,Measurements=[],Chart=[]},[],ct);
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,draft with {Code="CI-READY",Type=1,ProductionMinutes=null},[],ct),"New ready-made product rejected");
 var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="Alteration",NameAr="تعديل",Type=3,ProductionMinutes=15,
     RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
-Check((await product.GetAsync(actor,ready,ct))!.Type==1&&(await product.GetAsync(actor,alteration,ct))!.Type==3,"Ready-made and alteration create");
-Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==3,"Product search and category filter");
+Check((await product.GetAsync(actor,alteration,ct))!.Type==3,"Alteration create");
+Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==2,"Product search and category filter");
 await Reject<UnauthorizedAccessException>(()=>product.ListAsync(actor with {Role=FreshRole.Cashier},null,null,null,null,null,ct),"Catalogue permission rejected");
 await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
     await using var cmd=new SqlCommand("SELECT COUNT(*) FROM dbo.ActivityLogs WHERE UserId=@owner AND Remarks IN(N'Product.Create',N'Product.Update',N'Category.Create',N'Category.Update');",db);
     cmd.Parameters.Add("@owner",System.Data.SqlDbType.Int).Value=owner;
-    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==6,"Six successful writes audited, failed writes not audited");
+    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==5,"Five successful writes audited, failed writes not audited");
 }
 Console.WriteLine("V2 CATALOGUE SERVICE ACCEPTANCE PASS");
 
@@ -165,12 +164,31 @@ await using(var db=new SqlConnection(bootstrap))
         """,db);
     bookingCustomer=Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
 }
-var readyProduct=(await product.GetAsync(actor,ready,ct))!;
-var cartJson=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(ready,1,readyProduct.Sizes[0].Id,readyProduct.Colours[0].Id,readyProduct.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,1,tailorId,tailorSetup.Version,480,0,"",null,null,null,ct);
+tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,2,tailorId,tailorSetup.Version,null,null,null,cid,15,true,ct);
+// A retained legacy catalogue record must not be visible or sellable.
+int legacyId;
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("INSERT dbo.Products(CategoryId,ProductCode,Name,NameAr,ProductType,RegularPrice,IsActive) OUTPUT INSERTED.ProductId VALUES(@category,'CI-LEGACY',N'Legacy product',N'منتج سابق',1,5,1);",db);
+    cmd.Parameters.Add("@category",System.Data.SqlDbType.Int).Value=cid;
+    legacyId=(int)(await cmd.ExecuteScalarAsync(ct))!;
+}
+Check(await product.GetAsync(actor,legacyId,ct)==null,"Legacy ready-made cannot be edited");
+Check((await product.ListAsync(actor,"CI-LEGACY",null,null,null,null,ct)).Rows.Count==0,"Legacy ready-made excluded from Product Master");
+Check((await pos.PosSearchAsync(actor,"CI-LEGACY",null,ct)).Count==0&&await pos.PosItemAsync(actor,legacyId,null,ct)==null,"Legacy ready-made excluded from POS");
+var legacyCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(legacyId,1,null,null,5m,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),bookingCustomer,legacyCart,ct,preview:true),"SQL booking rejects legacy ready-made");
+var tailoringProduct=(await product.GetAsync(actor,id,ct))!;
+var chest=tailoringProduct.Measurements.Single(x=>x.InputType==1);
+var cartJson=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(id,1,tailoringProduct.Sizes[0].Id,tailoringProduct.Colours[0].Id,tailoringProduct.Price,[new FreshBookingMeasurement(chest.MeasurementId!.Value,"101",2)])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 var bookingKey=Guid.NewGuid();
 var deliveryQuote=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,preview:true);
 var booking=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote);
-Check(booking.Id>0&&booking.GrandTotal==readyProduct.Price&&booking.InvoiceNumber.StartsWith("IBD-S-"),"V2 actual confirmed shop order");
+Check(booking.Id>0&&booking.GrandTotal==tailoringProduct.Price&&booking.InvoiceNumber.StartsWith("IBD-S-"),"V2 actual confirmed shop order");
 Check((await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote)).Replayed,"V2 booking retry does not create another order");
 Check((await pos.OrderRegisterAsync(actor,booking.InvoiceNumber,null,null,null,null,ct)).Rows.Single().Id==booking.Id,"V2 order register reads saved order");
 Check((await pos.OrderRegisterAsync(cashier,booking.InvoiceNumber,null,null,null,null,ct)).Rows.Count==0,"Cashier cannot see another user's order");
@@ -185,15 +203,20 @@ var receipt=await pos.ReceiptAsync(actor,booking.Id,ct);
 Check(receipt?.Invoice==booking.InvoiceNumber&&receipt.Received==booking.GrandTotal&&receipt.Lines.Count==1,"V2 actual invoice source reads saved order and payment");
 Check(receipt!.CashierNameAr=="مالك تجريبي"&&receipt.Lines[0].SizeAr=="متوسط"&&receipt.Lines[0].ColourAr=="أزرق","V2 Arabic receipt reads saved size colour and cashier");
 await Reject<UnauthorizedAccessException>(()=>pos.ReceiptAsync(cashier,booking.Id,ct),"Cashier cannot print another user's invoice");
-Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid ready-made pickup");
+var pickupJobs=new FreshJobCardService(cs);
+await Reject<FreshBookingConflictException>(()=>pos.HandoverAsync(actor,booking.Id,ct),"Paid tailoring order cannot be handed over before QC");
+var pickupJob=(await pickupJobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==booking.InvoiceNumber);
+foreach(byte stage in new byte[]{2,3,4})
+{
+    await pickupJobs.UpdateAsync(currentTailor,pickupJob.Id,pickupJob.Version,stage,ct);
+    pickupJob=(await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct)).Rows.Single();
+}
+await pickupJobs.QualityCheckAsync(actor,pickupJob.Id,pickupJob.Version,true,null,ct);
+Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid and QC-approved tailoring pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");
 Console.WriteLine("V2 OPERATIONAL ACCEPTANCE PASS");
 
 // Exercise the restored production procedures using real employee identities and booking.
-var tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
-await pos.TailorMasterAsync(actor,1,tailorId,tailorSetup.Version,480,0,"",null,null,null,ct);
-tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
-await pos.TailorMasterAsync(actor,2,tailorId,tailorSetup.Version,null,null,null,cid,15,true,ct);
 var alterationProduct=(await product.GetAsync(actor,alteration,ct))!;
 var alterationCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(alteration,1,null,null,alterationProduct.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 var alterationKey=Guid.NewGuid();

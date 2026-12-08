@@ -182,7 +182,7 @@ public sealed class CategoryService
                 throw new CatalogueConflictException("Category changed or no longer exists. Reload before saving.");
             if(!form.IsActive)
             {
-                await using var active = new SqlCommand("SELECT TOP(1) ProductId FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE CategoryId=@id AND IsActive=1;",conn,tx);
+                await using var active = new SqlCommand("SELECT TOP(1) ProductId FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE CategoryId=@id AND IsActive=1 AND ProductType IN(2,3);",conn,tx);
                 CatalogueSql.Add(active,"@id",SqlDbType.Int,id);
                 if(await active.ExecuteScalarAsync(ct) is not null)
                     throw new CatalogueConflictException("Deactivate active products before deactivating the category.");

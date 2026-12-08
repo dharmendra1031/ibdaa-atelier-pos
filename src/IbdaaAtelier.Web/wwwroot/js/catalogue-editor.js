@@ -140,7 +140,7 @@
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
             select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{if(!form.id){form.measurements=form.measurements.filter(x=>!x._templateCategory||x._templateCategory===form.categoryId);applyDefaults();}refresh();}).required=true;
-            select(basic,tr("Product type","نوع المنتج"),form,"type",[[1,tr("Ready-made","جاهز")],[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]],()=>{if(form.type===1)form.productionMinutes=null;if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}refresh();});
+            select(basic,tr("Product type","نوع المنتج"),form,"type",[[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]],()=>{if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}refresh();});
             input(basic,tr("Product code","رمز المنتج"),form,"code",{...text(30),readOnly:!!form.id});
         }
         input(basic,tr("English name","الاسم الإنجليزي"),form,"name",text(product?200:150));
@@ -150,7 +150,7 @@
             input(basic,tr("Arabic description","الوصف العربي"),form,"descriptionAr",{area:true,maxLength:20000});
             input(basic,tr("Price (KWD)","السعر (د.ك)"),form,"price",{type:"number",min:".001",step:".001",required:true});
             input(basic,tr("Discount price (KWD)","سعر الخصم (د.ك)"),form,"discount",{type:"number",min:".001",step:".001"});
-            if(form.type!==1)input(basic,tr("Production minutes","دقائق الإنتاج"),form,"productionMinutes",{type:"number",min:1,step:1,required:form.isActive});
+            input(basic,tr("Production minutes","دقائق الإنتاج"),form,"productionMinutes",{type:"number",min:1,step:1,required:form.isActive});
             if(form.type!==3){check(basic,tr("Size required","المقاس إلزامي"),form,"requireSize");check(basic,tr("Colour required","اللون إلزامي"),form,"requireColour");}
         }else input(basic,tr("Display order","الترتيب"),form,"displayOrder",number);
         check(basic,tr("Active","نشط"),form,"isActive",refresh);
