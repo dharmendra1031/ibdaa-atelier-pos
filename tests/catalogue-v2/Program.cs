@@ -165,9 +165,7 @@ await using(var db=new SqlConnection(bootstrap))
     bookingCustomer=Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
 }
 var tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
-await pos.TailorMasterAsync(actor,1,tailorId,tailorSetup.Version,480,0,"",null,null,null,ct);
-tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
-await pos.TailorMasterAsync(actor,2,tailorId,tailorSetup.Version,null,null,null,cid,15,true,ct);
+await pos.TailorMasterAsync(actor,3,tailorId,tailorSetup.Version,480,0,"",null,null,null,ct,skills:[new(){CategoryId=cid,Minutes=15,Active=true}]);
 // A retained legacy catalogue record must not be visible or sellable.
 int legacyId;
 await using(var db=new SqlConnection(bootstrap))
@@ -494,6 +492,10 @@ var fastSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,
 await pos.TailorMasterAsync(actor,2,tailorId,fastSetup.Version,null,null,null,capacityCategory,60,true,ct);
 var fastQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],capacityCart,ct,preview:true);
 Check(fastQuote.LineDates!.Single().TailorId==tailorId&&fastQuote.DeliveryDate==capacityToday.AddDays(10),"Earliest eligible tailor selected within standard promise");
+await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,3,slowTailorId,slowSetup.Version,60,0,leaveText,null,null,null,ct,
+    skills:[new(){CategoryId=capacityCategory,Active=false}]),"Combined tailor save rolls back conflicting skill change");
+var unchangedTailor=(await pos.TailorMasterAsync(actor,0,slowTailorId,null,null,null,null,null,null,null,ct))!;
+Check(unchangedTailor.Selected!.Daily==30&&unchangedTailor.Selected.Version==slowSetup.Version&&unchangedTailor.Categories.Single(x=>x.Id==capacityCategory).Active,"Combined tailor save preserves calendar and skill on failure");
 Console.WriteLine("V2 TAILOR CAPACITY ACCEPTANCE PASS");
 
 // POS confirmation must commit order and payment together, or roll both back.

@@ -250,6 +250,21 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("[data-order-status]")).to_have_attribute("data-order-status", "6")
     print("PASS: assigned Tailor browser stages, Cashier QC and physical handover recording")
 
+    goto("/tailors")
+    page.locator('tr[data-tailor="CI-BR-USER"]').get_by_role("link",name="Manage",exact=True).click()
+    form=page.locator("form[data-tailor-calendar]")
+    form.locator('input[name="hours"]').fill("8")
+    form.locator('input[name="extraMinutes"]').fill("15")
+    skill=form.locator("[data-skill]").filter(has_text="Browser Category Edited")
+    skill.locator('input[type=checkbox]').check()
+    skill.locator('input[type=number]').fill("45")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        form.get_by_role("button",name="Save tailor configuration",exact=True).click()
+    expect(page.locator('input[name="hours"]')).to_have_value("8")
+    expect(page.locator('input[name="extraMinutes"]')).to_have_value("15")
+    expect(page.locator("[data-skill]").filter(has_text="Browser Category Edited").locator('input[type=checkbox]')).to_be_checked()
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    print("PASS: tailor working hours and category skills saved together")
     admin_ctx, admin_tab = role_session("ci-admin")
     # This fixture intentionally has its delegated privileges revoked by the SQL test.
     for restricted_path in ("/products", "/users", "/pos", "/customers"):

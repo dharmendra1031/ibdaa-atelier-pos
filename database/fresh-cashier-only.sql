@@ -631,11 +631,11 @@ END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshTailorMaster
  @actor int,@version int,@operation tinyint=0,@tailor int=NULL,@expected varbinary(8)=NULL,
  @daily smallint=NULL,@off tinyint=NULL,@leave nvarchar(4000)=NULL,
- @category int=NULL,@minutes smallint=NULL,@active bit=NULL,@capacityDate date=NULL
+ @category int=NULL,@minutes smallint=NULL,@active bit=NULL,@capacityDate date=NULL,@skills nvarchar(max)=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @operation IS NULL OR @operation NOT IN(0,1,2) THROW 53011,''Invalid tailor request'',1;
+ IF @@TRANCOUNT=0 OR @operation IS NULL OR @operation NOT IN(0,1,2,3) THROW 53011,''Invalid tailor request'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2) AND IsActive=1 AND (PermissionMask&134217728)=134217728 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 53012,''Tailor calendar permission required'',1;
  IF @operation=0
@@ -674,6 +674,26 @@ BEGIN
  SELECT @rv=RowVersion,@oldDaily=DailyWorkMinutes,@oldOff=WeeklyOffMask,@oldLeave=LeaveJson
  FROM dbo.Users WITH(UPDLOCK,HOLDLOCK) WHERE UserId=@tailor AND Role=5 AND IsActive=1;
  IF @rv IS NULL OR @expected IS NULL OR DATALENGTH(@expected)<>8 OR @rv<>@expected THROW 53013,''Tailor changed or inactive; reload'',1;
+ -- One configuration save uses the existing validated calendar and skill operations in the same transaction.
+ IF @operation=3
+ BEGIN
+   IF @skills IS NULL OR ISJSON(@skills)<>1 OR LEFT(@skills,1)<>''['' THROW 53011,''Invalid category skills'',1;
+   DECLARE @edits TABLE(category int,minutes smallint,active bit);
+   INSERT @edits SELECT CategoryId,Minutes,Active FROM OPENJSON(@skills) WITH(CategoryId int,Minutes smallint,Active bit);
+   IF (SELECT COUNT(*) FROM @edits)>200 OR EXISTS(SELECT 1 FROM @edits WHERE category IS NULL OR category<=0 OR active IS NULL OR minutes NOT BETWEEN 1 AND 1440)
+     OR EXISTS(SELECT category FROM @edits GROUP BY category HAVING COUNT(*)>1) THROW 53011,''Invalid category skills'',1;
+   EXEC dbo.FreshTailorMaster @actor=@actor,@version=@version,@operation=1,@tailor=@tailor,@expected=@expected,@daily=@daily,@off=@off,@leave=@leave;
+   DECLARE skill_edits CURSOR LOCAL FAST_FORWARD FOR SELECT category,minutes,active FROM @edits ORDER BY category;
+   OPEN skill_edits;FETCH NEXT FROM skill_edits INTO @category,@minutes,@active;
+   WHILE @@FETCH_STATUS=0
+   BEGIN
+     SELECT @rv=RowVersion FROM dbo.Users WHERE UserId=@tailor;
+     EXEC dbo.FreshTailorMaster @actor=@actor,@version=@version,@operation=2,@tailor=@tailor,@expected=@rv,@category=@category,@minutes=@minutes,@active=@active;
+     FETCH NEXT FROM skill_edits INTO @category,@minutes,@active;
+   END;
+   CLOSE skill_edits;DEALLOCATE skill_edits;
+   RETURN;
+ END;
  DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME()));
  IF @operation=1
  BEGIN

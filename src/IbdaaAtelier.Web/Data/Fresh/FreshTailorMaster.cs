@@ -10,6 +10,12 @@ public sealed record FreshTailorCalendar(int Id,short? Daily,byte Off,string Lea
 public sealed record FreshTailorCategory(int Id,string Name,string NameAr,bool CategoryActive,short? Minutes,bool Configured,bool Active);
 public sealed record FreshCategoryCapacity(int Id,string Name,string NameAr,int Skilled,int Capacity,int Booked,int Available,int CategoryBooked,int? EstimatedPieces);
 public sealed record FreshCapacityDay(DateOnly Date,bool Open,int Capacity,int Booked,int Available,IReadOnlyList<FreshCategoryCapacity> Categories);
+public sealed class FreshTailorSkillEdit
+{
+    public int CategoryId {get;set;}
+    public short? Minutes {get;set;}
+    public bool Active {get;set;}
+}
 public sealed record FreshTailorPage(IReadOnlyList<FreshTailorRow> Tailors,FreshTailorCalendar? Selected,IReadOnlyList<FreshTailorCategory> Categories,FreshCapacityDay Capacity);
 
 public sealed partial class FreshProductService
@@ -17,13 +23,13 @@ public sealed partial class FreshProductService
     public static bool CanManageTailors(FreshAuthIdentity actor)=>
         actor.Role is FreshRole.Owner or FreshRole.Admin && FreshAuthorization.Can(actor,FreshPermission.ManageTailorCalendar);
 
-    public async Task<FreshTailorPage?> TailorMasterAsync(FreshAuthIdentity actor,byte operation,int? tailor,string? expected,short? daily,byte? off,string? leave,int? category,short? minutes,bool? active,CancellationToken ct,DateOnly? capacityDate=null)
+    public async Task<FreshTailorPage?> TailorMasterAsync(FreshAuthIdentity actor,byte operation,int? tailor,string? expected,short? daily,byte? off,string? leave,int? category,short? minutes,bool? active,CancellationToken ct,DateOnly? capacityDate=null,IReadOnlyList<FreshTailorSkillEdit>? skills=null)
     {
         if(!CanManageTailors(actor))throw new UnauthorizedAccessException();
-        if(operation>2||tailor is <=0||operation!=0&&(!tailor.HasValue||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))
+        if(operation>3||tailor is <=0||operation!=0&&(!tailor.HasValue||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))
             throw new ArgumentException("Invalid tailor request.");
         string? json=null;
-        if(operation==1)
+        if(operation is 1 or 3)
         {
             if(daily is null or <1 or >1440||off is null or >126||leave is null||leave.Length>4000)
                 throw new ArgumentException("Invalid working calendar.");
@@ -34,6 +40,8 @@ public sealed partial class FreshProductService
         }
         if(operation==2&&(category is null or <=0||minutes is <1 or >1440||active is null))
             throw new ArgumentException("Invalid skill.");
+        if(operation==3&&(skills is null||skills.Count>200||skills.Any(s=>s.CategoryId<=0||s.Minutes is <1 or >1440)||skills.Select(s=>s.CategoryId).Distinct().Count()!=skills.Count))
+            throw new ArgumentException("Invalid category skills.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try
@@ -48,6 +56,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@minutes",SqlDbType.SmallInt).Value=(object?)minutes??DBNull.Value;
             cmd.Parameters.Add("@active",SqlDbType.Bit).Value=(object?)active??DBNull.Value;
             cmd.Parameters.Add("@capacityDate",SqlDbType.Date).Value=capacityDate.HasValue?(object)capacityDate.Value.ToDateTime(TimeOnly.MinValue):DBNull.Value;
+            if(operation==3)cmd.Parameters.Add("@skills",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(skills);
             FreshTailorPage? result=null;
             if(operation==0)
             {
