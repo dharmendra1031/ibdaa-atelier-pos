@@ -80,7 +80,7 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number==52507){throw new FreshBookingQuoteException();}
         catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 52503 or 1205){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 52506)
+        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505)
         {
             // Only expose the known business-rule messages, never arbitrary SQL or infrastructure details.
             var reason=ex.Errors.Cast<SqlError>().FirstOrDefault(e=>e.Number==ex.Number)?.Message;
@@ -100,7 +100,7 @@ public sealed partial class FreshProductService
                 "Kuwait shipping requires area, block, street and house"=>"Enter area, block, street and house in Delivery details.",
                 "Required measurement missing"=>"Required measurement missing. Edit the item in the cart.",
                 "Product or price changed; reload cart"=>"Product or price changed. Edit the cart and confirm the updated price.",
-                _=>ex.Number switch{52504=>"Working calendar or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",52506=>"Insufficient ready-made stock or variant-level stock not configured.",_=>"Invalid product, price or measurement; review cart."}
+                _=>ex.Number switch{52504=>"Working calendar or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",_=>"Invalid product, price or measurement; review cart."}
             };
             throw new ArgumentException(detail);
         }

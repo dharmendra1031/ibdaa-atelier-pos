@@ -4,7 +4,6 @@
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";var r=Model.Rows.Single();
  ViewData["Title"]=ar?"بطاقة العمل":"Tailor job card";
  string Stage(byte s)=>s switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"جاهز للفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>ar?"مرحلة لاحقة":"Later stage"};
- string Unit(byte u)=>u switch{1=>ar?"متر":"Meter",2=>ar?"قطعة":"Piece",_=>ar?"بكرة":"Spool"};
 }
 <section class="card p-3" data-job-card="@r.Id">
 <div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>

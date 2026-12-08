@@ -438,15 +438,10 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/staff-http-verify.sql"
 
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/tailor-master-verify.sql"
 
-# V51: additive master schema, after the accepted 22-table regression baseline.
-run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters.sql"
-run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters-verify.sql"
+# Install production job operations on the accepted schema.
 
-# Keep the same isolated server alive for the additive phase, after the 22/24-table baselines.
-run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase.sql"
-run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-inventory.sql"
+
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
-run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/job-cards.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-fixture.sql"

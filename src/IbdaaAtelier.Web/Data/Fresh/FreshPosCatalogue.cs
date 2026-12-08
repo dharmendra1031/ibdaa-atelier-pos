@@ -7,8 +7,7 @@ public sealed record FreshPosProduct(int Id,string Code,string Name,string NameA
 public sealed record FreshPosCategory(int Id,string Name,string NameAr,byte Type);
 public sealed record FreshPosOption(int Id,byte Type,string Name,string NameAr);
 public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,string[] Choices,decimal? Suggested);
-public sealed record FreshPosMaterialSuggestion(int Id,string Code,string Name,string? NameAr,string? Colour,string? ColourAr,byte Unit,decimal QuantityPerPiece,decimal Available);
-public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId,decimal? ReadyStock=null,bool? ReadyStockConfigured=null);
+public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId);
 public sealed partial class FreshProductService
 {
     public static bool CanBook(FreshAuthIdentity actor)=>
@@ -66,25 +65,6 @@ public sealed partial class FreshProductService
         await using(var rd=await cmd.ExecuteReaderAsync(ct))if(await rd.ReadAsync(ct))image=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
         await tx.CommitAsync(ct);return image;
     }
-    public async Task<IReadOnlyList<FreshPosMaterialSuggestion>> PosMaterialSuggestionsAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
-    {
-        if(id<=0)throw new ArgumentException("Invalid product.");
-        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
-        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
-        await CheckPos(conn,tx,actor,ct);
-        try
-        {
-            await using var cmd=new SqlCommand("dbo.FreshPosMaterialSuggestions",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@product",id);
-            var rows=new List<FreshPosMaterialSuggestion>();
-            await using(var rd=await cmd.ExecuteReaderAsync(ct))
-                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),MasterNullable(rd,3),MasterNullable(rd,4),MasterNullable(rd,5),rd.GetByte(6),rd.GetDecimal(7),rd.GetDecimal(8)));
-            await tx.CommitAsync(ct);return rows;
-        }
-        catch(SqlException ex) when(ex.Number==53402){throw new UnauthorizedAccessException();}
-        catch(SqlException ex) when(ex.Number==53401){throw new ArgumentException("Product unavailable.");}
-    }
-
     public async Task<FreshPosItem?> PosItemAsync(FreshAuthIdentity actor,int id,int? sizeId,CancellationToken ct)
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
@@ -125,15 +105,6 @@ public sealed partial class FreshProductService
                     rd.IsDBNull(9)?null:rd.GetDecimal(9)));
         }
         if(fields.Count>200)throw new ArgumentException("Too many fields.");
-        decimal? readyStock=null;bool? readyConfigured=null;
-        if(product.Type==1)
-        {
-            await using var cmd=new SqlCommand("dbo.FreshPosReadyStock",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@product",id);
-            await using var rd=await cmd.ExecuteReaderAsync(ct);
-            if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Ready-made stock unavailable.");
-            readyStock=rd.GetDecimal(0);readyConfigured=rd.GetBoolean(1);
-        }
-        await tx.CommitAsync(ct);return new(product,options,fields,sizeId,readyStock,readyConfigured);
+        await tx.CommitAsync(ct);return new(product,options,fields,sizeId);
     }
 }

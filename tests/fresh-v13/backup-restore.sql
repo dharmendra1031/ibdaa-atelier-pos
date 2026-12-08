@@ -41,12 +41,9 @@ IF EXISTS(SELECT TransactionId,OrderId,TransactionType,PaymentMethod,Amount FROM
 IF EXISTS(SELECT OrderId,InvoiceNumber,OrderStatus,GrandTotal,DeliveryDate FROM dbo.Orders
  EXCEPT SELECT OrderId,InvoiceNumber,OrderStatus,GrandTotal,DeliveryDate FROM IbdaaAtelier_CI_Restore.dbo.Orders)
  THROW 53908,'Restored order state differs',1;
-IF EXISTS(SELECT PurchaseLineId,MovementType,QuantityDelta,OrderItemMaterialId,SaleOrderItemId,ReturnKey FROM dbo.MaterialStockMovements
- EXCEPT SELECT PurchaseLineId,MovementType,QuantityDelta,OrderItemMaterialId,SaleOrderItemId,ReturnKey FROM IbdaaAtelier_CI_Restore.dbo.MaterialStockMovements)
- THROW 53909,'Restored material ledger differs',1;
 IF EXISTS(SELECT OrderItemId,TailorId,WorkDate,ReservedMinutes,Status FROM dbo.ProductionReservations
  EXCEPT SELECT OrderItemId,TailorId,WorkDate,ReservedMinutes,Status FROM IbdaaAtelier_CI_Restore.dbo.ProductionReservations)
  THROW 53910,'Restored production reservations differ',1;
 IF NOT EXISTS(SELECT 1 FROM IbdaaAtelier_CI_Restore.dbo.Orders WHERE OrderStatus=6) THROW 53911,'Delivered order missing',1;
-PRINT CONCAT('BACKUP RESTORE PASS: actual separate database, checksum, CHECKDB, ',@checked,' tables, financial ledger, stock ledger, order status and reservations.');
+PRINT CONCAT('BACKUP RESTORE PASS: actual separate database, checksum, CHECKDB, ',@checked,' tables, financial ledger, order status and reservations.');
 DROP DATABASE [IbdaaAtelier_CI_Restore];
