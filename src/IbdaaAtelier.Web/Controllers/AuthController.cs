@@ -77,13 +77,32 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
     }
 
     [HttpGet("/users")]
-    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct,bool tailor=false,string? search=null)
+    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct,bool tailor=false,string? search=null,bool create=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanOpenStaff(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0||id is <=0||search?.Length>100)return BadRequest();
-        try{ViewData["StaffSearch"]=search?.Trim();ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["CanCreateCashier"]=FreshUserService.CanCreateStaff(actor,FreshRole.Cashier);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct,search));}
+        try{ViewData["CreateStaff"]=create&&!id.HasValue&&FreshUserService.CanManageStaff(actor)&&FreshUserService.CanDelegateStaff(actor);ViewData["StaffSearch"]=search?.Trim();ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["CanCreateCashier"]=FreshUserService.CanCreateStaff(actor,FreshRole.Cashier);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct,search));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
+    [HttpPost("/users/save"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveStaff(int? id,int? expectedVersion,string? code,string? userName,string? name,string? nameAr,string? mobile,string? password,FreshRole role,bool active,long[] permissions,long[] grantable,[FromServices] FreshUserService users,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshUserService.CanManageStaff(actor)||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
+        static bool Bits(long[]? values)=>values is not null&&values.Length<=28&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
+        if(!ModelState.IsValid||!Bits(permissions)||!Bits(grantable)||id is <=0)return BadRequest("Invalid employee form.");
+        try
+        {
+            await users.SaveUserAsync(actor,id,expectedVersion,code,userName,name,nameAr,mobile,password,role,active,
+                (FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y),(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y),ct);
+            return RedirectToAction(nameof(Staff));
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshStaffConflictException ex){return Conflict(ex.Message);}
+        catch(Microsoft.Data.SqlClient.SqlException ex) when(ex.Number is 2601 or 2627){return Conflict("Employee code or username already exists.");}
     }
 
     [HttpPost("/users/create"),ValidateAntiForgeryToken]
