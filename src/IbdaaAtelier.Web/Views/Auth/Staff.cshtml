@@ -7,54 +7,84 @@
     string RoleName(FreshRole role)=>ar?role switch {FreshRole.Admin=>"المسؤول",FreshRole.Cashier=>"أمين الصندوق",FreshRole.Tailor=>"الخياط",_=>"غير متاح"}:role.ToString();
     var arabic=new[]{"عرض كل الطلبات","عرض الأسعار والمدفوعات","عرض بيانات اتصال العميل","إنشاء طلب","تعديل الطلب غير المؤكد","تحصيل الدفعات","تعيين خياط","فحص الجودة","تسليم في المتجر","إنشاء شحنة","طباعة إيصال العميل","عرض الصندوق الخاص","إدارة الصندوق الخاص","عرض المهام المعينة","تحديث الإنتاج المعين","عرض التقارير التشغيلية","عرض التقارير المالية المحدودة","عرض التقارير المالية الكاملة","إدارة الكتالوج","إدارة الإعدادات","إدارة المستخدمين","تفويض الصلاحيات","اعتماد الاسترداد","اعتماد المصروفات النقدية","إلغاء الطلب","اعتماد الطلب العاجل","عرض سجل التدقيق","إدارة تقويم الخياط"};
     var english=new[]{"View all orders","View prices and payments","View customer contact","Create orders","Edit unconfirmed orders","Collect payments","Assign tailors","Quality check","Shop handover","Record shipment","Print customer receipt","View own cash register","Manage own cash register","View assigned jobs","Update assigned jobs","View operational reports","View scoped financial reports","View full financial reports","Manage catalogue","Manage settings","Manage users","Delegate permissions","Approve refunds","Approve cash expenses","Cancel orders","Approve urgent delivery","View audit history","Manage tailor calendar"};
+    var permissionGroups=new (string En,string Ar,int[] Bits)[] {
+        ("Sales & orders","المبيعات والطلبات",new[]{0,2,3,4,10,24}),
+        ("Payments & cash","المدفوعات والصندوق",new[]{1,5,11,12,22,23}),
+        ("Production & delivery","الإنتاج والتسليم",new[]{6,7,8,9,13,14,25,27}),
+        ("Reports & audit","التقارير والتدقيق",new[]{15,16,17,26}),
+        ("Administration","الإدارة",new[]{18,19,20,21})
+    };
     var tailorMode=ViewData["TailorMode"] is true;
     var canDelegate=ViewData["CanDelegate"] is true;
     var canManageAccounts=ViewData["CanManageAccounts"] is true;
     var canCreateCashier=ViewData["CanCreateCashier"] is true;
     var editableMask=ViewData["EditableMask"] is FreshPermission mask?mask:FreshPermission.None;
 }
-<section class="card p-3">
-<h1 class="h3">@ViewData["Title"]</h1>
-<p>@(ar?"تكاليف المواد والأجور والأرباح للمالك فقط.":"Material costs, wages and profit are owner-only.")</p>
+<section class="staff-workspace">
+<header class="staff-heading">
+<div><h1 class="h3 mb-1">@ViewData["Title"]</h1><p class="text-secondary mb-0">@(ar?"إدارة حسابات الموظفين والوصول إلى النظام":"Manage employee accounts and system access.")</p></div>
+@if(canManageAccounts||canCreateCashier){<a href="#staff-create" class="btn btn-primary">@(ar?"إضافة موظف":"+ Add employee")</a>}
+</header>
+<p class="small text-secondary mb-0">@(ar?"تكاليف المواد والأجور والأرباح للمالك فقط.":"Material costs, wages and profit are owner-only.")</p>
 @if(canManageAccounts||canCreateCashier){
-<h2 class="h5">@(tailorMode?(ar?"خياط جديد":"Add tailor"):(ar?"موظف جديد":"New employee"))</h2>
-<form method="post" asp-action="CreateStaff" asp-antiforgery="true" data-staff="create" class="row g-2">
-<div class="col-md-3"><label>@(ar?"رمز الموظف":"Employee code")<input class="form-control" name="code" maxlength="20" required/></label></div>
+<section class="card staff-panel" id="staff-create"><h2 class="h5 mb-3">@(tailorMode?(ar?"خياط جديد":"Add tailor"):(ar?"موظف جديد":"New employee"))</h2>
+<form method="post" asp-action="CreateStaff" asp-antiforgery="true" data-staff="create" class="row g-3 staff-create-form">
+<div class="col-12 col-md-6 col-xl-3"><label>@(ar?"رمز الموظف":"Employee code")<input class="form-control" name="code" maxlength="20" required/></label></div>
 <div class="col-md-3"><label>@(ar?"اسم المستخدم":"Username")<input class="form-control" name="userName" maxlength="60" required/></label></div>
 <div class="col-md-3"><label>@(ar?"الاسم":"Name")<input class="form-control" name="name" maxlength="120" required/></label></div>
 @if(!canManageAccounts){<input type="hidden" name="role" value="4"/><div class="col-md-3"><p>@(ar?"الدور: أمين الصندوق":"Role: Cashier")</p></div>}else if(tailorMode){<input type="hidden" name="role" value="5"/><div class="col-md-3"><p>@(ar?"الدور: خياط":"Role: Tailor")</p></div>}else{
 <div class="col-md-3"><label>@(ar?"الدور":"Role")<select class="form-select" name="role">@foreach(var role in new[]{FreshRole.Admin,FreshRole.Cashier,FreshRole.Tailor}){<option value="@((byte)role)">@RoleName(role)</option>}</select></label></div>}
-<div class="col-md-6"><label>@(ar?"كلمة المرور":"Initial password")<input class="form-control" type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" required/></label></div>
-<div class="col-md-3"><button class="btn btn-primary mt-3">@(ar?"إنشاء":"Create")</button></div>
+<div class="col-12 col-md-6"><label>@(ar?"كلمة المرور":"Initial password")<input class="form-control" type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" required/></label></div>
+<div class="col-12 col-md-6 staff-create-action"><button class="btn btn-primary">@(ar?"إنشاء":"Create")</button></div>
 </form>
-<p class="small">@(ar?"يحصل أمين الصندوق الجديد على صلاحيات البيع الأساسية تلقائياً. الأدوار الأخرى تحتاج إلى تفويض.":"New cashiers receive standard billing permissions automatically. Other roles require explicit grants.")</p>
+<p class="small text-secondary mb-0 mt-3">@(ar?"يحصل أمين الصندوق الجديد على صلاحيات البيع الأساسية تلقائياً. الأدوار الأخرى تحتاج إلى تفويض.":"New cashiers receive standard billing permissions automatically. Other roles require explicit grants.")</p></section>
  }
 @if(!canManageAccounts){
 <p data-staff-scope="delegated" class="small">@(ar?"يمكنك تعديل صلاحيات الموظفين ضمن التفويض الذي منحه المالك فقط.":"Manage only active Cashier and Tailor accounts whose existing permissions are within your delegated scope.")</p>
 }
-<label for="staff-search">@(ar?"بحث في الموظفين المعروضين":"Search listed staff")</label><input id="staff-search" type="search" class="form-control mb-2" data-filter-rows="tr[data-user]"/>
-<div class="table-responsive"><table class="table table-sm">
+<section class="card staff-panel"><h2 class="h5 mb-3">@(ar?"قائمة الموظفين":"Employee list")</h2><label class="form-label" for="staff-search">@(ar?"بحث في الموظفين المعروضين":"Search listed staff")</label><input id="staff-search" type="search" class="form-control mb-2" data-filter-rows="tr[data-user]"/>
+<div class="table-responsive"><table class="table table-hover align-middle staff-table">
 <thead><tr><th>@(ar?"اسم المستخدم":"Username")</th><th>@(ar?"الدور":"Role")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
-<tbody>@foreach(var row in Model.Rows){<tr data-user="@row.UserName"><td>@row.UserName</td><td>@RoleName(row.Role)</td><td>@(row.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Staff" asp-route-id="@row.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
+<tbody>@foreach(var row in Model.Rows){<tr data-user="@row.UserName"><td>@row.UserName</td><td>@RoleName(row.Role)</td><td><span class="staff-status @(row.Active?"staff-status-active":"")">@(row.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="Staff" asp-route-id="@row.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
 </table></div>
 @if(Model.NextBefore.HasValue){<a asp-action="Staff" asp-route-before="@Model.NextBefore">@(ar?"المزيد":"Next page")</a>}
+</section>
 @if(Model.Selected is {} target){
-<h2 class="h5 mt-3">@target.UserName — @RoleName(target.Role)</h2>
+<section class="card staff-panel" id="staff-access">
+<header class="staff-heading"><div><h2 class="h5 mb-1">@target.UserName</h2><span class="text-secondary">@RoleName(target.Role)</span></div><span class="staff-status @(target.Active?"staff-status-active":"")">@(target.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></header>
 @if(target.Role==FreshRole.Tailor && (target.Permissions & FreshAuthorization.TailorCeiling)!=FreshAuthorization.TailorCeiling){<p class="alert alert-warning" data-tailor-permission-warning="true">@(ar?"امنح صلاحية عرض وتحديث الأعمال قبل تعيين طلبات جديدة لهذا الخياط.":"Grant both assigned-job permissions before this tailor can receive new bookings.")</p>}
 @if(target.Role==FreshRole.Tailor&&target.Active&&ViewData["CanManageTailors"] is true){<p><a asp-controller="Tailors" asp-action="Index" asp-route-id="@target.Id" data-configure-tailor="true" class="btn btn-outline-primary">@(ar?"إعداد مهارات وتقويم الخياط":"Configure tailor skills and calendar")</a></p>}
 @if(target.Active&&canDelegate){
 <form method="post" asp-action="SaveStaffPermissions" asp-antiforgery="true" data-staff="permissions">
 <input type="hidden" name="id" value="@target.Id"/><input type="hidden" name="expectedVersion" value="@target.Version"/>
-<div class="table-responsive"><table class="table table-sm">
-<thead><tr><th>@(ar?"الصلاحية":"Permission")</th><th>@(ar?"مسموح":"Granted")</th><th>@(ar?"قابل للتفويض":"Delegable")</th></tr></thead>
-<tbody>@for(int bit=0;bit<28;bit++){
-var permission=(FreshPermission)(1L<<bit);
-if((FreshAuthorization.Ceiling(target.Role)&editableMask&permission)==permission){
-<tr><td>@(ar?arabic[bit]:english[bit])</td><td><input type="checkbox" aria-label="@permission" name="permissions" value="@((long)permission)" checked="@((target.Permissions&permission)==permission)"/></td>
-<td>@if(target.Role==FreshRole.Admin){<input type="checkbox" aria-label="@permission" name="grantable" value="@((long)permission)" checked="@((target.Grantable&permission)==permission)"/>}</td></tr>
+<div class="staff-permission-toolbar">
+    <div><h3 class="h6 mb-1">@(ar?"صلاحيات الوصول":"Access permissions")</h3><span class="small text-secondary" data-permission-count aria-live="polite"></span></div>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-sm btn-outline-primary" data-permission-all>@(ar?"تحديد الكل":"Select all")</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-permission-clear>@(ar?"إلغاء الكل":"Clear all")</button>
+    </div>
+</div>
+<p class="small text-secondary">@(ar?"يتم تحديد الصلاحيات المتاحة لهذا الدور فقط.":"Select all applies only to permissions allowed for this role and your access.")</p>
+<div class="staff-permission-grid">
+@foreach(var group in permissionGroups){
+    var bits=group.Bits.Where(bit=>(FreshAuthorization.Ceiling(target.Role)&editableMask&(FreshPermission)(1L<<bit))==(FreshPermission)(1L<<bit)).ToArray();
+    if(bits.Length==0)continue;
+    <fieldset class="staff-permission-group" data-permission-group>
+        <legend class="staff-group-title">@(ar?group.Ar:group.En)</legend>
+        <label class="staff-group-select"><input type="checkbox" class="form-check-input" data-permission-group-all/> @(ar?"تحديد المجموعة":"Select group")</label>
+        @foreach(var bit in bits){
+            var permission=(FreshPermission)(1L<<bit);
+            <div class="staff-permission-row">
+                <label class="staff-check"><input type="checkbox" class="form-check-input" aria-label="@permission" name="permissions" value="@((long)permission)" checked="@((target.Permissions&permission)==permission)"/><span>@(ar?arabic[bit]:english[bit])</span></label>
+                @if(target.Role==FreshRole.Admin){
+                    <label class="staff-delegate"><input type="checkbox" class="form-check-input" aria-label="@permission" name="grantable" value="@((long)permission)" checked="@((target.Grantable&permission)==permission)"/><span>@(ar?"تفويض":"Delegate")</span></label>
+                }
+            </div>
+        }
+    </fieldset>
 }
-}</tbody></table></div>
-<button class="btn btn-primary">@(ar?"حفظ الصلاحيات":"Save permissions")</button>
+</div>
+<div class="staff-save-bar"><button class="btn btn-primary" type="submit">@(ar?"حفظ الصلاحيات":"Save permissions")</button></div>
 </form>}
 @if(canManageAccounts){
 <form method="post" asp-action="StaffStatus" asp-antiforgery="true" class="mt-3" data-staff="status">
@@ -67,8 +97,10 @@ if((FreshAuthorization.Ceiling(target.Role)&editableMask&permission)==permission
 <button class="btn btn-outline-primary">@(ar?"إعادة تعيين":"Reset password")</button>
 </form>
 }
-<p class="small">@(ar?"تغييرات الصلاحيات والحالة وكلمة المرور تلغي الجلسات القديمة.":"Permission, status and password changes revoke old sessions.")</p>
+<p class="small text-secondary mt-3 mb-0">@(ar?"تغييرات الصلاحيات والحالة وكلمة المرور تلغي الجلسات القديمة.":"Permission, status and password changes revoke old sessions.")</p>
+</section>
 }
 <a asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>
 </section>
 <script src="~/js/fresh-list-filter.js" asp-append-version="true"></script>
+<script src="~/js/staff-permissions.js" asp-append-version="true" defer></script>
