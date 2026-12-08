@@ -459,3 +459,39 @@ await using(var db=new SqlConnection(bootstrap))
     invalidChoiceProduct=(int)(await cmd.ExecuteScalarAsync(ct))!;
 }
 await Reject<ArgumentException>(()=>pos.PosItemAsync(actor,invalidChoiceProduct,null,ct),"Invalid imported choices rejected without unhandled exception");
+
+// Isolated category and tailor: verify capacity extension, leave and conflicting edits.
+var capacityCategory=await category.SaveAsync(actor,new(null,null,"CI Capacity","فئة الطاقة",0,true,[]),ct);
+var capacityProduct=await product.SaveAsync(actor,draft with {CategoryId=capacityCategory,Code="CI-CAPACITY",Name="Capacity service",NameAr="خدمة اختبار",Type=3,ProductionMinutes=360,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+var capacityItem=(await product.GetAsync(actor,capacityProduct,ct))!;
+var capacityCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(capacityProduct,1,null,null,capacityItem.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],capacityCart,ct,preview:true),"Unskilled tailors cannot receive new category");
+var slowTailorId=await users.SaveUserAsync(actor,null,null,"CI-CAP-T","ci-capacity-tailor","Capacity tailor","خياط الطاقة",null,password,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+var capacityToday=DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
+var leaveDate=capacityToday.AddDays(1);
+var leaveText=leaveDate.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+var slowSetup=(await pos.TailorMasterAsync(actor,0,slowTailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,1,slowTailorId,slowSetup.Version,30,0,leaveText,null,null,null,ct);
+await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,1,slowTailorId,slowSetup.Version,40,0,leaveText,null,null,null,ct),"Stale tailor calendar edit rejected");
+slowSetup=(await pos.TailorMasterAsync(actor,0,slowTailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,2,slowTailorId,slowSetup.Version,null,null,null,capacityCategory,null,true,ct);
+var capacityKey=Guid.NewGuid();
+var capacityQuote=await pos.BookWalkInAsync(actor,capacityKey,gccIds["KW"],capacityCart,ct,preview:true);
+Check(capacityQuote.DeliveryDate==capacityToday.AddDays(13)&&capacityQuote.LineDates!.Single().TailorId==slowTailorId,"Tailor capacity extends Kuwait promise and excludes leave");
+var freeDay=capacityToday.AddDays(2);
+var beforeCapacity=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,freeDay))!.Capacity.Categories.Single(x=>x.Id==capacityCategory);
+Check(beforeCapacity.Capacity==30&&beforeCapacity.Booked==0&&beforeCapacity.Available==30,"Preview does not reserve tailor time");
+var capBooking=await pos.BookWalkInAsync(actor,capacityKey,gccIds["KW"],capacityCart,ct,confirmedQuote:capacityQuote.Quote);
+var afterCapacity=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,freeDay))!.Capacity.Categories.Single(x=>x.Id==capacityCategory);
+Check(afterCapacity.Capacity==30&&afterCapacity.Booked==30&&afterCapacity.Available==0&&afterCapacity.CategoryBooked==30,"Confirmed booking updates category capacity");
+var leaveCapacity=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,leaveDate))!.Capacity.Categories.Single(x=>x.Id==capacityCategory);
+Check(leaveCapacity.Capacity==0&&leaveCapacity.Booked==0,"Leave day has zero category capacity");
+slowSetup=(await pos.TailorMasterAsync(actor,0,slowTailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,1,slowTailorId,slowSetup.Version,29,0,leaveText,null,null,null,ct),"Cannot reduce minutes below confirmed work");
+await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,1,slowTailorId,slowSetup.Version,30,0,leaveText+"\n"+freeDay.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),null,null,null,ct),"Cannot add leave over reserved work");
+await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,2,slowTailorId,slowSetup.Version,null,null,null,capacityCategory,null,false,ct),"Cannot disable skill with reserved work");
+var fastSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,2,tailorId,fastSetup.Version,null,null,null,capacityCategory,60,true,ct);
+var fastQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],capacityCart,ct,preview:true);
+Check(fastQuote.LineDates!.Single().TailorId==tailorId&&fastQuote.DeliveryDate==capacityToday.AddDays(10),"Earliest eligible tailor selected within standard promise");
+Console.WriteLine("V2 TAILOR CAPACITY ACCEPTANCE PASS");

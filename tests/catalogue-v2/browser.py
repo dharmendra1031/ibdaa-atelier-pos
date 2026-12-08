@@ -201,7 +201,7 @@ with sync_playwright() as pw:
     cashier_tab.locator("#checkout-method").select_option("2")
     expected_total = cashier_tab.locator("#cart-total").inner_text()
     expect(cashier_tab.locator("#checkout-amount")).to_have_value(expected_total)
-    expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000")
+    expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000 KWD")
     cashier_tab.locator("#checkout-reference").fill("CI-BROWSER-KNET")
     # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
     with cashier_ctx.expect_event("request", predicate=lambda r: "/pos/receipt-pdf?" in r.url, timeout=30000) as pdf_request:
