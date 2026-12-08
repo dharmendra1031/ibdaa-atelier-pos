@@ -18,9 +18,18 @@ with sync_playwright() as pw:
         assert r is not None and r.status == 200, path
     def section(name):
         return page.get_by_role("heading", name=name, exact=True).locator("..")
+    def confirm_saved():
+        dialog = page.locator("dialog.atelier-feedback")
+        expect(dialog).to_be_visible()
+        expect(dialog).to_have_attribute("data-state", "success", timeout=15000)
+        expect(dialog.get_by_role("heading")).to_have_text("Successfully saved")
+        dialog.get_by_role("button", name="OK", exact=True).click()
     def save(path):
         page.locator("[data-editor-save]").click()
+        confirm_saved()
         expect(page).to_have_url(re.compile(re.escape(BASE + path) + r"(?:\?.*)?$"))
+    def select_field(section_locator, label):
+        return section_locator.locator("label").filter(has=page.locator("span.form-label").get_by_text(label, exact=True)).locator("select")
     goto("/login")
     token = page.locator("#loginForm input[name=__RequestVerificationToken]").input_value()
     result = ctx.request.post(BASE + "/login", form={
@@ -46,6 +55,7 @@ with sync_playwright() as pw:
     for field, value in {"code":"CI-BR-USER","name":"Browser Tailor","nameAr":"خياط المتصفح","mobile":"+96555501345","userName":"ci-browser-tailor","password":os.environ["IBDAA_CATALOGUE_CI_LOGIN"]}.items():
         editor.locator('input[name="'+field+'"]').fill(value)
     editor.get_by_role("button",name="Save employee",exact=True).click()
+    confirm_saved()
     expect(page).to_have_url(BASE+"/users")
     row=page.get_by_role("row").filter(has_text="CI-BR-USER")
     row.get_by_role("link",name="Manage",exact=True).click()
@@ -54,6 +64,7 @@ with sync_playwright() as pw:
     expect(editor.locator("[data-permission-count]")).to_have_text("2 of 2 selected")
     editor.locator('input[name="name"]').fill("Browser Tailor Edited")
     editor.get_by_role("button",name="Save employee",exact=True).click()
+    confirm_saved()
     expect(page).to_have_url(BASE+"/users")
     expect(page.get_by_role("row").filter(has_text="CI-BR-USER")).to_contain_text("Browser Tailor Edited")
     assert not errors, errors
@@ -68,18 +79,19 @@ with sync_playwright() as pw:
     sec.get_by_label("Code", exact=True).fill("BROWSER-LENGTH")
     sec.get_by_label("English label", exact=True).fill("Length")
     sec.get_by_label("Arabic label", exact=True).fill("الطول")
-    sec.get_by_label("Measurement method", exact=True).select_option("2")
+    select_field(sec, "Measurement method").select_option("2")
     sec.get_by_label("Minimum", exact=True).fill("10")
     sec.get_by_label("Maximum", exact=True).fill("200")
     save("/categories")
     row = page.get_by_role("row").filter(has_text="Browser Category")
     row.get_by_role("link", name="Edit", exact=True).click()
     expect(section("Default measurements").get_by_label("English label", exact=True)).to_have_value("Length")
+    expect(select_field(section("Default measurements"), "Measurement method")).to_have_value("2")
     section("Basic details").get_by_label("English name", exact=True).fill("Browser Category Edited")
     save("/categories")
     goto("/products/create")
     basic = section("Basic details")
-    basic.get_by_label("Category", exact=True).select_option(label="Browser Category Edited")
+    select_field(basic, "Category").select_option(label="Browser Category Edited")
     expect(section("Product measurements").get_by_label("English label", exact=True)).to_have_value("Length")
     basic.get_by_label("Product code", exact=True).fill("CI-BROWSER")
     basic.get_by_label("English name", exact=True).fill("Browser Product")
