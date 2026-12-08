@@ -23,6 +23,21 @@ with sync_playwright() as pw:
         expect(dialog).to_be_visible()
         expect(dialog).to_have_attribute("data-state", "success", timeout=15000)
         expect(dialog.get_by_role("heading")).to_have_text("Successfully saved")
+        # Check actual computed colors: theme heading styles must not wash out feedback.
+        assert dialog.evaluate("""element => {
+            const luminance = value => {
+                const channels = value.match(/\\d+/g).slice(0, 3).map(x => {
+                    const v = Number(x) / 255;
+                    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+                });
+                return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+            };
+            const bg = luminance(getComputedStyle(element).backgroundColor);
+            return ['h2', 'p'].every(selector => {
+                const fg = luminance(getComputedStyle(element.querySelector(selector)).color);
+                return (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05) >= 4.5;
+            });
+        }"""), "Feedback title or message contrast below 4.5:1"
         dialog.get_by_role("button", name="OK", exact=True).click()
     def save(path):
         page.locator("[data-editor-save]").click()

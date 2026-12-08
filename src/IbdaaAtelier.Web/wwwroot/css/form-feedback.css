@@ -1,13 +1,78 @@
-.atelier-feedback{border:1px solid #d9dee7;border-radius:18px;padding:28px;width:min(420px,calc(100% - 32px));max-height:90vh;overflow:auto;text-align:center;color:#172334;background:#fff;box-shadow:0 20px 70px #14203340}
-.atelier-feedback::backdrop{background:#101b2b80}
-.atelier-feedback h2{font-size:1.25rem;font-weight:700;margin:14px 0 8px}
-.atelier-feedback p{color:#526073;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 20px}
-.atelier-feedback-symbol{display:grid;place-items:center;width:56px;height:56px;margin:auto;border-radius:50%;font-size:30px;font-weight:700;background:#eaf1fc;color:#2459a4}
-.atelier-feedback[data-state="processing"] .atelier-feedback-symbol{font-size:0}
-.atelier-feedback[data-state="processing"] .atelier-feedback-symbol::after{content:"";width:28px;height:28px;border:3px solid #b9cbe8;border-top-color:#2459a4;border-radius:50%;animation:atelier-spin .8s linear infinite}
-.atelier-feedback[data-state="success"] .atelier-feedback-symbol{background:#e7f5ed;color:#157447}
-.atelier-feedback[data-state="warning"] .atelier-feedback-symbol{background:#fff3dc;color:#946000}
-.atelier-feedback[data-state="failed"] .atelier-feedback-symbol{background:#fdebed;color:#aa2635}
-.atelier-feedback button{min-width:130px}
-@keyframes atelier-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){.atelier-feedback[data-state="processing"] .atelier-feedback-symbol::after{animation:none}}
+/* One theme-aware feedback dialog for all interactive forms. */
+.atelier-feedback {
+    --feedback-accent: #82b8ff;
+    --feedback-tint: #1c3048;
+    box-sizing: border-box;
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(440px, calc(100% - 32px));
+    max-height: 90vh;
+    max-height: 90dvh;
+    overflow: auto;
+    padding: 32px clamp(20px, 5vw, 36px) 28px;
+    border: 1px solid var(--atelier-border, #d9dee7);
+    border-radius: 16px;
+    background: var(--atelier-surface, #fff);
+    color: var(--atelier-ink, #172334);
+    text-align: center;
+    box-shadow: 0 24px 72px rgb(0 0 0 / 45%);
+}
+.atelier-feedback::backdrop { background: rgb(0 0 0 / 64%); }
+.atelier-feedback[data-state="success"] { --feedback-accent: #86e0ac; --feedback-tint: #153c2b; }
+.atelier-feedback[data-state="warning"] { --feedback-accent: #ffd17a; --feedback-tint: #493619; }
+.atelier-feedback[data-state="failed"] { --feedback-accent: #ff9aa5; --feedback-tint: #49232b; }
+.atelier-feedback #atelier-feedback-title {
+    color: var(--atelier-ink, #172334);
+    font-size: 1.375rem;
+    line-height: 1.35;
+    font-weight: 750;
+    margin: 18px 0 10px;
+}
+.atelier-feedback #atelier-feedback-message {
+    color: var(--atelier-ink, #172334);
+    font-size: 1rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0 0 24px;
+}
+.atelier-feedback-symbol {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin: auto;
+    border: 1px solid var(--feedback-accent);
+    border-radius: 50%;
+    background: var(--feedback-tint);
+    color: var(--feedback-accent);
+    font-size: 34px;
+    line-height: 1;
+    font-weight: 700;
+}
+.atelier-feedback[data-state="processing"] .atelier-feedback-symbol { font-size: 0; }
+.atelier-feedback[data-state="processing"] .atelier-feedback-symbol::after {
+    content: "";
+    width: 30px;
+    height: 30px;
+    border: 3px solid transparent;
+    border-top-color: var(--feedback-accent);
+    border-inline-end-color: var(--feedback-accent);
+    border-radius: 50%;
+    animation: atelier-spin .8s linear infinite;
+}
+.atelier-feedback button {
+    width: 100%;
+    min-height: 46px;
+    font-size: 1rem;
+    font-weight: 700;
+    border-radius: 9px;
+}
+.atelier-feedback button[hidden] { display: none !important; }
+.atelier-feedback button:focus-visible { outline: 2px solid var(--atelier-ink, #172334); outline-offset: 3px; }
+.atelier-feedback[data-state="processing"] #atelier-feedback-message { margin-bottom: 0; }
+@keyframes atelier-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .atelier-feedback[data-state="processing"] .atelier-feedback-symbol::after { animation: none; }
+}
