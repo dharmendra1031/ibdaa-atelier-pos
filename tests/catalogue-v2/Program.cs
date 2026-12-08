@@ -88,3 +88,28 @@ await using(var db=new SqlConnection(bootstrap))
     Check((int)(await cmd.ExecuteScalarAsync(ct))! ==6,"Six successful writes audited, failed writes not audited");
 }
 Console.WriteLine("V2 CATALOGUE SERVICE ACCEPTANCE PASS");
+
+var users=new FreshUserService(cs);
+var auth=new FreshAuthenticationService(cs);
+var ownerLogin=await auth.AuthenticateAsync(actor.UserName,password,ct);
+Check(ownerLogin==actor,"Actual owner login");
+var tailorId=await users.SaveUserAsync(actor,null,null,"CI-USER","ci-tailor","Test tailor","خياط","+96555501234",password,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+var created=await auth.AuthenticateAsync("ci-tailor",password,ct)??throw new Exception("Tailor login failed");
+Check(created.UserId==tailorId&&created.Permissions==FreshAuthorization.TailorCeiling,"New tailor login and assigned-job permissions");
+var row=(await users.StaffAsync(actor,null,tailorId,ct,"55501234")).Selected??throw new Exception("Missing user");
+Check(row.Mobile=="+96555501234"&&row.NameAr=="خياط"&&row.EmployeeCode=="CI-USER","Employee profile persisted");
+Check((await users.StaffAsync(actor,null,null,ct,"55501234")).Rows.Single().Id==tailorId,"Database-wide mobile search");
+await Reject<UnauthorizedAccessException>(()=>users.SaveUserAsync(actor,tailorId,row.Version,row.EmployeeCode,row.UserName,row.Name,row.NameAr,row.Mobile,null,FreshRole.Tailor,true,FreshPermission.All,FreshPermission.None,ct),"Tailor permission escalation rejected");
+await users.SaveUserAsync(actor,tailorId,row.Version,row.EmployeeCode,"ci-tailor-edited","Edited tailor",row.NameAr,row.Mobile,null,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+Check(!await auth.ValidateSessionAsync(created,ct),"Profile update revokes stale session");
+Check(await auth.AuthenticateAsync("ci-tailor",password,ct)==null,"Old username cannot log in");
+var changed=await auth.AuthenticateAsync("ci-tailor-edited",password,ct)??throw new Exception("Edited username login failed");
+Check(changed.UserId==tailorId,"Existing password preserved after edit");
+await Reject<FreshStaffConflictException>(()=>users.SaveUserAsync(actor,tailorId,row.Version,row.EmployeeCode,"ci-tailor-edited","Stale",row.NameAr,row.Mobile,null,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct),"Stale user edit rejected");
+await Reject<UnauthorizedAccessException>(()=>users.SaveUserAsync(changed,null,null,"CI-BAD","ci-bad","Denied",null,null,password,FreshRole.Cashier,true,FreshAuthorization.CashierDefault,FreshPermission.None,ct),"Tailor cannot create employees");
+await users.SaveUserAsync(actor,tailorId,changed.AuthVersion,row.EmployeeCode,changed.UserName,"Edited tailor",row.NameAr,row.Mobile,null,FreshRole.Tailor,false,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+Check(await auth.AuthenticateAsync(changed.UserName,password,ct)==null&&!await auth.ValidateSessionAsync(changed,ct),"Disabled employee login and old session rejected");
+var disabled=(await users.StaffAsync(actor,null,tailorId,ct)).Selected!;
+await users.SaveUserAsync(actor,tailorId,disabled.Version,disabled.EmployeeCode,disabled.UserName,disabled.Name,disabled.NameAr,disabled.Mobile,null,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+Check(await auth.AuthenticateAsync(disabled.UserName,password,ct)!=null,"Reactivated employee can log in");
+Console.WriteLine("V2 USER MANAGEMENT ACCEPTANCE PASS");

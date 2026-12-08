@@ -25,7 +25,7 @@
         // Delegation is never selected by Select all. It remains a separate explicit grant.
         for (const grant of grants) {
             if (!selected.has(grant.value)) grant.checked = false;
-            grant.disabled = !selected.has(grant.value);
+            grant.disabled = !selected.has(grant.value) || (role && role.value !== "2");
         }
         for (const group of groups) {
             const items = [...group.querySelectorAll('input[name="permissions"]:not(:disabled)')];

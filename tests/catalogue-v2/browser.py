@@ -27,6 +27,37 @@ with sync_playwright() as pw:
         "UserName": "catalogue-owner", "Password": os.environ["IBDAA_CATALOGUE_CI_LOGIN"],
         "__RequestVerificationToken": token}, max_redirects=0)
     assert result.status == 302, "Real owner authentication failed"
+    goto("/users?create=true")
+    editor = page.locator('[data-user-editor="true"]')
+    expect(editor).to_be_visible()
+    editor.locator('select[name="role"]').select_option("2")
+    editor.locator("[data-permission-all]").click()
+    assert editor.locator('input[name="permissions"]:checked').count() == 27
+    assert editor.locator('input[name="grantable"]:checked').count() == 0
+    editor.locator("[data-permission-clear]").click()
+    assert editor.locator('input[name="permissions"]:checked').count() == 0
+    editor.locator('select[name="role"]').select_option("5")
+    expect(editor.locator("[data-permission-count]")).to_have_text("2 of 2 selected")
+    assert editor.locator('input[name="permissions"]:enabled').count() == 2
+    editor.locator("[data-permission-clear]").click()
+    editor.locator("[data-permission-all]").click()
+    expect(editor.locator("[data-permission-count]")).to_have_text("2 of 2 selected")
+    assert editor.locator('input[name="grantable"]:enabled').count() == 0
+    for field, value in {"code":"CI-BR-USER","name":"Browser Tailor","nameAr":"خياط المتصفح","mobile":"+96555501345","userName":"ci-browser-tailor","password":os.environ["IBDAA_CATALOGUE_CI_LOGIN"]}.items():
+        editor.locator('input[name="'+field+'"]').fill(value)
+    editor.get_by_role("button",name="Save employee",exact=True).click()
+    expect(page).to_have_url(BASE+"/users")
+    row=page.get_by_role("row").filter(has_text="CI-BR-USER")
+    row.get_by_role("link",name="Manage",exact=True).click()
+    editor=page.locator('[data-user-editor="true"]')
+    expect(editor.locator('input[name="name"]')).to_have_value("Browser Tailor")
+    expect(editor.locator("[data-permission-count]")).to_have_text("2 of 2 selected")
+    editor.locator('input[name="name"]').fill("Browser Tailor Edited")
+    editor.get_by_role("button",name="Save employee",exact=True).click()
+    expect(page).to_have_url(BASE+"/users")
+    expect(page.get_by_role("row").filter(has_text="CI-BR-USER")).to_contain_text("Browser Tailor Edited")
+    assert not errors, errors
+    print("PASS: User Master browser create/edit, role limits, Select all, Clear all, no implicit delegation")
     goto("/categories/create")
     expect(page.locator("[data-editor-save]")).to_be_enabled()
     basic = section("Basic details")

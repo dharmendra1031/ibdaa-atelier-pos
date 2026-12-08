@@ -1861,3 +1861,6 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .staff-check input,.staff-delegate input,.staff-group-select input { flex-shrink:0; margin:2px 0 0; }
 .staff-save-bar { display:flex; justify-content:flex-end; margin-block-start:18px; padding-block-start:12px; border-top:1px solid var(--atelier-border); }
 @media(max-width:576px){ .staff-save-bar .btn,.staff-create-action .btn { width:100%; } .staff-table td,.staff-table th { padding:8px; } }
+
+/* Respect role-specific permission visibility even when card layout uses display:flex. */
+.staff-permission-grid [hidden] { display:none !important; }

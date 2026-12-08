@@ -2,8 +2,12 @@
 IF DB_NAME()<>N'IbdaaCatalogueV2_CI' THROW 54300,'Test database only.',1;
 CREATE USER ibdaa_catalogue_ci FOR LOGIN ibdaa_catalogue_ci;
 ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_catalogue_ci;
-GRANT SELECT ON dbo.Users(UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc,PasswordHash,FailedLoginCount) TO ibdaa_catalogue_ci;
-GRANT UPDATE ON dbo.Users(FailedLoginCount,LockedUntilUtc) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.Users(UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc,PasswordHash,FailedLoginCount,EmployeeCode,Name,NameAr,Mobile) TO ibdaa_catalogue_ci;
+GRANT INSERT ON dbo.Users TO ibdaa_catalogue_ci;
+GRANT UPDATE ON dbo.Users(UserName,Name,NameAr,Mobile,PasswordHash,PermissionMask,GrantablePermissionMask,IsActive,AuthVersion,FailedLoginCount,LockedUntilUtc) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.OrderItems(AssignedTailorId,ProductType,ProductionStatus,OrderId) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.Orders(OrderId,OrderStatus) TO ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.CashRegisterSessions(OpenedByUserId,ClosedAtUtc) TO ibdaa_catalogue_ci;
 GRANT INSERT ON dbo.ActivityLogs TO ibdaa_catalogue_ci;
 GRANT SELECT,INSERT,UPDATE ON dbo.Categories TO ibdaa_catalogue_ci;
 GRANT SELECT,INSERT,UPDATE ON dbo.Products TO ibdaa_catalogue_ci;
