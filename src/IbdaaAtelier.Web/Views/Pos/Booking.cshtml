@@ -63,10 +63,10 @@
 <div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <div class="fresh-checkout-footer"><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
 <p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span></p>
-<button type="button" id="open-order-details" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Delivery details")</button>
+<button type="button" id="open-order-details" aria-controls="order-details-panel" aria-expanded="false" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Delivery details")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
-<dialog id="order-details-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تفاصيل التسليم":"Delivery details")</h2><div class="border rounded p-3 mb-3">
+<div id="order-details-panel" hidden class="border rounded p-2 mb-2">
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
 <label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"التوصيل / الشحن":"Delivery / shipping")</option></select></label>
 <input type="hidden" name="savedAddress" id="saved-address" value="false"/>
@@ -79,7 +79,7 @@
 <p class="small">@(ar?"تضاف رسوم التوصيل المحددة في الإعدادات عند الحفظ.":"Configured delivery charge is added on save.")</p>
 </div>
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
-</div><button type="button" id="close-order-details" class="btn btn-primary w-100">@(ar?"تم":"Done")</button></dialog>
+</div>
 <p id="booking-guidance" class="small text-secondary mb-1" role="status"></p>
 <button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"تأكيد":"Confirm")</button>
 <dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
