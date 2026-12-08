@@ -86,15 +86,15 @@
  customerForm.addEventListener('submit',async e=>{
   e.preventDefault();if(creatingCustomer||!customerForm.reportValidity()||customerLocked()||!canChangeCustomer())return;
   creatingCustomer=true;el('pos-customer-save').disabled=true;el('pos-customer-cancel').disabled=true;
-  const err=el('pos-customer-error');err.textContent='';
+  const err=el('pos-customer-error');err.textContent='';window.AtelierFeedback.start();
   try{
    const response=await fetch(customerForm.action,{method:'POST',body:new FormData(customerForm),credentials:'same-origin'});
    if(!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Unable to save customer. Sign in or search before retrying.','تعذر حفظ العميل. سجل الدخول أو ابحث قبل إعادة المحاولة.'));
    const data=await response.json();
-   if(!response.ok){err.textContent=Array.isArray(data.errors)?data.errors.join('\n'):t('Customer could not be saved.','تعذر حفظ العميل.');return;}
+   if(!response.ok){err.textContent=Array.isArray(data.errors)?data.errors.join('\n'):t('Customer could not be saved.','تعذر حفظ العميل.');await window.AtelierFeedback.finish('warning',err.textContent);return;}
    if(!data.id||!data.mobile||!data.countryCode)throw Error(t('Customer response unavailable. Search before retrying.','الاستجابة غير متاحة. ابحث قبل إعادة المحاولة.'));
-   selectCustomer(data,true);customerForm.reset();customerForm.querySelector('#CountryCode').dispatchEvent(new Event('change'));customerDialog.close();message(t('New customer selected.','تم اختيار العميل الجديد.'));
-  }catch(ex){err.textContent=ex.message;}
+   selectCustomer(data,true);customerForm.reset();customerForm.querySelector('#CountryCode').dispatchEvent(new Event('change'));customerDialog.close();message(t('New customer selected.','تم اختيار العميل الجديد.'));await window.AtelierFeedback.finish('success',t('Customer created successfully.','تم إنشاء العميل بنجاح.'));
+  }catch(ex){err.textContent=ex.message;await window.AtelierFeedback.finish('failed',err.textContent);}
   finally{customerForm.querySelector('#NationalId').value='';creatingCustomer=false;el('pos-customer-save').disabled=false;el('pos-customer-cancel').disabled=false;}
  });
  let catalogueVersion=0, nextBefore=null, cursors=[null], appliedSearch='', appliedCategory='', appliedMode='all', catalogueMode='all', catalogueAbort=null, catalogueTimer=null, catalogueRows=[];
@@ -327,7 +327,9 @@
   const pay=el('booking-payment');pay.href=new URL(pay.href,location.href).pathname+'?invoice='+encodeURIComponent(bookedOrder.invoiceNumber);pay.hidden=!paymentRejected;
   showReceipt(!paymentRejected);
   message(t('Booked: ','تم الحفظ: ')+bookedOrder.invoiceNumber+'\n'+t('Delivery: ','التسليم: ')+bookedOrder.deliveryDate+'\n'+paymentMessage);
+  const feedbackMessage=result.textContent;
   if(!paymentRejected)resetCheckout();
+  return window.AtelierFeedback.finish(paymentRejected?'warning':'success',feedbackMessage);
  }
  async function sendCheckoutPayment(){
   if(!frozenPayment||!bookedOrder)return;
@@ -335,18 +337,18 @@
   const payload=new FormData();for(const [key,value] of Object.entries(frozenPayment))payload.set(key,value);payload.set('orderId',bookedOrder.id);
   try{
    const response=await fetch(root.dataset.collect,{method:'POST',body:payload,credentials:'same-origin'});
-   if(response.status===400){const error=await response.text();finishBooking(t('Order saved; payment rejected. Review this invoice: ','تم حفظ الطلب؛ تعذر الدفع. راجع الفاتورة: ')+error,{paymentRejected:true});return;}
-   if(response.status===409){finishBooking(t('Order saved. Payment conflict: review the recorded payments before collecting again.','تم حفظ الطلب. تعارض في الدفع: راجع الدفعات المسجلة قبل التحصيل مجدداً.'),{paymentRejected:true});return;}
+   if(response.status===400){const error=await response.text();await finishBooking(t('Order saved; payment rejected. Review this invoice: ','تم حفظ الطلب؛ تعذر الدفع. راجع الفاتورة: ')+error,{paymentRejected:true});return;}
+   if(response.status===409){await finishBooking(t('Order saved. Payment conflict: review the recorded payments before collecting again.','تم حفظ الطلب. تعارض في الدفع: راجع الدفعات المسجلة قبل التحصيل مجدداً.'),{paymentRejected:true});return;}
    if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error('Unknown payment result');
    const paid=await response.json();if(!paid.transactionId)throw Error('Unknown payment result');
    const outstanding=Number(paid.outstanding);
-   finishBooking(t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+outstanding.toFixed(3)+' KWD');
-  }catch{closeReceiptTab();el('checkout-retry').hidden=false;message(t('Order saved: ','تم حفظ الطلب: ')+bookedOrder.invoiceNumber+' — '+t('Payment result unknown. Retry the same payment only.','نتيجة الدفع غير معروفة. أعد نفس الدفعة فقط.'));}
+   await finishBooking(t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+outstanding.toFixed(3)+' KWD');
+  }catch{closeReceiptTab();el('checkout-retry').hidden=false;message(t('Order saved: ','تم حفظ الطلب: ')+bookedOrder.invoiceNumber+' — '+t('Payment result unknown. Retry the same payment only.','نتيجة الدفع غير معروفة. أعد نفس الدفعة فقط.'));await window.AtelierFeedback.finish('failed',result.textContent);}
  }
- el('checkout-retry').onclick=async()=>{if(busy||!frozenPayment)return;reserveReceiptTab();busy=true;sync();try{await sendCheckoutPayment();}finally{busy=false;drawCart();}};
+ el('checkout-retry').onclick=async()=>{if(busy||!frozenPayment)return;reserveReceiptTab();busy=true;sync();window.AtelierFeedback.start();try{await sendCheckoutPayment();}finally{busy=false;drawCart();}};
  el('book-form').onsubmit=async e=>{
   e.preventDefault();if(busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout())))return;
-  reserveReceiptTab();busy=true;uncertain=true;customer.disabled=true;quoteVersion++;clearTimeout(quoteTimer);drawCart();
+  reserveReceiptTab();busy=true;uncertain=true;customer.disabled=true;quoteVersion++;clearTimeout(quoteTimer);drawCart();window.AtelierFeedback.start();
   if(!frozenBooking){
    frozenBooking=payloadForm();frozenBooking.set('confirmedQuote',quote);
    if(checkoutMethod.value!=='0'){frozenPayment={requestKey:root.dataset.paymentKey,amount:checkoutAmount.value,method:checkoutMethod.value,tendered:checkoutMethod.value==='1'?checkoutTendered.value:'',reference:checkoutMethod.value==='1'?'':checkoutReference.value.trim(),__RequestVerificationToken:frozenBooking.get('__RequestVerificationToken')};}
@@ -357,14 +359,14 @@
    if(!response.ok){
     closeReceiptTab();
     if(response.status===400||response.status===412){uncertain=false;el('delivery-quote-dialog').close();customer.disabled=false;frozenBooking=null;frozenPayment=null;for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;deliveryFields();busy=false;checkoutSync();invalidateQuote();}
-    message(await response.text());return;
+    message(await response.text());await window.AtelierFeedback.finish(response.status===400||response.status===409||response.status===412?'warning':'failed',response.status===400||response.status===409||response.status===412?result.textContent:undefined);return;
    }
    if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Unknown booking result');
    bookedOrder=await response.json();if(!bookedOrder.invoiceNumber||!bookedOrder.id)throw Error('Unknown booking result');
    completed=true;
    if(frozenPayment)await sendCheckoutPayment();
-   else finishBooking(t('Unpaid: ','غير مدفوع: ')+Number(bookedOrder.grandTotal).toFixed(3)+' KWD');
-  }catch{closeReceiptTab();message(t('Connection interrupted. Retry same booking without changing cart.','انقطع الاتصال. أعد المحاولة بنفس السلة.'));}
+   else await finishBooking(t('Unpaid: ','غير مدفوع: ')+Number(bookedOrder.grandTotal).toFixed(3)+' KWD');
+  }catch{closeReceiptTab();message(t('Connection interrupted. Retry same booking without changing cart.','انقطع الاتصال. أعد المحاولة بنفس السلة.'));await window.AtelierFeedback.finish('failed',result.textContent);}
   finally{busy=false;drawCart();}
  };
  window.addEventListener('beforeunload',e=>{if(uncertain||(!completed&&(cart.length||itemDialog.open))){e.preventDefault();e.returnValue='';}});

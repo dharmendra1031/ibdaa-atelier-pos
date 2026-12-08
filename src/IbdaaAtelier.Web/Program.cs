@@ -8,7 +8,7 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddControllersWithViews();
+builder.Services.AddControllersWithViews(options => options.Filters.Add<AtelierFormResultFilter>());
 builder.Services.AddScoped<ProductImageFiles>();
 
 // Package-relative image storage survives extracting the application to a new folder.

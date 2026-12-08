@@ -87,6 +87,8 @@
                 <span>@(jobCard ? (isArabic ? "العربية / الإنجليزية" : "English / Arabic") : (isArabic ? "الدينار الكويتي · العربية / الإنجليزية" : "KWD · English / Arabic"))</span>
             </div>
         </footer>
+    <link rel="stylesheet" href="~/css/form-feedback.css" asp-append-version="true" />
+    <script src="~/js/form-feedback.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

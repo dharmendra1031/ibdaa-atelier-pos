@@ -1,0 +1,13 @@
+.atelier-feedback{border:1px solid #d9dee7;border-radius:18px;padding:28px;width:min(420px,calc(100% - 32px));max-height:90vh;overflow:auto;text-align:center;color:#172334;background:#fff;box-shadow:0 20px 70px #14203340}
+.atelier-feedback::backdrop{background:#101b2b80}
+.atelier-feedback h2{font-size:1.25rem;font-weight:700;margin:14px 0 8px}
+.atelier-feedback p{color:#526073;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 20px}
+.atelier-feedback-symbol{display:grid;place-items:center;width:56px;height:56px;margin:auto;border-radius:50%;font-size:30px;font-weight:700;background:#eaf1fc;color:#2459a4}
+.atelier-feedback[data-state="processing"] .atelier-feedback-symbol{font-size:0}
+.atelier-feedback[data-state="processing"] .atelier-feedback-symbol::after{content:"";width:28px;height:28px;border:3px solid #b9cbe8;border-top-color:#2459a4;border-radius:50%;animation:atelier-spin .8s linear infinite}
+.atelier-feedback[data-state="success"] .atelier-feedback-symbol{background:#e7f5ed;color:#157447}
+.atelier-feedback[data-state="warning"] .atelier-feedback-symbol{background:#fff3dc;color:#946000}
+.atelier-feedback[data-state="failed"] .atelier-feedback-symbol{background:#fdebed;color:#aa2635}
+.atelier-feedback button{min-width:130px}
+@keyframes atelier-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.atelier-feedback[data-state="processing"] .atelier-feedback-symbol::after{animation:none}}
