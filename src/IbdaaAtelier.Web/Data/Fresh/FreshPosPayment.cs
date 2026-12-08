@@ -9,6 +9,7 @@ public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,deci
     public IReadOnlyList<FreshPaymentItem> Items {get;init;}=[];
     public IReadOnlyList<FreshPaymentEntry> Payments {get;init;}=[];
 }
+public sealed record FreshCheckoutPayment(Guid Key,decimal Amount,byte Method,decimal? Tendered,string? Reference);
 public sealed record FreshPaymentResult(long TransactionId,string Invoice,decimal Total,decimal Received,decimal Outstanding,bool Replayed);
 public sealed partial class FreshProductService
 {
@@ -61,15 +62,30 @@ public sealed partial class FreshProductService
     }
     public async Task<FreshPaymentResult> CollectAsync(FreshAuthIdentity actor,Guid key,long order,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
     {
+        if(order<=0)throw new ArgumentException("Invalid order.");
+        var payment=ValidateCheckoutPayment(actor,new(key,amount,method,tendered,reference));
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        var result=await CollectInTransactionAsync(conn,tx,actor,order,payment,ct);
+        await tx.CommitAsync(ct);return result;
+    }
+
+    private static FreshCheckoutPayment ValidateCheckoutPayment(FreshAuthIdentity actor,FreshCheckoutPayment payment)
+    {
         if(!CanCollect(actor))throw new UnauthorizedAccessException();
-        reference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim().ToUpperInvariant();
+        var reference=string.IsNullOrWhiteSpace(payment.Reference)?null:payment.Reference.Trim().ToUpperInvariant();
         static bool Money(decimal value)=>value>=0&&value<=999999999999999.999m&&decimal.Round(value,3)==value;
-        if(key==Guid.Empty||order<=0||!Money(amount)||amount<=0||method is <1 or >3||
+        var amount=payment.Amount;var method=payment.Method;var tendered=payment.Tendered;
+        if(payment.Key==Guid.Empty||!Money(amount)||amount<=0||method is <1 or >3||
            (method==1&&(tendered is null||!Money(tendered.Value)||tendered.Value<amount||reference is not null))||
            (method!=1&&(tendered is not null||reference is null||reference.Length>100||reference.Any(c=>c<33||c>126))))
             throw new ArgumentException("Invalid payment details.");
-        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
-        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        return payment with{Reference=reference};
+    }
+
+    private static async Task<FreshPaymentResult> CollectInTransactionAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,long order,FreshCheckoutPayment payment,CancellationToken ct)
+    {
+        var (key,amount,method,tendered,reference)=payment;
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCollectPayment",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -85,7 +101,7 @@ public sealed partial class FreshProductService
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Payment result unavailable.");
                 row=new(rd.GetInt64(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetBoolean(5));
             }
-            await tx.CommitAsync(ct);return row;
+            return row;
         }
         catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==52603){throw new FreshBookingConflictException();}

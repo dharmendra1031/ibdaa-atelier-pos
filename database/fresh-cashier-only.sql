@@ -20,7 +20,7 @@ IF COL_LENGTH(N'dbo.Products',N'ProductionMinutes') IS NULL
 BEGIN TRY
  BEGIN TRANSACTION;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -32,11 +32,12 @@ BEGIN
  IF @channel IS NULL OR @channel NOT IN(1,2,3) OR @fulfillment IS NULL OR @fulfillment NOT IN(1,2) OR (@channel<>3 AND @webRef IS NOT NULL) OR (@channel=3 AND @webRef IS NULL)
  OR @savedAddress IS NULL OR (@fulfillment=1 AND (@address IS NOT NULL OR @savedAddress=1)) OR (@fulfillment=2 AND ((@savedAddress=0 AND (@address IS NULL OR ISJSON(@address)<>1 OR LEFT(@address,1)<>''{'')) OR (@savedAddress=1 AND @address IS NOT NULL))) THROW 52501,''Invalid order channel or fulfillment'',1;
  DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',CONCAT(@customer,N''|'',@actor,N''|'',@payload,CASE WHEN @channel=1 AND @fulfillment=1 AND @notes IS NULL THEN N'''' ELSE CONCAT(N''|'',@channel,N''|'',@fulfillment,N''|'',(SELECT @webRef AS webRef,@address AS address,@notes AS notes,CASE WHEN @savedAddress=1 THEN 1 END AS savedAddress FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)) END)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),@order bigint;
+ DECLARE @requestFingerprint binary(32)=CASE WHEN @checkoutHash IS NULL THEN @fingerprint ELSE HASHBYTES(''SHA2_256'',@fingerprint+@checkoutHash) END;
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
  IF @request IS NOT NULL
  BEGIN
    IF @preview=1 THROW 52503,''Booking request already committed'',1;
-   IF @storedActor<>@actor OR @storedType<>1 OR @storedHash<>@fingerprint THROW 52503,''Request conflict'',1;
+   IF @storedActor<>@actor OR @storedType<>1 OR @storedHash<>@requestFingerprint THROW 52503,''Request conflict'',1;
    SELECT OrderId,InvoiceNumber,DeliveryDate,GrandTotal,CAST(1 AS bit) FROM dbo.Orders WHERE CreationRequestId=@request;
    RETURN;
  END;
@@ -185,7 +186,7 @@ BEGIN
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,''Delivery quote requires fresh confirmation'',1;
- INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@fingerprint);
+ INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@requestFingerprint);
  SET @request=SCOPE_IDENTITY();
  DECLARE @serial bigint=NEXT VALUE FOR dbo.InvoiceSerialSequence,@invoice varchar(30);
  SET @invoice=CONCAT(''IBD-'',CASE @channel WHEN 1 THEN ''S'' WHEN 2 THEN ''H'' ELSE ''W'' END,''-'',CASE WHEN @serial<100000 THEN RIGHT(''00000''+CONVERT(varchar(20),@serial),5) ELSE CONVERT(varchar(20),@serial) END);

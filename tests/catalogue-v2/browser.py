@@ -203,26 +203,28 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#checkout-amount")).to_have_value(expected_total)
     expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000 KWD")
     cashier_tab.locator("#checkout-reference").fill("CI-BROWSER-KNET")
+    separate_collections=[]
+    cashier_tab.on("request", lambda r: separate_collections.append(r.url) if "/payments/collect" in r.url else None)
     # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
     with cashier_ctx.expect_event("request", predicate=lambda r: "/pos/receipt-pdf?" in r.url, timeout=30000) as pdf_request:
-        with cashier_tab.expect_response(lambda r: "/payments/collect" in r.url, timeout=30000) as payment_response:
-            with cashier_tab.expect_response(lambda r: "/pos/book" in r.url and "confirmedQuote" in (r.request.post_data or ""), timeout=30000) as booking_response:
-                cashier_tab.locator("#book-submit").click()
-    assert booking_response.value.status == 200 and payment_response.value.status == 200
+        with cashier_tab.expect_response(lambda r: "/pos/book" in r.url and "confirmedQuote" in (r.request.post_data or ""), timeout=30000) as booking_response:
+            cashier_tab.locator("#book-submit").click()
+    assert booking_response.value.status == 200
     booking_data = booking_response.value.json()
-    assert payment_response.value.json()["outstanding"] == 0
+    assert booking_data["payment"]["outstanding"] == 0
     invoice = booking_data["invoiceNumber"]
     assert invoice.startswith("IBD-S-")
     from urllib.parse import urlparse, parse_qs
     pdf_query = parse_qs(urlparse(pdf_request.value.url).query)
     assert pdf_query["paper"] == ["80mm"] and pdf_query["id"] == [str(booking_data["id"])]
     assert pdf_request.value.frame.page != cashier_tab, "Invoice must open in a separate tab"
-    feedback = cashier_tab.locator("dialog.atelier-feedback")
-    expect(feedback).to_have_attribute("data-state", "success", timeout=15000)
-    feedback.get_by_role("button", name="OK", exact=True).click()
+    expect(cashier_tab.locator("#delivery-quote-dialog")).not_to_be_visible()
+    expect(cashier_tab.locator("dialog.atelier-feedback")).not_to_be_visible()
+    expect(cashier_tab.locator("#booking-payment")).to_have_count(0)
     expect(cashier_tab).to_have_url(BASE + "/pos")
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(0)
-    print("PASS: real Cashier POS order, automatic payment amount, saved payment, separate invoice request and unchanged POS route")
+    assert not separate_collections, separate_collections
+    print("PASS: real Cashier POS single confirmation, saved payment, no extra popup, separate invoice request and unchanged POS route")
 
     tailor_ctx, tailor_tab = role_session("ci-tailor-edited")
     assert tailor_tab.goto(BASE + "/production").status == 200

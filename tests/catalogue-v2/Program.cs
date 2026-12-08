@@ -495,3 +495,25 @@ await pos.TailorMasterAsync(actor,2,tailorId,fastSetup.Version,null,null,null,ca
 var fastQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],capacityCart,ct,preview:true);
 Check(fastQuote.LineDates!.Single().TailorId==tailorId&&fastQuote.DeliveryDate==capacityToday.AddDays(10),"Earliest eligible tailor selected within standard promise");
 Console.WriteLine("V2 TAILOR CAPACITY ACCEPTANCE PASS");
+
+// POS confirmation must commit order and payment together, or roll both back.
+var atomicKey=Guid.NewGuid();
+var atomicQuote=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,preview:true);
+var atomicPayment=new FreshCheckoutPayment(Guid.NewGuid(),atomicQuote.GrandTotal,1,atomicQuote.GrandTotal,null);
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment),"Checkout cash payment without register rejected");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COUNT_BIG(*) FROM dbo.TransactionRequests WHERE RequestKey IN(@booking,@payment);",db);
+    cmd.Parameters.Add("@booking",System.Data.SqlDbType.UniqueIdentifier).Value=atomicKey;
+    cmd.Parameters.Add("@payment",System.Data.SqlDbType.UniqueIdentifier).Value=atomicPayment.Key;
+    Check((long)(await cmd.ExecuteScalarAsync(ct))! ==0,"Rejected payment rolls back booking and payment requests");
+}
+atomicPayment=atomicPayment with{Method=2,Tendered=null,Reference="CI-ATOMIC-KNET"};
+var atomicOrder=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment);
+Check(atomicOrder.Payment?.Outstanding==0m&&!atomicOrder.Replayed,"Checkout saves order and payment in one confirmation");
+var atomicReplay=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment);
+Check(atomicReplay.Replayed&&atomicReplay.Id==atomicOrder.Id&&atomicReplay.Payment?.Replayed==true,"Checkout retry returns same invoice and payment");
+await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment with{Key=Guid.NewGuid(),Reference="CI-OTHER-KNET"}),"Checkout retry cannot change payment identity");
+Check((await pos.ReceiptAsync(actor,atomicOrder.Id,ct))!.Payments.Count==1,"Checkout has exactly one recorded payment");
+Console.WriteLine("V2 ATOMIC CHECKOUT ACCEPTANCE PASS");

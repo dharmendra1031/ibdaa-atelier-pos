@@ -19,17 +19,22 @@ public static class FreshMeasurementMethod
 }
 public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
-public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null);
+public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null);
 public sealed class FreshBookingQuoteException:Exception{}
 public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
+        if(payment is not null)
+        {
+            if(preview||payment.Key==key)throw new ArgumentException("Invalid checkout payment request.");
+            payment=ValidateCheckoutPayment(actor,payment);
+        }
         websiteRef=websiteRef?.Trim();notes=notes?.Trim();
         if(string.IsNullOrEmpty(websiteRef))websiteRef=null;
         if(string.IsNullOrEmpty(notes))notes=null;
@@ -70,10 +75,19 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@savedAddress",SqlDbType.Bit).Value=savedAddress;
             cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
             cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
+            // Keep the delivery quote independent of payment, but bind committed booking retries to the exact payment.
+            cmd.Parameters.Add("@checkoutHash",SqlDbType.Binary,32).Value=payment is null?DBNull.Value:
+                (object)System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payment,BookingJson));
             FreshBookedOrder result;
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
                 result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4),preview?rd.GetString(5):null,preview?JsonSerializer.Deserialize<FreshBookingLineDate[]>(rd.GetString(6),BookingJson):null,preview?rd.GetDecimal(7):null,preview?rd.GetDecimal(8):null);
+            }
+            if(payment is not null)
+            {
+                try{result=result with{Payment=await CollectInTransactionAsync(conn,tx,actor,result.Id,payment,ct)};}
+                catch(FreshBookingConflictException) when(!result.Replayed)
+                {throw new ArgumentException("Payment reference or request already used. Review payment details.");}
             }
             await tx.CommitAsync(ct);return result;
         }
