@@ -63,7 +63,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);var model=await products.DetailAsync(actor,id,ct);return model is null?NotFound():View(model);}
+        try{return await ProductWorkspaceAsync(actor,id,false,false,null,ct);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/products/edit")]
@@ -72,7 +72,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{var detail=await products.DetailAsync(actor,id,ct);if(detail is null)return NotFound();ViewData["FromAlterations"]=fromAlterations&&detail.Product.Type==3;return View(detail.Form);}
+        try{return await ProductWorkspaceAsync(actor,id,true,fromAlterations,null,ct);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpPost("/products/edit"),ValidateAntiForgeryToken]
@@ -80,14 +80,28 @@ public sealed class ProductsController(FreshProductService products):Controller
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        ViewData["FromAlterations"]=fromAlterations;
-        if(!ModelState.IsValid)return View(form);
+        if(!ModelState.IsValid)return await ProductWorkspaceAsync(actor,form.ProductId,true,fromAlterations,form,ct);
         try{await products.UpdateProductAsync(actor,form,ct);return fromAlterations?RedirectToAction(nameof(AlterationReview)):RedirectToAction(nameof(Detail),new{id=form.ProductId});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
         catch(ArgumentException){ModelState.AddModelError("","Invalid names, prices or production time / تحقق من الاسم والسعر والمدة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
-        return View(form);
+        return await ProductWorkspaceAsync(actor,form.ProductId,true,fromAlterations,form,ct);
+    }
+
+    private async Task<IActionResult> ProductWorkspaceAsync(FreshAuthIdentity actor,int id,bool editing,bool fromAlterations,FreshProductEditForm? submitted,CancellationToken ct)
+    {
+        if(id<=0)return BadRequest();
+        try
+        {
+            var detail=await products.DetailAsync(actor,id,ct);
+            if(detail is null)return NotFound();
+            ViewData["EditingProduct"]=editing;
+            ViewData["FromAlterations"]=fromAlterations&&detail.Product.Type==3;
+            if(!editing&&detail.ImageCount>0)ViewData["ProductGallery"]=await products.GalleryAsync(actor,id,0,ct);
+            return View("Detail",submitted is null?detail:detail with {Form=submitted});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 
     [HttpGet("/alterations")]

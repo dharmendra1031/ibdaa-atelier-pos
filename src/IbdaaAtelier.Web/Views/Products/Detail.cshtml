@@ -1,17 +1,44 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshProductDetail
 @using System.Globalization
+@using IbdaaAtelier.Web.Data.Fresh
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-    ViewData["Title"]=ar?"تفاصيل المنتج":"Product details";
+    var editing=ViewData["EditingProduct"] is true;
+    var gallery=ViewData["ProductGallery"] as FreshGalleryPage;
+    var photos=gallery?.Images.Where(x=>x.LocalName is not null).Take(4).ToList()??new List<FreshGalleryImage>();
+    var back=Model.Product.Type==1?"ReadyMade":Model.Product.Type==2?"TailoringProducts":"AlterationReview";
     string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=editing?T("Edit product","تعديل المنتج"):T("Product details","تفاصيل المنتج");
+    var kind=Model.Product.Type switch{1=>T("Ready-made","جاهز"),2=>T("Made-to-measure","تفصيل"),_=>T("Alteration service","خدمة تعديل")};
 }
-<section class="card p-3">
-    <h1 class="h3">@Model.Product.Code — @(ar?Model.Product.NameAr:Model.Product.Name)</h1>
-    <p>@Model.Product.Name / @Model.Product.NameAr</p>
-    <p>@(ar?"السعر":"Regular price"): <span dir="ltr">@Model.Product.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></p>
-    <p>@(ar?"سعر الخصم":"Discount price"): <span dir="ltr">@(Model.Product.Discount?.ToString("0.000",CultureInfo.InvariantCulture)??"—") KWD</span></p>
-    <p>@(Model.Product.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</p>
-    <p>@T("Category","الفئة"): @Model.Product.Category · @(Model.Product.Type switch{1=>T("Ready-made","جاهز"),2=>T("Made-to-measure","تفصيل"),_=>T("Service","خدمة")})</p>
+<section class="card p-3 p-md-4" data-product-workspace="true">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <a asp-action="@back" class="btn btn-sm btn-outline-secondary">@T("Back to products","العودة إلى المنتجات")</a>
+        <span class="fresh-status @(Model.Product.Active?"fresh-status-active":"")">@(Model.Product.Active?T("Active","نشط"):T("Inactive","غير نشط"))</span>
+    </div>
+    <div class="row g-3 align-items-start">
+        @if(!editing){
+            <div class="col-md-4">
+                @if(photos.Count>0){
+                    <img src="@Url.Action("GalleryImage",new{id=Model.Product.Id,imageId=photos[0].Id})" alt="@(ar?Model.Product.NameAr:Model.Product.Name)" class="img-fluid rounded border w-100" style="height:240px;object-fit:contain"/>
+                    @if(photos.Count>1){<div class="d-flex gap-2 mt-2">@foreach(var photo in photos.Skip(1)){<img src="@Url.Action("GalleryImage",new{id=Model.Product.Id,imageId=photo.Id})" alt="@T("Product photo","صورة المنتج")" loading="lazy" class="rounded border" style="width:64px;height:70px;object-fit:contain"/>}</div>}
+                }else{<div class="border rounded p-4 text-center text-secondary">@T("No local product photo","لا توجد صورة محلية للمنتج")</div>}
+                <a asp-action="Gallery" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-secondary mt-2">@T("Product gallery","صور المنتج") (@Model.ImageCount)</a>
+            </div>
+        }
+        <div class="@(editing?"col-12":"col-md-8")">
+            <div class="text-secondary small" dir="ltr">@Model.Product.Code</div>
+            <h1 class="h3 mb-1">@(ar?Model.Product.NameAr:Model.Product.Name)</h1>
+            <p class="text-secondary mb-2">@(ar?Model.Product.Name:Model.Product.NameAr)</p>
+            <p>@Model.Product.Category · @kind</p>
+            @if(editing){
+                <partial name="_ProductEditor" model="Model.Form"/>
+            }else{
+                <div class="d-flex flex-wrap gap-4 mb-3">
+                    <div><div class="small text-secondary">@T("Regular price","السعر")</div><strong class="h4" dir="ltr">@Model.Product.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</strong></div>
+                    <div><div class="small text-secondary">@T("Discount price","سعر الخصم")</div><strong dir="ltr">@(Model.Product.Discount?.ToString("0.000",CultureInfo.InvariantCulture)??"—") @(Model.Product.Discount.HasValue?"KWD":"")</strong></div>
+                    @if(Model.Product.Type!=1){<div><div class="small text-secondary">@T("Production time","مدة العمل")</div><strong>@(Model.Form.EstimatedMinutes?.ToString()??"—") @T("minutes","دقيقة")</strong></div>}
+                </div>
     <div class="d-flex flex-wrap gap-2 align-items-center mb-3" data-product-setup="true">
       @if(Model.Product.Active){
         <form method="post" asp-action="Deactivate" asp-antiforgery="true" data-product-deactivate="true">
@@ -27,23 +54,36 @@
           <button type="submit" class="btn btn-primary">@T("Make active","تفعيل البيع")</button>
         </form>
       }
-      <small class="text-secondary">@T("Inactive products cannot be sold. Existing orders are unchanged.","المنتجات غير النشطة لا تباع. الطلبات السابقة لا تتغير.")</small>
+      <a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-primary">@T("Edit product","تعديل المنتج")</a>
     </div>
-    <a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@T("Edit product","تعديل المنتج")</a>
-    @if(!Model.Product.Active){
-        <div class="d-flex gap-2 mt-2"><a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"قياس جديد":"Add measurement")</a>
-        <a asp-action="AddOption" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"مقاس أو لون":"Add size / colour")</a></div>
+
+            }
+        </div>
+    </div>
+    @if(!editing){
+        @if(Model.Product.Type!=3){
+            <div class="border-top pt-3 mt-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <h2 class="h5 mb-0">@T("Sizes & colours","المقاسات والألوان")</h2>
+                    @if(!Model.Product.Active){<a asp-action="AddOption" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@T("Add size / colour","مقاس أو لون")</a>}
+                </div>
+                <div class="row g-3">@foreach(var type in new byte[]{1,2}){<div class="col-md-6"><h3 class="h6">@(type==1?T("Sizes","المقاسات"):T("Colours","الألوان"))</h3><div class="d-flex flex-wrap gap-2">@foreach(var o in Model.Options.Where(x=>x.Type==type)){<span class="border rounded px-2 py-1">@(ar?o.NameAr:o.Name) @if(!o.Active){<small class="text-secondary">(@T("Inactive","غير نشط"))</small>}</span>}@if(!Model.Options.Any(x=>x.Type==type)){<span class="text-secondary">—</span>}</div></div>}</div>
+            </div>
+        }
+        @if(Model.Product.Type!=1||Model.Fields.Count>0){
+            <div class="border-top pt-3 mt-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><h2 class="h5 mb-0">@T("Measurements","القياسات")</h2>
+                    @if(!Model.Product.Active){<a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@T("Add measurement","قياس جديد")</a>}
+                </div>
+                @if(Model.Fields.Count==0){<p class="text-secondary">@T("No measurements configured","لا توجد قياسات")</p>}
+                else{<div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>@T("Measurement","القياس")</th><th>@T("Unit","الوحدة")</th><th>@T("Type","النوع")</th><th>@T("Required","مطلوب")</th><th>@T("Scope","النطاق")</th><th>@T("Status","الحالة")</th></tr></thead><tbody>
+                @foreach(var m in Model.Fields){<tr><td>@(ar?m.NameAr:m.Name)</td><td>@(m.Unit??"—")</td><td>@(m.InputType switch{1=>T("Numeric","رقمي"),2=>T("Text","نص"),_=>T("Selection","اختيار")})</td><td>@(m.Required?T("Yes","نعم"):T("No","لا"))</td><td>@(m.CategoryScope?T("Category","الفئة"):T("Product","المنتج"))</td><td>@(m.Active?T("Active","نشط"):T("Inactive","غير نشط")) @if(!Model.Product.Active&&!m.Active){<a asp-action="EditMeasurement" asp-route-id="@Model.Product.Id" asp-route-measurementId="@m.Id" class="btn btn-sm btn-outline-secondary">@T("Edit measurement","تعديل")</a>}</td></tr>}
+                </tbody></table></div>}
+            </div>
+        }
+        @if(Model.Product.Type==2){
+            <div class="border-top pt-3 mt-3 d-flex flex-wrap align-items-center gap-2"><h2 class="h5 mb-0">@T("Size chart","جدول المقاسات")</h2><span class="text-secondary">@Model.ChartCount @T("values","قيم")</span><a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@T("Size chart","جدول المقاسات")</a></div>
+            @if(!string.IsNullOrWhiteSpace(Model.Guide)){<p class="mt-2">@Model.Guide</p>}
+        }
     }
-    <details class="border rounded p-2 mt-3"><summary class="h6 mb-0">@(ar?"المقاسات والألوان":"Sizes and colours")</summary>
-    <div class="row g-3">@foreach(var type in new byte[]{1,2}){<div class="col-md-6"><h3 class="h6">@(type==1?T("Sizes","المقاسات"):T("Colours","الألوان"))</h3><ul>@foreach(var o in Model.Options.Where(x=>x.Type==type).Take(200)){<li>@(ar?o.NameAr:o.Name) — @(o.Active?T("Active","نشط"):T("Inactive","غير نشط"))</li>}</ul></div>}</div>
-    @if(Model.Options.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 options")</p>}
-    </details>
-<details class="border rounded p-2 mt-2"><summary class="h6 mb-0">@(ar?"القياسات":"Measurement definitions")</summary>
-    <ul>@foreach(var m in Model.Fields.Take(200)){<li>@(ar?m.NameAr:m.Name) @m.Unit — @(m.CategoryScope?T("Category shared","مشترك في الفئة"):T("Product only","للمنتج فقط")) — @(m.InputType switch{1=>T("Numeric","رقمي"),2=>T("Text","نص"),_=>T("Selection","اختيار")}) — @(m.Required?(ar?"مطلوب":"Required"):(ar?"اختياري":"Optional")) — @(m.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive")) @if(!Model.Product.Active&&!m.Active){<a asp-action="EditMeasurement" asp-route-id="@Model.Product.Id" asp-route-measurementId="@m.Id" class="btn btn-sm btn-outline-secondary">@(ar?"تعديل":"Edit measurement")</a>}</li>}</ul>
-    @if(Model.Fields.Count>200){<p>@(ar?"تم عرض أول ٢٠٠":"Showing first 200 fields")</p>}
-    </details>
-<p>@(ar?"سجلات الصور":"Image records"): @Model.ImageCount <a asp-action="Gallery" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"صور المنتج":"Product gallery")</a></p>
-    <p>@(ar?"قيم جدول المقاسات":"Size chart values"): @Model.ChartCount <a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"جدول المقاسات":"Size chart")</a></p>
-    <p>@(ar?"دليل القياس":"Size guide"): @(Model.Guide??"—")</p>
-    @if(Model.Product.Type==3){<a asp-action="AlterationReview">@(ar?"خدمات التعديل":"Alteration Services")</a>}else{<a asp-action="Index">@(ar?"المنتجات":"Products")</a>}
 </section>

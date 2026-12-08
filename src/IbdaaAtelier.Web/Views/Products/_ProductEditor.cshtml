@@ -3,11 +3,9 @@
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     var fromAlterations=ViewData["FromAlterations"] is true;
-    ViewData["Title"]=fromAlterations?(ar?"تعديل الخدمة":"Edit service"):(ar?"تعديل المنتج":"Edit product");
 }
-<section class="card p-3">
-    <h1 class="h3">@ViewData["Title"]</h1>
-    <p>@(ar?"تطبق التغييرات على الطلبات الجديدة فقط. لا يتغير رمز المنتج أو نوعه أو حالته أو الطلبات السابقة.":"Changes apply to future orders only. Product code, type, availability and existing order snapshots remain unchanged.")</p>
+<div data-product-edit-mode="true">
+    <p>@(ar?"تطبق التغييرات على الطلبات الجديدة فقط. الطلبات السابقة لا تتغير.":"Changes apply to new orders only. Existing orders are unchanged.")</p>
     <form method="post" asp-action="Edit" asp-antiforgery="true">
         <input asp-for="ProductId" type="hidden"/>
         <input type="hidden" name="fromAlterations" value="@(fromAlterations?"true":"false")"/>
@@ -23,4 +21,4 @@
         <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ":"Save")</button>
         @if(fromAlterations){<a asp-action="AlterationReview" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>}else{<a asp-action="Detail" asp-route-id="@Model.ProductId" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>}
     </form>
-</section>
+</div>
