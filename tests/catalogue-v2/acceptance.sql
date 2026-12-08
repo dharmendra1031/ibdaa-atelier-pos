@@ -1,5 +1,13 @@
 -- Catalogue V2 acceptance: run only after catalogue-v2.sql in a disposable database.
 SET NOCOUNT ON;
+-- sqlcmd opens a separate session from schema creation; filtered indexes require these settings.
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT OFF;
 IF DB_NAME()<>N'IbdaaCatalogueV2_CI' THROW 54100,'Test database only.',1;
 IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>11 THROW 54101,'Expected eleven catalogue tables.',1;
