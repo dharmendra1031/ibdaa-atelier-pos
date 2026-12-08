@@ -170,12 +170,12 @@ with sync_playwright() as pw:
     expect(page.locator("[data-draft-image-upload=true]")).to_be_visible()
     upload_url=page.url
     page.locator("#draft-image").set_input_files({"name":"bad.webp","mimeType":"image/webp","buffer":b'not a webp'})
-    with page.expect_response(lambda r: "/UploadDraftImage" in r.url and r.request.method=="POST") as rejected:
+    with page.expect_response(lambda r: "/products/upload-draft-image" in r.url and r.request.method=="POST") as rejected:
         page.get_by_role("button",name="Upload image").click()
     assert rejected.value.status==400, "Invalid image accepted"
     page.goto(upload_url)
     page.locator("#draft-image").set_input_files({"name":"ci-upload.webp","mimeType":"image/webp","buffer":sample})
-    with page.expect_response(lambda r: "/UploadDraftImage" in r.url and r.request.method=="POST") as accepted:
+    with page.expect_response(lambda r: "/products/upload-draft-image" in r.url and r.request.method=="POST") as accepted:
         page.get_by_role("button",name="Upload image").click()
     assert accepted.value.status==302, "Valid image POST failed: HTTP "+str(accepted.value.status)
     page.wait_for_url(upload_url)
@@ -248,7 +248,7 @@ with sync_playwright() as pw:
     expect(pos.locator("#item-line-total")).to_have_text("10.250 KWD")
     # The service fixture has no real size options. Exercise the same size reload
     # handler and deliberately fail the actual item request.
-    item_route="**/BookingItem?*"
+    item_route="**/pos/booking-item?*"
     pos.route(item_route,lambda route: route.fulfill(status=503,content_type="text/plain",body="CI forced outage"))
     pos.locator("#line-size").dispatch_event("change")
     expect(pos.locator("#item-error")).to_contain_text("Previous size and entered details are preserved")
@@ -865,7 +865,7 @@ with sync_playwright() as pw:
     expect(page.locator("[data-service-proposal]")).to_have_count(14)
     expect(page.locator("[data-inspection-price=true]")).to_have_count(4)
     capture(page, "21-alterations-desktop.png")
-    page.locator('a[href*="CreateCategory?alteration"]').click()
+    page.locator('a[href*="categories/create?alteration"]').click()
     expect(page.locator("#CategoryType")).to_have_value("2")
     expect(page.locator("#Name")).to_have_value("Alteration & Repair Services")
     page.get_by_role("button",name="Save draft").click()

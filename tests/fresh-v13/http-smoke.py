@@ -141,7 +141,7 @@ print("CUSTOMER HTTP SMOKE PASS: Kuwait creation, normalized duplicate rejection
 # Reuse the actual customer row and two form snapshots to verify optimistic concurrency.
 s,_,body=req(b,"/customers?search=98760001")
 row=next(row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI New Customer" in row)
-edit_path=html.unescape(re.search(r'href="([^"]*/Edit\?id=\d+)"',row).group(1))
+edit_path=html.unescape(re.search(r'href="([^"]*/edit\?id=\d+)"',row).group(1))
 class Inputs(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -213,7 +213,7 @@ for country,phone,expected in [("SA","0512340001","+966512340001"),("AE","050123
     matching=[row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI GCC "+country in row]
     check(s==200 and len(matching)==1 and expected in html.unescape(matching[0]),"GCC search failed: "+country)
     check("12345678" not in body,"ID exposed in register")
-    edit_path=html.unescape(re.search(r'href="([^"]*/Edit\?id=\d+)"',matching[0]).group(1))
+    edit_path=html.unescape(re.search(r'href="([^"]*/edit\?id=\d+)"',matching[0]).group(1))
     current=edit_form()
     check(current["CountryCode"]==country and current["Mobile"]==expected,"GCC edit prefill failed")
     current["Name"]="CI GCC Edited "+country
@@ -231,7 +231,7 @@ print("GCC CUSTOMER HTTP PASS: five additional countries, required addresses, Sa
 # Country correction on an existing customer, not duplicate creation. Preserve all later fixtures.
 s,_,body=req(b,"/customers?search=98760002")
 row=next(row for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>",body,re.S) if "CI Second Customer" in row)
-edit_path=html.unescape(re.search(r'href="([^"]*/Edit\?id=\d+)"',row).group(1))
+edit_path=html.unescape(re.search(r'href="([^"]*/edit\?id=\d+)"',row).group(1))
 original=edit_form()
 ae=dict(original,CountryCode="AE",Mobile="0501234001",City="CI City",District="CI District",Street="CI Street",House="10")
 s,_,body=req(b,"/customers/edit",ae)
