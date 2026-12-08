@@ -30,7 +30,7 @@
     };
     const select=(parent,title,obj,key,options,change)=>{
         const n=el("select","form-select");
-        for(const [value,label] of options){const o=el("option","",label);o.value=String(value);n.append(o);}
+        for(const [value,label] of options){const o=el("option","",label);o.value=value==null?"":String(value);n.append(o);}
         n.value=String(obj[key]??"");
         n.addEventListener("change",()=>{obj[key]=n.value===""?null:Number(n.value);if(change)change();});
         return wrap(parent,title,n);
