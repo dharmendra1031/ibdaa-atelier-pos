@@ -144,3 +144,46 @@ var currentTailor=await auth.AuthenticateAsync(disabled.UserName,password,ct)??t
 await Reject<UnauthorizedAccessException>(()=>category.ListAsync(currentTailor,null,null,ct),"Authenticated Tailor catalogue access denied");
 await Reject<UnauthorizedAccessException>(()=>users.StaffAsync(currentTailor,null,null,ct),"Authenticated Tailor staff access denied");
 Console.WriteLine("V2 USER MANAGEMENT ACCEPTANCE PASS");
+
+// Verify existing operations on the real V2 application connection, not an administrator connection.
+var emptyDashboard=await pos.DashboardAsync(actor,ct);
+Check(emptyDashboard.TodayOrders==0&&emptyDashboard.TodayNetCollection==0m,"V2 owner dashboard reads empty database");
+var tailorDashboard=await pos.DashboardAsync(currentTailor,ct);
+Check(tailorDashboard.TodayNetCollection is null&&tailorDashboard.Outstanding is null,"Tailor dashboard hides financial totals");
+Check((await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Tailors.Any(x=>x.Id==tailorId),"V2 tailor capacity master opens");
+await Reject<UnauthorizedAccessException>(()=>pos.TailorMasterAsync(cashier,0,null,null,null,null,null,null,null,null,ct),"Cashier cannot open tailor capacity master");
+long bookingCustomer;
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("""
+        INSERT dbo.ShopSettings(SettingsId,StoreCode,BusinessName,BusinessNameAr,WorkingDaysMask,SettingsJson)
+        VALUES(1,'CI',N'IBDAA Atelier',N'إبداع أتيليه',127,N'{"calendarConfirmed":true,"holidays":[]}');
+        INSERT dbo.Countries(CountryCode,Name,NameAr,PhoneCode,DeliveryDays,ShippingCharge) VALUES('KW',N'Kuwait',N'الكويت','+965',10,0);
+        INSERT dbo.Customers(Name,NameAr,Mobile,CountryId) OUTPUT INSERTED.CustomerId
+        SELECT N'CI customer',N'عميل تجريبي','+96555509999',CountryId FROM dbo.Countries WHERE CountryCode='KW';
+        """,db);
+    bookingCustomer=Convert.ToInt64(await cmd.ExecuteScalarAsync(ct));
+}
+var readyProduct=(await product.GetAsync(actor,ready,ct))!;
+var cartJson=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(ready,1,readyProduct.Sizes[0].Id,readyProduct.Colours[0].Id,readyProduct.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var bookingKey=Guid.NewGuid();
+var deliveryQuote=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,preview:true);
+var booking=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote);
+Check(booking.Id>0&&booking.GrandTotal==readyProduct.Price&&booking.InvoiceNumber.StartsWith("IBD-S-"),"V2 actual confirmed shop order");
+Check((await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote)).Replayed,"V2 booking retry does not create another order");
+Check((await pos.OrderRegisterAsync(actor,booking.InvoiceNumber,null,null,null,null,ct)).Rows.Single().Id==booking.Id,"V2 order register reads saved order");
+Check((await pos.OrderRegisterAsync(cashier,booking.InvoiceNumber,null,null,null,null,ct)).Rows.Count==0,"Cashier cannot see another user's order");
+Check(await pos.PaymentOrderAsync(cashier,booking.InvoiceNumber,ct)==null,"Cashier cannot collect another user's order");
+var payment=await pos.PaymentOrderAsync(actor,booking.InvoiceNumber,ct);
+Check(payment?.Outstanding==booking.GrandTotal,"V2 payment search reads outstanding");
+var payKey=Guid.NewGuid();
+var collected=await pos.CollectAsync(actor,payKey,booking.Id,booking.GrandTotal,2,null,"CI-V2-KNET",ct);
+Check(collected.Outstanding==0m,"V2 actual payment posted");
+Check((await pos.CollectAsync(actor,payKey,booking.Id,booking.GrandTotal,2,null,"CI-V2-KNET",ct)).Replayed,"V2 duplicate payment retry");
+var receipt=await pos.ReceiptAsync(actor,booking.Id,ct);
+Check(receipt?.Invoice==booking.InvoiceNumber&&receipt.Received==booking.GrandTotal&&receipt.Lines.Count==1,"V2 actual invoice source reads saved order and payment");
+await Reject<UnauthorizedAccessException>(()=>pos.ReceiptAsync(cashier,booking.Id,ct),"Cashier cannot print another user's invoice");
+Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid ready-made pickup");
+Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");
+Console.WriteLine("V2 OPERATIONAL ACCEPTANCE PASS");

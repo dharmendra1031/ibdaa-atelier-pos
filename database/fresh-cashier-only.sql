@@ -416,6 +416,309 @@ BEGIN
    VALUES(@actor,123,10,1,N''Settings.WorkingCalendar'',(SELECT @oldMask AS oldMask,@mask AS newMask,JSON_QUERY(@oldHolidays) AS oldHolidays,JSON_QUERY(@holidays) AS newHolidays FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
  END;
 END;';
+
+ -- Existing operational procedures, installed with the V2 schema guard above.
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshDashboard @actor int,@version int
+AS
+BEGIN
+ SET NOCOUNT ON;
+ DECLARE @role tinyint,@mask bigint;
+ IF @@TRANCOUNT=0 THROW 53701,''Transaction required'',1;
+ SELECT @role=Role,@mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
+ IF @role IS NULL OR @role NOT IN(1,2,4,5) THROW 53701,''Invalid session'',1;
+ DECLARE @all bit=CASE WHEN @role IN(1,2) AND (@mask&1)=1 THEN 1 ELSE 0 END,
+ @orders bit=CASE WHEN @role IN(1,2,4) AND ((@mask&34)=34 OR (@role IN(1,2) AND (@mask&1)=1)) THEN 1 ELSE 0 END,
+ @jobs bit=CASE WHEN @role=5 AND (@mask&8192)=8192 THEN 1 ELSE 0 END,
+ @money bit=CASE WHEN (@mask&2)=2 AND ((@role=1 AND (@mask&131072)=131072) OR (@role=2 AND (@mask&65536)=65536) OR (@role=4 AND (@mask&34)=34)) THEN 1 ELSE 0 END;
+ DECLARE @day datetime2(0)=DATEADD(hour,-3,CONVERT(datetime2(0),CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME()))));
+ DECLARE @end datetime2(0)=DATEADD(day,1,@day),@today date=CONVERT(date,DATEADD(hour,3,@day));
+ DECLARE @alertDays int;
+ SELECT @alertDays=TRY_CONVERT(int,JSON_VALUE(SettingsJson,''$.deliveryAlertDays'')) FROM dbo.ShopSettings WHERE SettingsId=1;
+ IF @alertDays IS NULL OR @alertDays NOT BETWEEN 0 AND 30 SET @alertDays=2;
+ DECLARE @alertEnd date=DATEADD(day,@alertDays,@today);
+ DECLARE @newJobs bigint=NULL,@approaching bigint=NULL,@overdue bigint=NULL;
+ DECLARE @scope TABLE(Id bigint PRIMARY KEY);
+ IF @orders=1
+ INSERT @scope SELECT o.OrderId FROM dbo.Orders o
+ WHERE (@all=1 OR o.CashierId=@actor) AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ DECLARE @new bigint=NULL,@open bigint=NULL,@due bigint=NULL,@ready bigint=NULL,@assigned bigint=NULL,@qc bigint=NULL,@collection decimal(28,3)=NULL,@outstanding decimal(28,3)=NULL;
+ IF @orders=1
+ BEGIN
+  SELECT @new=COUNT_BIG(CASE WHEN o.CreatedAtUtc>=@day AND o.CreatedAtUtc<@end AND o.OrderStatus<>7 THEN 1 END),
+   @approaching=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3,4,5) AND o.DeliveryDate BETWEEN @today AND @alertEnd THEN 1 END),
+   @overdue=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3,4,5) AND o.DeliveryDate<@today THEN 1 END),
+   @open=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3,4,5) THEN 1 END),
+   @due=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3,4,5) AND o.DeliveryDate<=@today THEN 1 END),
+   @ready=COUNT_BIG(CASE WHEN o.OrderStatus IN(1,2,3) AND items.Total>0 AND items.Unready=0 THEN 1 END)
+   FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id
+   CROSS APPLY(SELECT COUNT_BIG(*) AS Total,COUNT_BIG(CASE WHEN i.ProductionStatus<>5 THEN 1 END) AS Unready FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) items;
+  IF @money=1
+  BEGIN
+   SELECT @collection=COALESCE(SUM(CASE WHEN f.TransactionType IN(1,4) THEN f.Amount WHEN f.TransactionType=2 THEN -f.Amount ELSE 0 END),0)
+   FROM @scope s JOIN dbo.FinancialTransactions f ON f.OrderId=s.Id WHERE f.CreatedAtUtc>=@day AND f.CreatedAtUtc<@end;
+   SELECT @outstanding=COALESCE(SUM(CASE WHEN o.GrandTotal>COALESCE(f.Net,0) THEN o.GrandTotal-COALESCE(f.Net,0) ELSE 0 END),0)
+   FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id
+   OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+   WHERE o.OrderStatus<>7;
+  END;
+ END;
+ IF @jobs=1
+ SELECT @newJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=1 THEN 1 END),@assigned=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) THEN 1 END),@qc=COUNT_BIG(CASE WHEN i.ProductionStatus=4 THEN 1 END)
+ FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ WHERE i.AssignedTailorId=@actor AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3);
+ SELECT @all,@new,@open,@due,@ready,@assigned,@qc,@collection,@outstanding,@newJobs,@approaching,@overdue,@alertDays;
+ SELECT TOP(12) o.InvoiceNumber,o.DeliveryDate,o.OrderStatus,o.SalesChannel,
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
+ FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id ORDER BY o.OrderId DESC;
+ SELECT TOP(30) o.InvoiceNumber,o.DeliveryDate,o.OrderStatus,o.SalesChannel,
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
+ FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id
+ WHERE o.OrderStatus IN(1,2,3,4,5) AND o.DeliveryDate<=@alertEnd ORDER BY o.DeliveryDate,o.OrderId;
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshOrderRegister
+ @actor int,@version int,@search nvarchar(100),@from date=NULL,@to date=NULL,@status tinyint=NULL,@before bigint=NULL,@channel tinyint=NULL,@payment tinyint=NULL
+AS
+BEGIN
+ SET NOCOUNT ON;
+ DECLARE @mask bigint;
+ IF @@TRANCOUNT=0 THROW 53801,''Transaction required'',1;
+ SELECT @mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND ((PermissionMask&34)=34 OR (Role IN(1,2) AND (PermissionMask&3)=3)) AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
+ IF @mask IS NULL THROW 53801,''Order permission required'',1;
+ DECLARE @pattern nvarchar(210)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
+ DECLARE @start datetime2(0)=DATEADD(hour,-3,CONVERT(datetime2(0),@from)),@end datetime2(0)=DATEADD(hour,-3,DATEADD(day,1,CONVERT(datetime2(0),@to)));
+ SELECT TOP(26) o.OrderId,o.InvoiceNumber,
+ CASE WHEN (@mask&4)=4 THEN o.CustomerName ELSE N'''' END,
+ CASE WHEN (@mask&4)=4 THEN COALESCE(o.CustomerNameAr,N'''') ELSE N'''' END,
+ CASE WHEN (@mask&4)=4 THEN o.CustomerMobile ELSE '''' END,
+ o.CreatedAtUtc,o.DeliveryDate,o.SalesChannel,o.OrderStatus,o.GrandTotal,
+ CONVERT(decimal(28,3),COALESCE(f.Net,0)),
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
+ FROM dbo.Orders o
+ OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+ WHERE (@before IS NULL OR o.OrderId<@before)
+ AND ((@mask&1)=1 OR o.CashierId=@actor)
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''))
+ AND (@from IS NULL OR o.CreatedAtUtc>=@start) AND (@to IS NULL OR o.CreatedAtUtc<@end)
+ AND (@status IS NULL OR o.OrderStatus=@status)
+ AND (@channel IS NULL OR o.SalesChannel=@channel)
+ AND (@payment IS NULL OR (o.OrderStatus<>7 AND ((@payment=1 AND COALESCE(f.Net,0)>=o.GrandTotal) OR (@payment=2 AND COALESCE(f.Net,0)>0 AND COALESCE(f.Net,0)<o.GrandTotal) OR (@payment=3 AND COALESCE(f.Net,0)<=0 AND o.GrandTotal>0))))
+ AND (o.InvoiceNumber LIKE @pattern ESCAPE N''~'' OR ((@mask&4)=4 AND (o.CustomerName LIKE @pattern ESCAPE N''~'' OR o.CustomerNameAr LIKE @pattern ESCAPE N''~'' OR o.CustomerMobile LIKE @pattern ESCAPE N''~'')))
+ ORDER BY o.OrderId DESC;
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPaymentOrder
+ @actor int,@version int,@invoice varchar(30)
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&34)=34 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
+ THROW 52601,''Payment permission required'',1;
+ DECLARE @order bigint;
+ SELECT @order=o.OrderId FROM dbo.Orders o
+ WHERE o.InvoiceNumber=@invoice AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''))
+ AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
+ SELECT o.OrderId,o.InvoiceNumber,o.GrandTotal,COALESCE(f.Net,0),CASE WHEN o.OrderStatus=7 THEN 0 ELSE o.GrandTotal-COALESCE(f.Net,0) END,o.OrderStatus,o.FulfillmentType,CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
+ FROM dbo.Orders o OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) AS Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+ WHERE o.OrderId=@order;
+ SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,LineTotal,ProductionStatus
+ FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
+ SELECT TransactionType,PaymentMethod,Amount,CreatedAtUtc
+ FROM dbo.FinancialTransactions WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShopHandover @actor int,@version int,@order bigint
+AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&290)=290 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 52601,''Handover permission required'',1;
+ DECLARE @invoice varchar(30),@status tinyint,@total decimal(18,3),@net decimal(18,3),@fulfillment tinyint;
+ SELECT @invoice=InvoiceNumber,@status=OrderStatus,@total=GrandTotal,@fulfillment=FulfillmentType FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK)
+ WHERE OrderId=@order AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1))
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ IF @invoice IS NULL THROW 52601,''Order unavailable'',1;
+ IF @status=6 AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=142 AND Remarks=N''Order.ShopHandover'') BEGIN SELECT @invoice;RETURN;END;
+ SELECT @net=COALESCE(SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END),0) FROM dbo.FinancialTransactions WHERE OrderId=@order;
+ IF @status NOT IN(1,2,3) OR @fulfillment<>1 OR @net<>@total OR NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order) OR EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order AND ProductionStatus<>5) THROW 52603,''Order not ready for pickup'',1;
+ UPDATE dbo.Orders SET OrderStatus=6 WHERE OrderId=@order;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OldStatus,NewStatus,Remarks) VALUES(@actor,142,7,@order,@order,@status,6,N''Order.ShopHandover'');
+ SELECT @invoice;
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShipmentPage @actor int,@version int,@order bigint
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&550)=550 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53601,''Shipment permission required'',1;
+ SELECT o.OrderId,o.InvoiceNumber,o.CustomerName,o.CustomerMobile,c.CountryCode,COALESCE(o.DeliveryAddressJson,N''''),o.ShippingCharge,o.GrandTotal-COALESCE(f.Net,0),o.OrderStatus,
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END),
+ s.ShipmentId,s.TrackingNumber,s.CourierReference,s.Weight,s.Pieces,s.ShippingCost,s.Status,CONVERT(binary(8),s.RowVersion)
+ FROM dbo.Orders o JOIN dbo.Countries c ON c.CountryId=o.CountryId
+ OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) AS Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+ OUTER APPLY(SELECT TOP(1) * FROM dbo.Shipments WHERE OrderId=o.OrderId ORDER BY ShipmentId DESC) s
+ WHERE o.OrderId=@order AND o.FulfillmentType=2 AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1))
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshRecordShipment @actor int,@version int,@order bigint,@key uniqueidentifier,@reference varchar(100),@tracking varchar(100),@weight decimal(9,3),@pieces int,@cost decimal(18,3)
+AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;SET ANSI_PADDING ON;SET ANSI_WARNINGS ON;SET CONCAT_NULL_YIELDS_NULL ON;SET ARITHABORT ON;SET NUMERIC_ROUNDABORT OFF;
+ IF @@TRANCOUNT=0 OR @key IS NULL OR @tracking IS NULL OR LEN(@tracking)=0 OR @reference IS NULL OR LEN(@reference)=0 OR @weight IS NULL OR @weight<=0 OR @pieces IS NULL OR @pieces<=0 OR @cost IS NULL OR @cost<0 THROW 53602,''Invalid shipment'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&550)=550 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53601,''Shipment permission required'',1;
+ DECLARE @status tinyint,@country tinyint,@address nvarchar(4000),@total decimal(18,3),@net decimal(18,3),@cod bit,@shipment bigint;
+ SELECT @status=OrderStatus,@country=CountryId,@address=DeliveryAddressJson,@total=GrandTotal,@cod=IsCOD FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK)
+ WHERE OrderId=@order AND FulfillmentType=2 AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1))
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ IF @status IS NULL THROW 53601,''Order unavailable'',1;
+ SELECT @shipment=ShipmentId FROM dbo.Shipments WITH(UPDLOCK,HOLDLOCK) WHERE ShipmentRequestKey=@key;
+ IF @shipment IS NOT NULL
+ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM dbo.Shipments s JOIN dbo.ActivityLogs a ON a.EntityId=s.ShipmentId AND a.OrderId=s.OrderId AND a.EventType=144 WHERE s.ShipmentId=@shipment AND s.OrderId=@order AND a.UserId=@actor AND s.TrackingNumber=@tracking AND s.CourierReference=@reference AND s.Weight=@weight AND s.Pieces=@pieces AND s.ShippingCost=@cost) THROW 53603,''Shipment request conflict'',1;
+ RETURN;
+ END;
+ SELECT @net=COALESCE(SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END),0) FROM dbo.FinancialTransactions WHERE OrderId=@order;
+ IF @status NOT IN(1,2,3) OR @cod=1 OR @net<>@total OR @address IS NULL OR ISJSON(@address)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order) OR EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order AND ProductionStatus<>5) OR EXISTS(SELECT 1 FROM dbo.Shipments WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order OR TrackingNumber=@tracking OR CourierReference=@reference) THROW 53603,''Paid ready order with no existing shipment required'',1;
+ DECLARE @now datetime2(0)=SYSUTCDATETIME();
+ INSERT dbo.Shipments(OrderId,CountryId,ShipmentRequestKey,CourierReference,TrackingNumber,AddressSnapshotJson,Weight,Pieces,ShippingCost,CODAmount,Status,CreatedAtUtc,ShippedAtUtc)
+ VALUES(@order,@country,@key,@reference,@tracking,@address,@weight,@pieces,@cost,0,3,@now,@now);
+ SET @shipment=SCOPE_IDENTITY();
+ UPDATE dbo.Orders SET OrderStatus=4 WHERE OrderId=@order;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OldStatus,NewStatus,Remarks) VALUES(@actor,144,7,@shipment,@order,@status,4,N''Shipment.ManuallyRecorded'');
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShipmentStatus @actor int,@version int,@order bigint,@expected binary(8),@next tinyint,@reason nvarchar(300)
+AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
+ IF @@TRANCOUNT=0 OR @expected IS NULL OR @next IS NULL OR @next NOT IN(4,6,7,8) OR @reason IS NULL THROW 53602,''Invalid carrier status'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&550)=550 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53601,''Shipment permission required'',1;
+ DECLARE @orderStatus tinyint,@shipment bigint,@old tinyint,@rv binary(8);
+ SELECT @orderStatus=OrderStatus FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND FulfillmentType=2 AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
+ IF @orderStatus IS NULL THROW 53601,''Order unavailable'',1;
+ SELECT @shipment=s.ShipmentId,@old=s.Status,@rv=s.RowVersion FROM dbo.Shipments s WITH(UPDLOCK,HOLDLOCK) WHERE s.OrderId=@order AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=@order AND a.EntityId=s.ShipmentId AND a.EventType=144);
+ IF @shipment IS NULL THROW 53603,''Shipment unavailable'',1;
+ IF @rv<>@expected OR @orderStatus NOT IN(4,5) OR @old NOT IN(3,4,8) OR (@next=4 AND @old=4) OR (@old=8 AND @next=8) THROW 53603,''Invalid or stale carrier status'',1;
+ -- Failed delivery can be retried; returned/delivered are terminal in this workflow.
+ UPDATE dbo.Shipments SET Status=@next,DeliveredAtUtc=CASE WHEN @next=6 THEN SYSUTCDATETIME() ELSE NULL END WHERE ShipmentId=@shipment;
+ IF @next IN(4,6) UPDATE dbo.Orders SET OrderStatus=CASE WHEN @next=6 THEN 6 ELSE 5 END WHERE OrderId=@order;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OldStatus,NewStatus,Remarks,ChangesJson) VALUES(@actor,145,7,@shipment,@order,@old,@next,N''Shipment.ManualStatus'',(SELECT @reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshCustomerReceipt @actor int,@version int,@order bigint
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&1030)=1030 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53601,''Receipt permission required'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Orders o WHERE OrderId=@order AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1)) AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''))) THROW 53601,''Order unavailable'',1;
+ SELECT o.InvoiceNumber,o.CustomerName,COALESCE(o.CustomerNameAr,N''''),o.CustomerMobile,o.CreatedAtUtc,o.DeliveryDate,o.Subtotal,o.DiscountAmount,o.ShippingCharge,o.GrandTotal,o.OrderStatus,
+ COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),
+ CASE o.SalesChannel WHEN 1 THEN N''Shop'' WHEN 2 THEN N''Home Visit'' WHEN 3 THEN N''Website'' ELSE N'''' END,
+ COALESCE(u.Name,N''''),CASE WHEN o.SalesChannel=2 THEN COALESCE(JSON_VALUE(o.DeliveryAddressJson,''$.area''),N'''') ELSE N'''' END,
+ COALESCE((SELECT STRING_AGG(CONVERT(nvarchar(max),t.Name),N'', '') WITHIN GROUP (ORDER BY t.Name)
+ FROM (SELECT DISTINCT tu.Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N'''')
+ FROM dbo.Orders o LEFT JOIN dbo.ShopSettings s ON s.SettingsId=1 LEFT JOIN dbo.Users u ON u.UserId=o.CashierId WHERE o.OrderId=@order;
+ SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,UnitPrice,LineTotal FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
+ SELECT TransactionId,TransactionType,PaymentMethod,Amount,CreatedAtUtc,TenderedAmount,ChangeAmount FROM dbo.FinancialTransactions WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
+END;';
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshTailorMaster
+ @actor int,@version int,@operation tinyint=0,@tailor int=NULL,@expected varbinary(8)=NULL,
+ @daily smallint=NULL,@off tinyint=NULL,@leave nvarchar(4000)=NULL,
+ @category int=NULL,@minutes smallint=NULL,@active bit=NULL,@capacityDate date=NULL
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
+ IF @@TRANCOUNT=0 OR @operation IS NULL OR @operation NOT IN(0,1,2) THROW 53011,''Invalid tailor request'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2) AND IsActive=1 AND (PermissionMask&134217728)=134217728 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
+ THROW 53012,''Tailor calendar permission required'',1;
+ IF @operation=0
+ BEGIN
+   SELECT UserId,EmployeeCode,Name,NameAr,IsActive FROM dbo.Users WHERE Role=5 ORDER BY UserId;
+   SELECT UserId,DailyWorkMinutes,WeeklyOffMask,LeaveJson,CONVERT(binary(8),RowVersion),IsActive FROM dbo.Users WHERE UserId=@tailor AND Role=5;
+   SELECT c.CategoryId,c.Name,c.NameAr,c.IsActive,s.MinutesPerPiece,CAST(CASE WHEN s.TailorId IS NULL THEN 0 ELSE 1 END AS bit),COALESCE(s.IsActive,CAST(0 AS bit))
+   FROM dbo.Categories c LEFT JOIN dbo.TailorSkills s ON s.CategoryId=c.CategoryId AND s.TailorId=@tailor ORDER BY c.CategoryId;
+   DECLARE @viewDate date=COALESCE(@capacityDate,CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())));
+   IF @viewDate NOT BETWEEN ''20000101'' AND ''21001231'' THROW 53011,''Invalid capacity date'',1;
+   DECLARE @daybit int=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@viewDate)%7)),@shopMask int,@shopJson nvarchar(max);
+   SELECT @shopMask=WorkingDaysMask,@shopJson=SettingsJson FROM dbo.ShopSettings WHERE SettingsId=1;
+   DECLARE @open bit=CASE WHEN (@shopMask&@daybit)<>0 AND JSON_VALUE(@shopJson,''$.calendarConfirmed'')=''true''
+    AND NOT EXISTS(SELECT 1 FROM OPENJSON(COALESCE(JSON_QUERY(@shopJson,''$.holidays''),N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@viewDate) THEN 1 ELSE 0 END;
+   DECLARE @pool TABLE(id int PRIMARY KEY,capacity int NOT NULL,booked int NOT NULL,available int NOT NULL);
+   INSERT @pool
+   SELECT u.UserId,v.cap,b.used,CASE WHEN v.cap>b.used THEN v.cap-b.used ELSE 0 END
+   FROM dbo.Users u
+   CROSS APPLY(SELECT CASE WHEN @open=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 AND (u.WeeklyOffMask&@daybit)=0
+    AND (u.LeaveJson IS NULL OR (LEFT(LTRIM(u.LeaveJson),1)=''['' AND NOT EXISTS(SELECT 1 FROM OPENJSON(u.LeaveJson) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10 OR TRY_CONVERT(date,[value],23)=@viewDate)))
+    THEN CONVERT(int,u.DailyWorkMinutes) ELSE 0 END AS cap) v
+   CROSS APPLY(SELECT COALESCE(SUM(CONVERT(int,r.ReservedMinutes)),0) AS used FROM dbo.ProductionReservations r WHERE r.TailorId=u.UserId AND r.WorkDate=@viewDate AND r.Status IN(1,2)) b
+   WHERE u.Role=5 AND u.IsActive=1;
+   SELECT @viewDate,@open,COALESCE(SUM(capacity),0),COALESCE(SUM(booked),0),COALESCE(SUM(available),0) FROM @pool;
+   SELECT c.CategoryId,c.Name,c.NameAr,COUNT(p.id),COALESCE(SUM(p.capacity),0),COALESCE(SUM(p.booked),0),COALESCE(SUM(p.available),0),
+    COALESCE((SELECT SUM(CONVERT(int,r.ReservedMinutes)) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.CategoryId=c.CategoryId AND r.WorkDate=@viewDate AND r.Status IN(1,2)),0),
+    CASE WHEN COUNT(p.id)=0 OR COUNT(s.MinutesPerPiece)<>COUNT(p.id) THEN NULL ELSE SUM(p.available/NULLIF(CONVERT(int,s.MinutesPerPiece),0)) END
+   FROM dbo.Categories c
+   LEFT JOIN (dbo.TailorSkills s JOIN @pool p ON p.id=s.TailorId AND s.IsActive=1) ON s.CategoryId=c.CategoryId
+   WHERE c.IsActive=1
+   GROUP BY c.CategoryId,c.Name,c.NameAr ORDER BY c.CategoryId;
+   RETURN;
+ END;
+ DECLARE @rv binary(8),@oldDaily smallint,@oldOff tinyint,@oldLeave nvarchar(max);
+ -- Same tailor row lock as the booking capacity engine. Keep historical reservations intact.
+ SELECT @rv=RowVersion,@oldDaily=DailyWorkMinutes,@oldOff=WeeklyOffMask,@oldLeave=LeaveJson
+ FROM dbo.Users WITH(UPDLOCK,HOLDLOCK) WHERE UserId=@tailor AND Role=5 AND IsActive=1;
+ IF @rv IS NULL OR @expected IS NULL OR DATALENGTH(@expected)<>8 OR @rv<>@expected THROW 53013,''Tailor changed or inactive; reload'',1;
+ DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME()));
+ IF @operation=1
+ BEGIN
+   IF @daily IS NULL OR @daily NOT BETWEEN 1 AND 1440 OR @off IS NULL OR @off>126 OR @leave IS NULL OR ISJSON(@leave)<>1 OR LEFT(@leave,1)<>''['' THROW 53011,''Invalid tailor calendar'',1;
+   IF (SELECT COUNT(*) FROM OPENJSON(@leave))>180 OR EXISTS(SELECT 1 FROM OPENJSON(@leave) WHERE [type]<>1 OR LEN([value])<>10 OR TRY_CONVERT(date,[value],23) IS NULL OR CONVERT(varchar(10),TRY_CONVERT(date,[value],23),23)<>[value])
+     OR EXISTS(SELECT [value] FROM OPENJSON(@leave) GROUP BY [value] HAVING COUNT(*)>1) THROW 53011,''Invalid leave dates'',1;
+   IF @oldDaily=@daily AND @oldOff=@off AND COALESCE(@oldLeave,N''[]'')=@leave RETURN;
+   IF EXISTS(SELECT 1 FROM dbo.ProductionReservations WITH(HOLDLOCK) WHERE TailorId=@tailor AND WorkDate>=@today AND Status IN(1,2)
+     GROUP BY WorkDate HAVING SUM(CONVERT(int,ReservedMinutes))>@daily OR (@off&CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',WorkDate)%7)))<>0)
+     OR EXISTS(SELECT 1 FROM dbo.ProductionReservations r WITH(HOLDLOCK) JOIN OPENJSON(@leave) j ON TRY_CONVERT(date,j.[value],23)=r.WorkDate WHERE r.TailorId=@tailor AND r.WorkDate>=@today AND r.Status IN(1,2))
+     THROW 53013,''Calendar conflicts with booked work'',1;
+   UPDATE dbo.Users SET DailyWorkMinutes=@daily,WeeklyOffMask=@off,LeaveJson=@leave WHERE UserId=@tailor;
+   INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+   VALUES(@actor,128,2,@tailor,N''Tailor.Calendar'',(SELECT @oldDaily AS oldDaily,@oldOff AS oldOff,@oldLeave AS oldLeave,@daily AS newDaily,@off AS newOff,@leave AS newLeave FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
+ END
+ ELSE
+ BEGIN
+   IF @category IS NULL OR @active IS NULL OR (@minutes IS NOT NULL AND @minutes NOT BETWEEN 1 AND 1440)
+      OR NOT EXISTS(SELECT 1 FROM dbo.Categories WHERE CategoryId=@category) THROW 53011,''Invalid tailor skill'',1;
+   DECLARE @exists bit=0,@oldMinutes smallint,@oldActive bit;
+   SELECT @exists=1,@oldMinutes=MinutesPerPiece,@oldActive=IsActive FROM dbo.TailorSkills WITH(UPDLOCK,HOLDLOCK) WHERE TailorId=@tailor AND CategoryId=@category;
+   IF @exists=0 AND @active=0 RETURN;
+   IF @exists=1 AND @oldActive=@active AND (@oldMinutes=@minutes OR (@oldMinutes IS NULL AND @minutes IS NULL)) RETURN;
+   IF @exists=1 AND @oldActive=1 AND @active=0 AND EXISTS(SELECT 1 FROM dbo.ProductionReservations r WITH(HOLDLOCK) JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE r.TailorId=@tailor AND i.CategoryId=@category AND r.WorkDate>=@today AND r.Status IN(1,2)) THROW 53013,''Skill has booked work'',1;
+   IF @exists=1 UPDATE dbo.TailorSkills SET MinutesPerPiece=@minutes,IsActive=@active WHERE TailorId=@tailor AND CategoryId=@category;
+   ELSE INSERT dbo.TailorSkills(TailorId,CategoryId,MinutesPerPiece,IsActive) VALUES(@tailor,@category,@minutes,@active);
+   -- One aggregate version protects calendar and skill changes.
+   UPDATE dbo.Users SET DailyWorkMinutes=DailyWorkMinutes WHERE UserId=@tailor;
+   INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+   VALUES(@actor,129,2,@tailor,N''Tailor.Skill'',(SELECT @category AS categoryId,@oldMinutes AS oldMinutes,@oldActive AS oldActive,@minutes AS newMinutes,@active AS newActive FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
+ END;
+END;';
+
+ -- Explicit procedure grants; actor/session checks and direct ledger write denials remain in force.
+ GRANT EXECUTE ON dbo.FreshBookWalkIn TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshCollectPayment TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshRegister TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshShopSetup TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshDeliverySettings TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshDashboard TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshOrderRegister TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshPaymentOrder TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshShopHandover TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshShipmentPage TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshRecordShipment TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshShipmentStatus TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshCustomerReceipt TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshTailorMaster TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY
