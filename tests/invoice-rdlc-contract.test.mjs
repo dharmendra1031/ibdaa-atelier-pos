@@ -95,6 +95,10 @@ test("Arabic 80mm is a static RTL copy using the existing renderer and dataset",
     assert.match(arabic, /<Direction>RTL<\/Direction>/);
     assert.match(arabic, /Fields!NameAr\.Value/);
     assert.match(arabic, /Fields!ReceiptPaymentMethodAr\.Value/);
+    for (const field of ["CashierNameAr","TailorNamesAr","SizeNameAr","ColourNameAr"]) {
+        assert.ok(xsd.includes(`name="${field}"`));
+        assert.ok(arabic.includes(`Fields!${field}.Value`));
+    }
     assert.match(xsd, /name="ReceiptPaymentMethodAr"/);
     assert.match(mapper, /CurrentUICulture\.TwoLetterISOLanguageName/);
     assert.match(mapper, /Invoice80mmAr\.rdlc/);

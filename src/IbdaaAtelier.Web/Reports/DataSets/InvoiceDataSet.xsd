@@ -33,6 +33,8 @@
         <xs:element name="ShippingCharge" type="xs:string" minOccurs="0" />
         <xs:element name="ReceiptPaymentMethod" type="xs:string" minOccurs="0" />
         <xs:element name="ReceiptPaymentMethodAr" type="xs:string" minOccurs="0" />
+        <xs:element name="CashierNameAr" type="xs:string" minOccurs="0" />
+        <xs:element name="TailorNamesAr" type="xs:string" minOccurs="0" />
       </xs:sequence></xs:complexType></xs:element>
       <xs:element name="InvoiceLines"><xs:complexType><xs:sequence>
         <xs:element name="LineNumber" type="xs:int" minOccurs="1" />
@@ -45,6 +47,8 @@
         <xs:element name="SizeName" type="xs:string" minOccurs="0" />
         <xs:element name="ColourName" type="xs:string" minOccurs="0" />
         <xs:element name="LineKind" type="xs:string" minOccurs="0" />
+        <xs:element name="SizeNameAr" type="xs:string" minOccurs="0" />
+        <xs:element name="ColourNameAr" type="xs:string" minOccurs="0" />
       </xs:sequence></xs:complexType></xs:element>
       <xs:element name="InvoicePayments"><xs:complexType><xs:sequence>
         <xs:element name="PaymentId" type="xs:long" minOccurs="1" />

@@ -6,15 +6,21 @@ using IbdaaAtelier.Web.Reports.DataSets;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshShipmentPage(long OrderId,string Invoice,string Customer,string Mobile,string Country,string Address,decimal ShippingCharge,decimal Outstanding,byte OrderStatus,bool AllReady,long? ShipmentId,string? Tracking,string? Reference,decimal? Weight,int? Pieces,decimal? Cost,byte? Status,string? Version);
-public sealed record FreshReceiptLine(string Name,string NameAr,string Size,string Colour,int Quantity,decimal UnitPrice,decimal Total);
+public sealed record FreshReceiptLine(string Name,string NameAr,string Size,string Colour,int Quantity,decimal UnitPrice,decimal Total)
+{
+    public string SizeAr {get;init;}="";
+    public string ColourAr {get;init;}="";
+}
 public sealed record FreshReceiptPayment(long Id,byte Kind,byte Method,decimal Amount,DateTime At,decimal? Tendered,decimal? Change);
 public sealed record FreshReceipt(string Invoice,string Customer,string CustomerAr,string Mobile,DateTime Created,DateTime Due,decimal Subtotal,decimal Discount,decimal Shipping,decimal Total,byte Status,IReadOnlyList<FreshReceiptLine> Lines,IReadOnlyList<FreshReceiptPayment> Payments)
 {
     public FreshReceiptBrand Brand {get;init;}=FreshReceiptBrand.Default;
     public string SalesChannel {get;init;}="";
     public string CashierName {get;init;}="";
+    public string CashierNameAr {get;init;}="";
     public string VisitArea {get;init;}="";
     public string TailorNames {get;init;}="";
+    public string TailorNamesAr {get;init;}="";
     public decimal Refunded=>Payments.Where(p=>p.Kind==2).Sum(p=>p.Amount);
     public decimal Received=>Payments.Where(p=>p.Kind is 1 or 4).Sum(p=>p.Amount)-Refunded;
     public decimal Outstanding=>Status==7?0:Math.Max(0,Total-Received);
@@ -33,6 +39,8 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         header["Total"]=Money(Total);header["Paid"]=Money(Received);header["Refunded"]=Money(Refunded);header["Balance"]=Money(Outstanding);header["PaymentStatus"]=PaymentStatus;
         header["SalesChannel"]=SalesChannel;header["CashierName"]=CashierName;
         header["Location"]=Brand.Address;header["VisitArea"]=VisitArea;header["TailorNames"]=TailorNames;
+        header["CashierNameAr"]=string.IsNullOrWhiteSpace(CashierNameAr)?CashierName:CashierNameAr;
+        header["TailorNamesAr"]=string.IsNullOrWhiteSpace(TailorNamesAr)?TailorNames:TailorNamesAr;
         header["NetSubtotal"]=Money(Total-Shipping);header["ShippingCharge"]=Money(Shipping);
         var methods=Payments.Where(p=>p.Kind is 1 or 4).Select(p=>Method(p.Method).Split(" / ")[0]).Distinct().ToArray();
         header["ReceiptPaymentMethod"]=methods.Length==0?"Not recorded":string.Join(" / ",methods);
@@ -40,9 +48,9 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         header["ReceiptPaymentMethodAr"]=methodsAr.Length==0?"غير مسجل":string.Join(" / ",methodsAr);
         header["Logo"]=DBNull.Value;data.Header.Rows.Add(header);
         int n=0;
-        foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item");
-        if(Discount>0)data.Lines.Rows.Add(++n,"Order discount","خصم الطلب","",1,Money(-Discount),Money(-Discount),"","","Discount");
-        if(Shipping>0)data.Lines.Rows.Add(++n,"Delivery charge","رسوم التوصيل","",1,Money(Shipping),Money(Shipping),"","","Shipping");
+        foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item",string.IsNullOrWhiteSpace(l.SizeAr)?l.Size:l.SizeAr,string.IsNullOrWhiteSpace(l.ColourAr)?l.Colour:l.ColourAr);
+        if(Discount>0)data.Lines.Rows.Add(++n,"Order discount","خصم الطلب","",1,Money(-Discount),Money(-Discount),"","","Discount","","");
+        if(Shipping>0)data.Lines.Rows.Add(++n,"Delivery charge","رسوم التوصيل","",1,Money(Shipping),Money(Shipping),"","","Shipping","","");
         foreach(var p in Payments)data.Payments.Rows.Add(p.Id,(p.Kind==2?"REFUND ":"")+Method(p.Method),Money(p.Kind==2?-p.Amount:p.Amount),p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture),p.Tendered is decimal tender?Money(tender):"",p.Change is decimal change?Money(change):"");
         return data;
     }
@@ -129,9 +137,9 @@ public sealed partial class FreshProductService
             {
                 if(await r.ReadAsync(ct))
                 {
-                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11),SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21)};
+                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11),SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21),CashierNameAr=r.GetString(22),TailorNamesAr=r.GetString(23)};
                     await r.NextResultAsync(ct);
-                    while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)));
+                    while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)){SizeAr=r.GetString(7),ColourAr=r.GetString(8)});
                     await r.NextResultAsync(ct);
                     while(await r.ReadAsync(ct))payments.Add(new(r.GetInt64(0),r.GetByte(1),r.GetByte(2),r.GetDecimal(3),r.GetDateTime(4),r.IsDBNull(5)?null:r.GetDecimal(5),r.IsDBNull(6)?null:r.GetDecimal(6)));
                 }

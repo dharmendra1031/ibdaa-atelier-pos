@@ -27,8 +27,8 @@ await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
     await using var cmd=new SqlCommand("""
-        INSERT dbo.Users(EmployeeCode,UserName,Name,PasswordHash,Role,PermissionMask,GrantablePermissionMask)
-        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner',@hash,1,268435455,268435455);
+        INSERT dbo.Users(EmployeeCode,UserName,Name,NameAr,PasswordHash,Role,PermissionMask,GrantablePermissionMask)
+        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner',N'مالك تجريبي',@hash,1,268435455,268435455);
         """,db);
     cmd.Parameters.Add("@hash",System.Data.SqlDbType.NVarChar,512).Value=new Microsoft.AspNetCore.Identity.PasswordHasher<object>().HashPassword(new object(),password);
     owner=(int)(await cmd.ExecuteScalarAsync(ct))!;
@@ -183,6 +183,7 @@ Check(collected.Outstanding==0m,"V2 actual payment posted");
 Check((await pos.CollectAsync(actor,payKey,booking.Id,booking.GrandTotal,2,null,"CI-V2-KNET",ct)).Replayed,"V2 duplicate payment retry");
 var receipt=await pos.ReceiptAsync(actor,booking.Id,ct);
 Check(receipt?.Invoice==booking.InvoiceNumber&&receipt.Received==booking.GrandTotal&&receipt.Lines.Count==1,"V2 actual invoice source reads saved order and payment");
+Check(receipt!.CashierNameAr=="مالك تجريبي"&&receipt.Lines[0].SizeAr=="متوسط"&&receipt.Lines[0].ColourAr=="أزرق","V2 Arabic receipt reads saved size colour and cashier");
 await Reject<UnauthorizedAccessException>(()=>pos.ReceiptAsync(cashier,booking.Id,ct),"Cashier cannot print another user's invoice");
 Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid ready-made pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");
@@ -228,4 +229,5 @@ job=costPage.Rows.Single();
 var oldDue=DateOnly.FromDateTime(job.OrderDue);
 await jobs.ChangeDeliveryAsync(actor,job.Id,job.Version,oldDue,oldDue.AddDays(1),"CI revised promise",ct);
 Check((await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single().OrderDue==oldDue.AddDays(1).ToDateTime(TimeOnly.MinValue),"V2 revised delivery date persisted");
+Check((await pos.ReceiptAsync(actor,alterationBooking.Id,ct))!.TailorNamesAr=="خياط","V2 Arabic receipt reads assigned tailor");
 Console.WriteLine("V2 PRODUCTION ACCEPTANCE PASS");

@@ -36,6 +36,8 @@ foreach (System.Data.DataColumn column in data.Header.Columns)
         "ReceiptFooter" => "Thank you for visiting IBDAA Atelier / شكراً لزيارتكم",
         "SalesChannel" => "",
         "CashierName" => "",
+        "CashierNameAr" => "",
+        "TailorNamesAr" => "",
         "Location" => "Test address, Kuwait",
         "VisitArea" => "",
         "TailorNames" => "",
@@ -51,7 +53,7 @@ header["Logo"] = Convert.FromBase64String(
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABHUlEQVR42u3bvQnCQBjG8cuR0oAgYmXhAqYVXMHaEdI5gaXYOoBzuIAjmM5OsBYERbGKAxhzuWjg3rv/W4Z8vb978kG4REVRqJBLq8ALAAACr7jJRlmSOnvn3N4Okc36kc1TwOXGm0JoH5u3OV9jAqQ1bpsGngK+j76pD+1786Z+uARCGP2qvkgAAAAAAAAAAAAAAAAAABBkxW0fYJ3vVH80/Hk/r8dTLQYTEgAAAMLuAcvxrHR5p9dVm9P+Y/lqOlfn/EgCAAAAAAAAAAAAAAAAAAAAAABA8PeAb3W/XFWWpCQAAAAAcA/Adsq5lCrriwTYaPk2+sYE+ILAdPmKqv3LjMT5w3USrP+5M2nNWyVAShpa/WuMN0EAAPCu3ksZVtkJgHPYAAAAAElFTkSuQmCC");
 data.Header.Rows.Add(header);
 data.Lines.Rows.Add(1, "Long dress alteration with custom sleeves", "تعديل فستان بأكمام مخصصة",
-    "Size: XL\nChest / الصدر: 100 cm\nWaist / الخصر: 85 cm", 2, "40.000", "80.000", "XL", "", "Item");
+    "Size: XL\nChest / الصدر: 100 cm\nWaist / الخصر: 85 cm", 2, "40.000", "80.000", "XL", "", "Item", "كبير", "");
 data.Payments.Rows.Add(1L, "Cash", "10.000", "11-11-2026 10:00", "15.000", "5.000");
 data.Payments.Rows.Add(2L, "WAMD", "5.000", "11-11-2026 10:01", "", "");
 data.Payments.Rows.Add(3L, "KNET", "10.000", "11-11-2026 10:02", "", "");
@@ -87,7 +89,7 @@ foreach (var name in new[] { "InvoiceA4.rdlc", "Invoice80mm.rdlc", "Invoice80mmA
 var created = new DateTime(2026, 12, 7, 7, 30, 0, DateTimeKind.Utc);
 var fresh = new FreshReceipt("IBD-S-CI-TEST", "Synthetic customer", "عميل تجريبي",
     "00000000", created, created.AddDays(5), 80.000m, 5.000m, 2.500m, 77.500m, 1,
-    new[] { new FreshReceiptLine("Test garment", "ملابس تجريبية", "XL", "Blue", 2, 40.000m, 80.000m) },
+    new[] { new FreshReceiptLine("Test garment", "ملابس تجريبية", "XL", "Blue", 2, 40.000m, 80.000m){SizeAr="كبير",ColourAr="أزرق"} },
     new[] {
         new FreshReceiptPayment(1, 1, 1, 20.000m, created, 25.000m, 5.000m),
         new FreshReceiptPayment(2, 1, 2, 10.000m, created, null, null),
@@ -170,10 +172,11 @@ try
     System.Globalization.CultureInfo.CurrentUICulture=System.Globalization.CultureInfo.GetCultureInfo("ar-KW");
     foreach(var channel in new[]{"S","H","W"})
     {
-        var sample=fresh with {Invoice=$"IBD-{channel}-00101",SalesChannel=channel=="S"?"Shop":channel=="H"?"Home Visit":"Website",CashierName="أمين الصندوق",VisitArea="الكويت",TailorNames="خياط تجريبي"};
+        var sample=fresh with {Invoice=$"IBD-{channel}-00101",SalesChannel=channel=="S"?"Shop":channel=="H"?"Home Visit":"Website",CashierName="Cashier",CashierNameAr="أمين الصندوق",VisitArea="الكويت",TailorNames="Tailor",TailorNamesAr="خياط تجريبي"};
         using var mapped=sample.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd"));
         if((string)mapped.Header.Rows[0]["ReceiptPaymentMethodAr"]!="نقداً / KNET"||(string)mapped.Header.Rows[0]["Total"]!="77.500")
             throw new Exception("Arabic dataset mismatch.");
+        if((string)mapped.Header.Rows[0]["CashierNameAr"]!="أمين الصندوق"||(string)mapped.Header.Rows[0]["TailorNamesAr"]!="خياط تجريبي"||(string)mapped.Lines.Rows[0]["SizeNameAr"]!="كبير"||(string)mapped.Lines.Rows[0]["ColourNameAr"]!="أزرق")throw new Exception("Arabic saved names missing.");
         var pdf=InvoiceReportService.RenderPdf(mapped,"80mm",Directory.GetParent(root)!.FullName);
         if(pdf.Length<500||System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0,4))!="%PDF")throw new Exception("Arabic PDF failed: "+channel);
         var pages=System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(pdf),@"/Type\s*/Page\b").Count;

@@ -619,9 +619,12 @@ BEGIN
  CASE o.SalesChannel WHEN 1 THEN N''Shop'' WHEN 2 THEN N''Home Visit'' WHEN 3 THEN N''Website'' ELSE N'''' END,
  COALESCE(u.Name,N''''),CASE WHEN o.SalesChannel=2 THEN COALESCE(JSON_VALUE(o.DeliveryAddressJson,''$.area''),N'''') ELSE N'''' END,
  COALESCE((SELECT STRING_AGG(CONVERT(nvarchar(max),t.Name),N'', '') WITHIN GROUP (ORDER BY t.Name)
- FROM (SELECT DISTINCT tu.Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N'''')
+ FROM (SELECT DISTINCT tu.Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N''''),
+ COALESCE(NULLIF(LTRIM(RTRIM(u.NameAr)),N''''),u.Name,N''''),
+ COALESCE((SELECT STRING_AGG(CONVERT(nvarchar(max),t.Name),N'', '') WITHIN GROUP (ORDER BY t.Name)
+ FROM (SELECT DISTINCT COALESCE(NULLIF(LTRIM(RTRIM(tu.NameAr)),N''''),tu.Name) AS Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N'''')
  FROM dbo.Orders o LEFT JOIN dbo.ShopSettings s ON s.SettingsId=1 LEFT JOIN dbo.Users u ON u.UserId=o.CashierId WHERE o.OrderId=@order;
- SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,UnitPrice,LineTotal FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
+ SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,UnitPrice,LineTotal,COALESCE(SizeNameAr,N''''),COALESCE(ColorNameAr,N'''') FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
  SELECT TransactionId,TransactionType,PaymentMethod,Amount,CreatedAtUtc,TenderedAmount,ChangeAmount FROM dbo.FinancialTransactions WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
 END;';
 
