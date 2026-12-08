@@ -1,7 +1,4 @@
 using System.Globalization;
-using Microsoft.AspNetCore.Mvc.ApplicationParts;
-using Microsoft.AspNetCore.Mvc.Controllers;
-using IbdaaAtelier.Web.Controllers;
 using IbdaaAtelier.Web.Data.Fresh;
 using IbdaaAtelier.Web.Services;
 using Microsoft.AspNetCore.Localization;
@@ -10,9 +7,7 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Only the current controllers are exposed until the obsolete source is removed.
-builder.Services.AddControllersWithViews().ConfigureApplicationPartManager(manager =>
-    manager.FeatureProviders.Add(new CurrentControllerFeatureProvider()));
+builder.Services.AddControllersWithViews();
 builder.Services.AddScoped<ProductImageFiles>();
 
 // Package-relative image storage survives extracting the application to a new folder.
@@ -103,29 +98,3 @@ app.UseAuthorization();
 
 app.MapControllers();
 app.Run();
-
-internal sealed class CurrentControllerFeatureProvider : IApplicationFeatureProvider<ControllerFeature>
-{
-    private static readonly HashSet<Type> Allowed = new()
-    {
-        typeof(FreshAuthController),
-        typeof(FreshCustomersController),
-        typeof(FreshInventoryController),
-        typeof(FreshJobCardsController),
-        typeof(FreshMaterialsController),
-        typeof(FreshPosController),
-        typeof(FreshProductMaterialsController),
-        typeof(FreshProductsController),
-        typeof(FreshPurchasesController),
-        typeof(FreshTailorsController)
-    };
-
-    public void PopulateFeature(IEnumerable<ApplicationPart> parts, ControllerFeature feature)
-    {
-        for (int i = feature.Controllers.Count - 1; i >= 0; i--)
-        {
-            if (!Allowed.Contains(feature.Controllers[i].AsType()))
-                feature.Controllers.RemoveAt(i);
-        }
-    }
-}

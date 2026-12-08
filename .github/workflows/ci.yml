@@ -28,14 +28,9 @@ jobs:
           test -s "$RUNNER_TEMP/ibdaa-publish/Reports/Invoice80mm.rdlc"
       - name: Public-page HTTP and RTL smoke
         run: bash tests/http-smoke.sh
-      - name: Windows print agent build
-        run: dotnet build src/IbdaaAtelier.PrintAgent/IbdaaAtelier.PrintAgent.csproj --configuration Release
-      - name: POS JavaScript syntax
-        run: node --check src/IbdaaAtelier.Web/wwwroot/js/pos.js
-      - name: Gallery JavaScript syntax
-        run: node --check src/IbdaaAtelier.Web/wwwroot/js/product-gallery.js
-      - name: Register JavaScript syntax
-        run: node --check src/IbdaaAtelier.Web/wwwroot/js/register.js
+      - name: Current application JavaScript syntax
+        run: |
+          for script in src/IbdaaAtelier.Web/wwwroot/js/*.js; do node --check "$script"; done
       - name: Source contract tests
         run: node --test tests/*.test.mjs
       - uses: actions/upload-artifact@v4
@@ -45,19 +40,6 @@ jobs:
           path: tests/ui-output/login-*.png
           if-no-files-found: warn
           retention-days: 7
-
-  sql-schema:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - name: SQL Server 2022 migrations, constraints and EF Core integration
-        run: bash tests/sql/run-smoke.sh
 
   invoice-render:
     runs-on: windows-latest

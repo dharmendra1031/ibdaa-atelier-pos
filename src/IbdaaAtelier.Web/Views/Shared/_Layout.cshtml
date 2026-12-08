@@ -3,25 +3,10 @@
     var isArabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
     var authenticated = User.Identity?.IsAuthenticated == true;
     var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
-    var fresh = Context.Request.Path.StartsWithSegments("/FreshAuth");
     var jobCard = controller == "FreshJobCards";
-    var freshActor = fresh ? IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) : null;
+    var freshActor = IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User);
     var freshWorkspace = freshActor is not null;
     var freshBilling = freshWorkspace && controller == "FreshPos" && ViewContext.RouteData.Values["action"]?.ToString() == "Booking";
-    var currentUrl = $"{Context.Request.Path}{Context.Request.QueryString}";
-    var areaLabel = controller switch
-    {
-        "Admin" => isArabic ? "لوحة التحكم" : "Dashboard",
-        "Pos" => isArabic ? "نقطة البيع" : "POS billing",
-        "Orders" or "Payments" or "Refunds" or "OrderStatus" => isArabic ? "الطلبات" : "Orders",
-        "Customers" => isArabic ? "العملاء" : "Customers",
-        "Categories" => isArabic ? "الفئات" : "Categories",
-        "Products" or "ProductImages" or "ProductSetup" => isArabic ? "المنتجات" : "Products",
-        "Services" => isArabic ? "خدمات التعديل" : "Alteration services",
-        "Users" => isArabic ? "المستخدمون" : "Users",
-        "ShopSettings" => isArabic ? "إعدادات المتجر" : "Shop settings",
-        _ => isArabic ? "الرئيسية" : "Overview"
-    };
 }
 <!DOCTYPE html>
 <html lang="@(isArabic ? "ar" : "en")" dir="@(isArabic ? "rtl" : "ltr")">
@@ -39,43 +24,17 @@
     }
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
 </head>
-<body data-atelier-theme="@(fresh ? "website" : "legacy")" class="@(freshWorkspace ? (freshBilling ? "fresh-workspace-page fresh-billing-page" : "fresh-workspace-page") : controller == "Pos" ? "pos-page" : (controller == "Auth" || fresh) ? "auth-page" : "admin-page")">
+<body data-atelier-theme="website" class="@(freshWorkspace ? (freshBilling ? "fresh-workspace-page fresh-billing-page" : "fresh-workspace-page") : "auth-page")">
     <a class="visually-hidden-focusable skip-link" href="#mainContent">@(isArabic ? "الانتقال إلى المحتوى" : "Skip to content")</a>
     <header class="site-header">
-        <div class="container-xxl d-flex align-items-center justify-content-between gap-3 @(authenticated && controller == "Pos" ? "pos-header-inner" : "")">
+        <div class="container-xxl d-flex align-items-center justify-content-between gap-3">
             <a class="brand d-inline-flex align-items-center gap-2 text-decoration-none"
-               asp-controller="@(fresh ? "FreshAuth" : User.IsInRole("Admin") ? "Admin" : User.IsInRole("Cashier") ? "Pos" : "Home")" asp-action="@(fresh ? "Workspace" : "Index")" aria-label="IBDAA Atelier">
+               asp-controller="FreshAuth" asp-action="Workspace" aria-label="IBDAA Atelier">
                 <span class="brand-mark" aria-hidden="true">IA</span>
                 <span class="brand-copy">IBDAA <strong>ATELIER</strong><small>@(isArabic ? "تصميم · خياطة · تعديلات" : "Fashion · Tailoring · Alteration")</small></span>
             </a>
-            @if (authenticated && controller == "Pos")
-            {
-                <span class="workspace-header-title pos-header-title">@(isArabic ? "نقطة البيع" : "POS Billing")</span>
-            }
-            else if (authenticated && controller == "Admin")
-            {
-                <span class="workspace-header-title admin-header-title">@(isArabic ? "لوحة الإدارة" : "Admin Dashboard")</span>
-            }
-            <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end @(authenticated && controller == "Pos" ? "pos-header-actions" : "")">
-                @if (authenticated && controller == "Pos" && User.IsInRole("Cashier"))
-                {
-                    <details class="pos-quick-menu">
-                        <summary class="btn btn-outline-secondary btn-sm">@(isArabic ? "القائمة" : "Menu")</summary>
-                        <nav class="pos-quick-menu-links" aria-label="@(isArabic ? "روابط أمين الصندوق" : "Cashier shortcuts")">
-                            <a asp-controller="Orders" asp-action="Index">@(isArabic ? "الفواتير والطلبات" : "Orders & invoices")</a>
-                            <a asp-controller="Register" asp-action="Index">@(isArabic ? "الصندوق" : "Cash register")</a>
-                            <a asp-controller="Customers" asp-action="Index">@(isArabic ? "العملاء" : "Customers")</a>
-                        </nav>
-                    </details>
-                    <div class="pos-header-account" aria-label="@(isArabic ? "حساب أمين الصندوق" : "Cashier account")">
-                        <span class="pos-header-avatar" aria-hidden="true">@(string.IsNullOrEmpty(User.Identity?.Name) ? "C" : User.Identity.Name[..1].ToUpperInvariant())</span>
-                        <span class="pos-header-account-copy">
-                            <strong>@(isArabic ? "أمين الصندوق" : "Cashier")</strong>
-                            <small>@User.Identity?.Name</small>
-                        </span>
-                    </div>
-                }
-                else if (authenticated)
+            <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
+                @if (authenticated)
                 {
                     <span class="workspace-user d-none d-sm-inline">@User.Identity?.Name</span>
                 }
@@ -83,8 +42,7 @@
                 {
                     <a id="pos-header-orders" asp-controller="FreshPos" asp-action="Orders" class="btn btn-outline-primary btn-sm">@(isArabic ? "الطلبات والمدفوعات" : "Orders & payments")</a>
                 }
-                <form class="m-0" method="post" asp-controller="@(fresh ? "FreshAuth" : "Language")" asp-action="@(fresh ? "SetLanguage" : "Set")" asp-antiforgery="true">
-                    <input type="hidden" name="returnUrl" value="@currentUrl" />
+                <form class="m-0" method="post" asp-controller="FreshAuth" asp-action="SetLanguage" asp-antiforgery="true">
                     <button class="btn language-button btn-sm" type="submit" name="culture"
                             value="@(isArabic ? "en-US" : "ar-KW")"
                             aria-label="@(isArabic ? "Switch to English" : "التبديل إلى العربية")">
@@ -93,13 +51,13 @@
                 </form>
                 @if (authenticated)
                 {
-                    <form class="m-0" method="post" asp-controller="@(fresh ? "FreshAuth" : "Auth")" asp-action="Logout" asp-antiforgery="true">
+                    <form class="m-0" method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
                         <button class="btn btn-outline-secondary btn-sm" type="submit">@(isArabic ? "خروج" : "Sign out")</button>
                     </form>
                 }
                 else
                 {
-                    <a class="btn btn-outline-primary btn-sm" asp-controller="@(fresh ? "FreshAuth" : "Auth")" asp-action="Login">@(isArabic ? "دخول" : "Sign in")</a>
+                    <a class="btn btn-outline-primary btn-sm" asp-controller="FreshAuth" asp-action="Login">@(isArabic ? "دخول" : "Sign in")</a>
                 }
             </div>
         </div>
@@ -120,55 +78,18 @@
             </div>
         </div>
     }
-    else if (authenticated && !fresh)
-    {
-        <div class="container-xxl app-layout @(controller == "Pos" ? "pos-app-layout" : "")">
-            @if (controller != "Pos")
-            {
-                <aside class="app-sidebar" aria-label="@(isArabic ? "تنقل المتجر" : "Shop navigation")">
-                    <partial name="_Navigation" />
-                    @if (User.IsInRole("Admin"))
-                    {
-                        <div class="sidebar-keifac-credit"><partial name="_KeifacCredit" /></div>
-                    }
-                </aside>
-            }
-            <div class="app-workspace">
-                @if (controller != "Pos")
-                {
-                    <details class="mobile-menu mb-3">
-                        <summary>@(isArabic ? "القائمة والأقسام" : "Menu & sections")</summary>
-                        <partial name="_Navigation" />
-                    </details>
-                    <nav aria-label="Breadcrumb" class="workspace-breadcrumb mb-3">
-                        <span>IBDAA ATELIER</span><span aria-hidden="true">/</span><span aria-current="page">@areaLabel</span>
-                    </nav>
-                }
-                <main id="mainContent" class="page-shell">
-                    @RenderBody()
-                </main>
-            </div>
-        </div>
-    }
     else
     {
         <main id="mainContent" class="page-shell container-xxl">
             @RenderBody()
         </main>
     }
-    @if (controller != "Pos")
-    {
         <footer class="site-footer">
             <div class="container-xxl d-flex justify-content-between align-items-center flex-wrap gap-2">
                 <span>© @DateTime.UtcNow.Year IBDAA Atelier</span>
                 <span>@(jobCard ? (isArabic ? "العربية / الإنجليزية" : "English / Arabic") : (isArabic ? "الدينار الكويتي · العربية / الإنجليزية" : "KWD · English / Arabic"))</span>
             </div>
         </footer>
-    }
-    @if (authenticated && controller is "Users" or "Services" or "Customers" or "Categories")
-    {
-        <script src="~/js/admin-forms.js" asp-append-version="true" defer></script>
-    }
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

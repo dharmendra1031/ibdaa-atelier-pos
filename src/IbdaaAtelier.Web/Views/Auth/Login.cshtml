@@ -3,7 +3,6 @@
 @{
     var isArabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
     ViewData["Title"] = isArabic ? "تسجيل الدخول" : "Sign in";
-    var fresh = ViewContext.RouteData.Values["controller"]?.ToString() == "FreshAuth";
 }
 <section class="auth-wrap">
     <div class="auth-showcase" aria-hidden="true">
@@ -22,8 +21,7 @@
     </div>
     <div class="card border-0 auth-card">
         <div class="card-body p-4 p-md-5">
-            <form class="login-language-switch" asp-controller="@(fresh ? "FreshAuth" : "Language")" asp-action="@(fresh ? "SetLanguage" : "Set")" method="post" asp-antiforgery="true">
-                <input type="hidden" name="returnUrl" value="@($"{Context.Request.Path}{Context.Request.QueryString}")" />
+            <form class="login-language-switch" asp-controller="FreshAuth" asp-action="SetLanguage" method="post" asp-antiforgery="true">
                 <button type="submit" name="culture" class="btn btn-outline-primary btn-sm" value="@(isArabic ? "en-US" : "ar-KW")">
                     @(isArabic ? "English" : "العربية")
                 </button>
@@ -31,7 +29,7 @@
             <span class="eyebrow">@(isArabic ? "إبداع أتيليه · دخول آمن" : "IBDAA ATELIER · SECURE ACCESS")</span>
             <h1 class="h2 mt-3 mb-2">@(isArabic ? "تسجيل الدخول إلى إبداع أتيليه" : "Sign In to IBDAA Atelier")</h1>
             <p class="text-secondary mb-4">@(isArabic ? "سجّل الدخول للوصول إلى مساحة العمل المخصصة لك." : "Access your workspace to manage your shop.")</p>
-            <form id="loginForm" asp-controller="@(fresh ? "FreshAuth" : "Auth")" asp-action="Login" method="post" asp-antiforgery="true">
+            <form id="loginForm" asp-controller="FreshAuth" asp-action="Login" method="post" asp-antiforgery="true">
                 <input asp-for="ReturnUrl" type="hidden" />
                 <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
                 <div class="mb-3">

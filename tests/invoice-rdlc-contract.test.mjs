@@ -7,7 +7,8 @@ const a4 = read("src/IbdaaAtelier.Web/Reports/InvoiceA4.rdlc");
 const receipt = read("src/IbdaaAtelier.Web/Reports/Invoice80mm.rdlc");
 const xsd = read("src/IbdaaAtelier.Web/Reports/DataSets/InvoiceDataSet.xsd");
 const mapper = read("src/IbdaaAtelier.Web/Services/InvoiceReportService.cs");
-const endpoint = read("src/IbdaaAtelier.Web/Controllers/InvoicesController.cs");
+const endpoint = read("src/IbdaaAtelier.Web/Controllers/FreshPosController.cs");
+const fulfillment = read("src/IbdaaAtelier.Web/Data/Fresh/FreshSalesFulfillment.cs");
 const ci = read(".github/workflows/ci.yml");
 
 test("separate A4 and 80mm RDLC layouts use the same XSD-defined data sources", () => {
@@ -25,15 +26,14 @@ test("separate A4 and 80mm RDLC layouts use the same XSD-defined data sources", 
     assert.match(xsd, /name="InvoicePayments"/);
 });
 
-test("invoice is mapped from saved item measurements, ledger transactions and shop image path", () => {
-    assert.match(mapper, /db\.OrderItems\.AsNoTracking/);
-    assert.match(mapper, /db\.OrderItemMeasurements\.AsNoTracking/);
-    assert.match(mapper, /db\.OrderPayments\.AsNoTracking/);
-    assert.match(mapper, /db\.OrderRefunds\.AsNoTracking/);
-    assert.match(mapper, /StartsWith\("\/uploads\/shop\/"/);
+test("current receipt uses saved receipt data, permission checks and the RDLC renderer", () => {
+    assert.match(fulfillment, /dbo\.FreshCustomerReceipt/);
+    assert.match(fulfillment, /InvoiceDataSet Prepare/);
+    assert.match(fulfillment, /CanPrintReceipt/);
     assert.match(mapper, /DataSources\.Add\(new ReportDataSource/);
     assert.match(mapper, /report\.Render\("PDF"\)/);
-    assert.match(endpoint, /Authorize\(Roles = "Admin,Cashier"\)/);
+    assert.match(endpoint, /CanPrintReceipt/);
+    assert.match(endpoint, /InvoiceReportService\.RenderPdf/);
 });
 
 test("Windows CI attempts real RDLC PDF rendering, not just source checks", () => {
@@ -46,18 +46,10 @@ test("Windows CI attempts real RDLC PDF rendering, not just source checks", () =
 });
 
 test("invoice uses one number, settings branding and typed payment/change fields", () => {
-    const settings = read("src/IbdaaAtelier.Web/Models/Masters/ShopSettings.cs");
-    const snapshot = read("src/IbdaaAtelier.Web/Models/Orders/OrderInvoiceSnapshot.cs");
-    const controller = read("src/IbdaaAtelier.Web/Controllers/ShopSettingsController.cs");
-    const preview = read("src/IbdaaAtelier.Web/Views/Invoices/Index.cshtml");
+    const preview = read("src/IbdaaAtelier.Web/Views/FreshPos/Receipt.cshtml");
     const invoiceSmoke = read("tests/InvoiceSmoke/Program.cs");
-    assert.match(settings, /ReceiptFooter/);
-    assert.match(snapshot, /ReceiptFooter/);
-    assert.match(controller, /settings\.ReceiptFooter =/);
-    assert.match(mapper, /savedBrand\?\.ReceiptFooter \?\? shop\?\.ReceiptFooter/);
-    assert.match(mapper, /payment\.Change > 0m/);
-    assert.match(mapper, /payment\.Method == "Card" \? "WAMD"/);
-    assert.match(mapper, /payment\.PaymentId/);
+    assert.match(fulfillment, /Brand\.Footer/);
+    assert.match(fulfillment, /header\["OrderNumber"\]=Invoice/);
     assert.match(xsd, /name="PaymentStatus"/);
     assert.match(xsd, /name="ReceiptFooter"/);
     assert.match(xsd, /name="PaymentId" type="xs:long"/);

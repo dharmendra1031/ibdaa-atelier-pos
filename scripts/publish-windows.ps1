@@ -50,11 +50,9 @@ if ([string]::IsNullOrWhiteSpace($config.FreshAuth.NationalIdKey)) {
 } elseif ($config.FreshAuth.NationalIdKey -cnotmatch '^[0-9a-fA-F]{64}$') {
     Write-Warning 'National ID writes disabled: configured key is invalid. Restore the original key when available.'
 }
-# Drop obsolete manual counter setting from copied installations.
-$config.FreshAuth.PSObject.Properties.Remove('PosTerminalCode')
-if ($null -ne $config.FreshAuth.PSObject.Properties['Enabled'] -or
-    $null -ne $config.FreshAuth.PSObject.Properties['FreshOnly']) {
-    throw 'Remove retired mode switches from the private settings before packaging.'
+# Remove obsolete settings copied from older installations.
+foreach ($name in @('PosTerminalCode','Enabled','FreshOnly')) {
+    $config.FreshAuth.PSObject.Properties.Remove($name)
 }
 if (!(Get-ChildItem -LiteralPath $imagesPath -File -Recurse | Select-Object -First 1)) {
     throw 'ProductImages is empty. Supply the existing original image directory.'
