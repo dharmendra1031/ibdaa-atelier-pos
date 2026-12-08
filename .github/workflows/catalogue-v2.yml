@@ -4,6 +4,7 @@ on:
     branches: [development]
     paths:
       - 'database/catalogue-v2.sql'
+      - 'database/application-v2.sql'
       - 'tests/catalogue-v2/**'
       - '.github/workflows/catalogue-v2.yml'
   workflow_dispatch:
@@ -40,3 +41,5 @@ jobs:
           docker cp tests/catalogue-v2/acceptance.sql catalogue-v2-ci:/tmp/acceptance.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/catalogue-v2.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/acceptance.sql
+          docker cp database/application-v2.sql catalogue-v2-ci:/tmp/application-v2.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/application-v2.sql
