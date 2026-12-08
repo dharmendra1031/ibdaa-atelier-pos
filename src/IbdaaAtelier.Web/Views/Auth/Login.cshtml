@@ -29,7 +29,7 @@
             <span class="eyebrow">@(isArabic ? "إبداع أتيليه · دخول آمن" : "IBDAA ATELIER · SECURE ACCESS")</span>
             <h1 class="h2 mt-3 mb-2">@(isArabic ? "تسجيل الدخول إلى إبداع أتيليه" : "Sign In to IBDAA Atelier")</h1>
             <p class="text-secondary mb-4">@(isArabic ? "سجّل الدخول للوصول إلى مساحة العمل المخصصة لك." : "Access your workspace to manage your shop.")</p>
-            <form id="loginForm" asp-controller="Auth" asp-action="Login" method="post" asp-antiforgery="true">
+            <form id="loginForm" asp-controller="Auth" asp-action="Login" method="post" asp-antiforgery="true" data-native-submit="true">
                 <input asp-for="ReturnUrl" type="hidden" />
                 <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
                 <div class="mb-3">

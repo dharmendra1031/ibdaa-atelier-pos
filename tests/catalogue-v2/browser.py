@@ -46,11 +46,20 @@ with sync_playwright() as pw:
     def select_field(section_locator, label):
         return section_locator.locator("label").filter(has=page.locator("span.form-label").get_by_text(label, exact=True)).locator("select")
     goto("/login")
-    token = page.locator("#loginForm input[name=__RequestVerificationToken]").input_value()
-    result = ctx.request.post(BASE + "/login", form={
-        "UserName": "catalogue-owner", "Password": os.environ["IBDAA_CATALOGUE_CI_LOGIN"],
-        "__RequestVerificationToken": token}, max_redirects=0)
-    assert result.status == 302, "Real owner authentication failed"
+    # Native login: inline error on failure; direct navigation on success, without feedback dialogs.
+    page.locator("#UserName").fill("catalogue-owner")
+    page.locator("#Password").fill("CI-invalid-password")
+    page.locator("#loginForm button[type=submit]").click()
+    expect(page.locator("#loginForm [data-valmsg-summary=true]")).to_contain_text("Invalid username or password.")
+    expect(page).to_have_url(BASE + "/login")
+    expect(page.locator("#Password")).to_have_value("")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    page.locator("#UserName").fill("catalogue-owner")
+    page.locator("#Password").fill(os.environ["IBDAA_CATALOGUE_CI_LOGIN"])
+    page.locator("#loginForm button[type=submit]").click()
+    expect(page).to_have_url(BASE + "/dashboard", timeout=15000)
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    print("PASS: native login inline error and direct dashboard without extra popup")
     goto("/users?create=true")
     editor = page.locator('[data-user-editor="true"]')
     expect(editor).to_be_visible()
