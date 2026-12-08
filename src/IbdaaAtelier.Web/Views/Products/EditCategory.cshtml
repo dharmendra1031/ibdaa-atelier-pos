@@ -1,8 +1,0 @@
-@model IbdaaAtelier.Web.Data.Fresh.FreshCategoryEditForm
-@using System.Globalization
-@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"تعديل الفئة":"Edit category";}
-<section class="card p-3">
-<h1 class="h3">@ViewData["Title"]</h1>
-<p class="text-secondary">@(ar?"تعديل اسم الفئة غير النشطة فقط. النوع والفئة الأصلية لا يتغيران.":"Rename an inactive category. Its type and parent remain unchanged.")</p>
-<partial name="_CategoryForm" model="Model"/>
-</section>

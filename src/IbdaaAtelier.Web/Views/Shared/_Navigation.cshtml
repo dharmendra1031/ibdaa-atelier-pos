@@ -45,18 +45,13 @@
 </details>
 }
 @if(catalogue){
-<details class="workspace-nav-group task-nav-group" data-nav-group="products" open="@(current=="Products"&&(action=="Index"||action=="ReadyMade"||action=="TailoringProducts"||action=="AlterationReview"||action=="Detail"||action=="Create"||action=="Edit"))">
-<summary class="workspace-nav-link">@T("Products & Services","المنتجات والخدمات")</summary>
-<div class="task-nav-children">
-<a class="workspace-nav-link @Active("Products","TailoringProducts")" data-module="products" asp-controller="Products" asp-action="TailoringProducts">@T("Tailoring Products","منتجات التفصيل")</a>
-<a class="workspace-nav-link @Active("Products","ReadyMade")" data-module="ready-made" asp-controller="Products" asp-action="ReadyMade">@T("Ready-made Products","الملابس الجاهزة")</a>
-<a class="workspace-nav-link @Active("Products","AlterationReview")" data-module="alterations" asp-controller="Products" asp-action="AlterationReview">@T("Alteration Services","خدمات التعديل")</a>
-</div></details>}
-@if(catalogue||staff||settings){
+<a class="workspace-nav-link @Active("Products","Index","Create","Edit")" data-module="products" asp-controller="Products" asp-action="Index">@T("Products","المنتجات")</a>
+<a class="workspace-nav-link @Active("Products","Categories","CreateCategory","EditCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>
+}
+@if(staff||settings){
 <details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@(current=="Products"||(current=="Auth"&&action=="Staff"))">
 <summary class="workspace-nav-link">@T("Settings","الإعدادات")</summary>
 <div class="task-nav-children">
-@if(catalogue){<a class="workspace-nav-link @Active("Products","Categories","CreateCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>}
 @if(staff){<a class="workspace-nav-link @Active("Auth","Staff")" data-module="staff" asp-controller="Auth" asp-action="Staff">@T("Users & Permissions","المستخدمون والصلاحيات")</a>}
 @if(settings){<a class="workspace-nav-link @Active("Products","ShopProfile")" data-module="shop" asp-controller="Products" asp-action="ShopProfile">@T("Shop Details","بيانات المتجر")</a><a class="workspace-nav-link @Active("Products","DeliverySettings")" data-module="delivery-settings" asp-controller="Products" asp-action="DeliverySettings">@T("Delivery & Calendar","التوصيل والتقويم")</a>}
 </div>

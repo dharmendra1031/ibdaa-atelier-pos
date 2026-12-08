@@ -1,5 +1,6 @@
 using System.Globalization;
 using IbdaaAtelier.Web.Data.Fresh;
+using IbdaaAtelier.Web.Data.Catalogue;
 using IbdaaAtelier.Web.Services;
 using Microsoft.AspNetCore.Localization;
 using Microsoft.AspNetCore.RateLimiting;
@@ -30,6 +31,8 @@ builder.Services.AddSingleton(new FreshAccountLifecycleService(connection));
 builder.Services.AddSingleton(new FreshUserService(connection));
 builder.Services.AddSingleton(new FreshCustomerService(connection, new FreshNationalIdProtector(nationalIdKey)));
 builder.Services.AddSingleton(new FreshProductService(connection));
+builder.Services.AddSingleton(new CategoryService(connection));
+builder.Services.AddSingleton(new ProductService(connection));
 builder.Services.AddSingleton(new FreshJobCardService(connection));
 builder.Services.AddAuthentication(FreshHttpSession.Scheme)
     .AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
