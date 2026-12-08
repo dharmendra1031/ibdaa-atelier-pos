@@ -19,20 +19,20 @@
         if(opts.min!=null)n.min=opts.min;
         if(opts.step)n.step=opts.step;
         n.required=!!opts.required;n.readOnly=!!opts.readOnly;
-        n.addEventListener("input",()=>{obj[key]=opts.type==="number"?(n.value===""?null:n.valueAsNumber):n.value;if(opts.change)opts.change();});
+        n.addEventListener("input",()=>{obj[key]=opts.type==="number"?(n.value===""?null:n.valueAsNumber):n.value;delete obj._templateCategory;if(opts.change)opts.change();});
         return wrap(parent,title,n);
     };
     const check=(parent,title,obj,key,change)=>{
         const n=el("label","col-12 col-md-6 d-flex gap-2 align-items-center");
         const c=el("input","form-check-input");c.type="checkbox";c.checked=!!obj[key];
-        c.addEventListener("change",()=>{obj[key]=c.checked;if(change)change();});
+        c.addEventListener("change",()=>{obj[key]=c.checked;delete obj._templateCategory;if(change)change();});
         n.append(c,el("span","",title));parent.append(n);
     };
     const select=(parent,title,obj,key,options,change)=>{
         const n=el("select","form-select");
         for(const [value,label] of options){const o=el("option","",label);o.value=value==null?"":String(value);n.append(o);}
         n.value=String(obj[key]??"");
-        n.addEventListener("change",()=>{obj[key]=n.value===""?null:Number(n.value);if(change)change();});
+        n.addEventListener("change",()=>{obj[key]=n.value===""?null:Number(n.value);delete obj._templateCategory;if(change)change();});
         return wrap(parent,title,n);
     };
     const button=(parent,text,fn)=>{const b=el("button","btn btn-sm btn-outline-primary",text);b.type="button";b.addEventListener("click",fn);parent.append(b);return b;};
@@ -80,7 +80,7 @@
         for(const item of defaults){
             if(form.measurements.some(x=>x.measurementId===item.measurementId||
                 (x.code||"").toUpperCase()===item.code.toUpperCase()))continue;
-            const copy={...item,displayOrder:form.measurements.length};keyFor(copy);form.measurements.push(copy);
+            const copy={...item,displayOrder:form.measurements.length,_templateCategory:form.categoryId};keyFor(copy);form.measurements.push(copy);
         }
     }
     function renderMeasurements(){
@@ -139,7 +139,7 @@
     function render(){
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
-            select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{if(!form.id&&form.measurements.length===0)applyDefaults();refresh();}).required=true;
+            select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{if(!form.id){form.measurements=form.measurements.filter(x=>!x._templateCategory||x._templateCategory===form.categoryId);applyDefaults();}refresh();}).required=true;
             select(basic,tr("Product type","نوع المنتج"),form,"type",[[1,tr("Ready-made","جاهز")],[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]],()=>{if(form.type===1)form.productionMinutes=null;if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}refresh();});
             input(basic,tr("Product code","رمز المنتج"),form,"code",{...text(30),readOnly:!!form.id});
         }
@@ -159,7 +159,7 @@
         if(product&&form.type!==3)renderChart();
         if(product){
             const sec=section(tr("Existing photos","الصور الحالية"));
-            for(const image of form.images){const row=grid(sec);row.append(el("div","col-12 text-break",image.path));input(row,tr("Display order","الترتيب"),image,"displayOrder",number);check(row,tr("Active","نشط"),image,"isActive",()=>{if(!image.isActive)image.isPrimary=false;refresh();});check(row,tr("Primary photo","الصورة الرئيسية"),image,"isPrimary",()=>{if(image.isPrimary){image.isActive=true;for(const other of form.images)if(other!==image)other.isPrimary=false;}refresh();});}
+            for(const image of form.images){const row=grid(sec);const preview=el("img","img-thumbnail");preview.src="/products/gallery-image?id="+encodeURIComponent(form.id)+"&imageId="+encodeURIComponent(image.id);preview.alt=bilingual(form);preview.loading="lazy";preview.style.maxWidth="120px";preview.style.maxHeight="120px";preview.style.objectFit="contain";const previewCell=el("div","col-12");previewCell.append(preview);row.append(previewCell);input(row,tr("Display order","الترتيب"),image,"displayOrder",number);check(row,tr("Active","نشط"),image,"isActive",()=>{if(!image.isActive)image.isPrimary=false;refresh();});check(row,tr("Primary photo","الصورة الرئيسية"),image,"isPrimary",()=>{if(image.isPrimary){image.isActive=true;for(const other of form.images)if(other!==image)other.isPrimary=false;}refresh();});}
         }
     }
     host.addEventListener("submit",event=>{
@@ -170,7 +170,7 @@
             }));
             for(const c of form.colours)if(c.hexCode==="")c.hexCode=null;
         }
-        host.querySelector("[data-editor-payload]").value=JSON.stringify(form,(k,v)=>k==="_key"?undefined:v);
+        host.querySelector("[data-editor-payload]").value=JSON.stringify(form,(k,v)=>k==="_key"||k==="_templateCategory"?undefined:v);
     });
     if(product&&!form.id&&form.measurements.length===0&&form.categoryId)applyDefaults();
     render();host.querySelector("[data-editor-save]").disabled=false;

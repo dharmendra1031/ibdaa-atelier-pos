@@ -239,6 +239,7 @@ public sealed class ProductService
                 primary=primary||!anyActive;
                 anyActive=true;
             }
+            await CatalogueSql.AuditAsync(conn,tx,actor,id,form.Id.HasValue?(short)110:(short)112,4,form.Id.HasValue?"Product.Update":"Product.Create",ct);
             await tx.CommitAsync(ct);
             return id;
         }

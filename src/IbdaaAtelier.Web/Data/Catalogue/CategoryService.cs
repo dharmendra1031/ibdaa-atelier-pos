@@ -206,6 +206,7 @@ public sealed class CategoryService
                 CatalogueSql.BindMeasurement(insert,measurementId,field);
                 await insert.ExecuteNonQueryAsync(ct);
             }
+            await CatalogueSql.AuditAsync(conn,tx,actor,id,form.Id.HasValue?(short)110:(short)111,5,form.Id.HasValue?"Category.Update":"Category.Create",ct);
             await tx.CommitAsync(ct);
             return id;
         }
@@ -218,6 +219,20 @@ public sealed class CategoryService
 
 internal static class CatalogueSql
 {
+    internal static async Task AuditAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int id,short eventType,byte entity,string remarks,CancellationToken ct)
+    {
+        await using var cmd=new SqlCommand("""
+            INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks)
+            VALUES(@actor,@event,@entity,@id,@remarks);
+            """,conn,tx);
+        Add(cmd,"@actor",SqlDbType.Int,actor.UserId);
+        Add(cmd,"@event",SqlDbType.SmallInt,eventType);
+        Add(cmd,"@entity",SqlDbType.TinyInt,entity);
+        Add(cmd,"@id",SqlDbType.BigInt,(long)id);
+        Add(cmd,"@remarks",SqlDbType.NVarChar,remarks,100);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     internal static void Add(SqlCommand cmd,string name,SqlDbType type,object? value,int size=0)
     {
         var p=size==0?cmd.Parameters.Add(name,type):cmd.Parameters.Add(name,type,size);
