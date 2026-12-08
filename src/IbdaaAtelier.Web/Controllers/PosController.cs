@@ -89,7 +89,7 @@ public sealed class PosController(FreshProductService products):Controller
         if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
         try{var item=await products.PosItemAsync(actor,id,sizeId,ct);return item is null?NotFound():Json(item);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(ArgumentException){return BadRequest();}
+        catch(ArgumentException ex){return BadRequest(new{error=ex.Message=="Product measurement choices are invalid. Review Product Master."?"measurement-choices":"invalid-product"});}
     }
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
     public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)

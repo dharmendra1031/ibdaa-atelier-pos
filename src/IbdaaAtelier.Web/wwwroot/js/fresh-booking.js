@@ -5,7 +5,19 @@
  const result=el('booking-result'), customer=el('customer-list'), products=el('product-list');
  const message=x=>{if(el('item-dialog').open){el('item-error').textContent=x;return;}result.textContent=x;el('quote-result').textContent=x;}, name=x=>ar?(x.nameAr||x.name):x.name;
  function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
- async function get(url,args){const r=await fetch(url+'?'+new URLSearchParams(args),{credentials:'same-origin'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Request failed; reload or sign in.','تعذر الطلب'));return r.json();}
+ async function get(url,args){
+  const target=new URL(url,location.href);for(const [key,value] of Object.entries(args))target.searchParams.set(key,value);
+  const r=await fetch(target,{credentials:'same-origin'});
+  if(r.status===401||r.redirected&&new URL(r.url).pathname==='/login')throw Error(t('Session expired. Sign in again.','انتهت الجلسة. سجل الدخول مرة أخرى.'));
+  if(r.status===403)throw Error(t('You do not have permission to access this product.','ليس لديك صلاحية الوصول إلى هذا المنتج.'));
+  if(r.status===404)throw Error(t('Product is unavailable. Refresh the catalogue.','المنتج غير متاح. حدث الكتالوج.'));
+  if(r.status===400){
+   const data=await r.json().catch(()=>null);
+   throw Error(data?.error==='measurement-choices'?t('Product measurement choices are invalid. Review Product Master.','خيارات قياسات المنتج غير صالحة. راجع بيانات المنتج.'):t('Product details are invalid. Review Product Master.','بيانات المنتج غير صالحة. راجع بيانات المنتج.'));
+  }
+  if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Unable to load product details (HTTP '+r.status+'). Check the server log.','تعذر تحميل بيانات المنتج (HTTP '+r.status+'). راجع سجل الخادم.'));
+  return r.json();
+ }
  function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;el('order-channel').disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item;}
  function drawCart(focusLast=false){
   const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop;body.replaceChildren();

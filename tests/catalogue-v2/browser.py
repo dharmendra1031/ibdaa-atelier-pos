@@ -140,7 +140,36 @@ with sync_playwright() as pw:
     expect(row).to_contain_text("13.000")
     row.get_by_role("link", name="Edit", exact=True).click()
     expect(section("Size chart").get_by_label("M Length", exact=True)).to_have_value("100")
+    # Reproduce the actual POS product click, not only the service or master form.
+    goto("/pos")
+    page.locator("#product-search").fill("CI-BROWSER")
+    tile = page.locator(".fresh-product-tile").filter(has_text="CI-BROWSER")
+    expect(tile).to_have_count(1)
+    expect(tile.locator("img")).to_be_visible()
+    page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=tile.locator("img").element_handle())
+    with page.expect_response(lambda r: "/pos/booking-item?" in r.url) as response:
+        tile.click()
+    assert response.value.status == 200
+    expect(page.locator("#item-dialog")).to_be_visible()
+    expect(page.locator("#line-size")).to_be_visible()
+    expect(page.locator("#line-colour")).to_be_visible()
+    expect(page.locator("#item-fields input[id^=measurement-]")).to_have_count(1)
+    page.locator("#line-size").select_option(label="M")
+    expect(page.locator("#item-fields input[id^=measurement-]")).to_have_value("100")
+    expect(page.locator("#item-error")).to_have_text("")
+    expect(page.locator("#add-line")).to_be_enabled()
+    page.locator("#cancel-item").click()
+    page.locator("#product-search").fill("CI-BAD-CHOICES")
+    bad = page.locator(".fresh-product-tile").filter(has_text="CI-BAD-CHOICES")
+    expect(bad).to_have_count(1)
+    with page.expect_response(lambda r: "/pos/booking-item?" in r.url) as invalid:
+        bad.click()
+    assert invalid.value.status == 400
+    expect(page.locator("#item-error")).to_have_text("Product measurement choices are invalid. Review Product Master.")
+    expect(page.locator("#add-line")).to_be_disabled()
+    page.locator("#cancel-item").click()
     assert not errors, errors
     print("PASS: browser category create/edit, product create/edit, reusable options, category defaults, size chart, PNG upload and decoded preview")
+    print("PASS: real POS product popup, size chart reload, image decode and invalid imported choice error")
     ctx.close()
     browser.close()

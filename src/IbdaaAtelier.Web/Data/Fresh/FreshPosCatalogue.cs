@@ -68,8 +68,16 @@ public sealed partial class FreshProductService
     }
     private static FreshPosChoice[] ReadChoices(string json)
     {
-        using var doc=JsonDocument.Parse(json);
-        return doc.RootElement.EnumerateArray().Select(x=>new FreshPosChoice(x.GetProperty("code").GetString()!,x.GetProperty("name").GetString()!,x.GetProperty("nameAr").GetString()!)).ToArray();
+        try
+        {
+            using var doc=JsonDocument.Parse(json);
+            var choices=doc.RootElement.EnumerateArray().Select(x=>new FreshPosChoice(x.GetProperty("code").GetString()!,x.GetProperty("name").GetString()!,x.GetProperty("nameAr").GetString()!)).ToArray();
+            if(choices.Length==0||choices.Any(x=>string.IsNullOrWhiteSpace(x.Code)||string.IsNullOrWhiteSpace(x.Name)||string.IsNullOrWhiteSpace(x.NameAr)))
+                throw new ArgumentException("Product measurement choices are invalid. Review Product Master.");
+            return choices;
+        }
+        catch(Exception ex) when(ex is JsonException or InvalidOperationException or KeyNotFoundException)
+        {throw new ArgumentException("Product measurement choices are invalid. Review Product Master.",ex);}
     }
     public async Task<FreshPosItem?> PosItemAsync(FreshAuthIdentity actor,int id,int? sizeId,CancellationToken ct)
     {

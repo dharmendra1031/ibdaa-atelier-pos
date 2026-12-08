@@ -440,3 +440,22 @@ await using(var restricted=new SqlConnection(cs))
     }
 }
 Console.WriteLine("V2 CONCURRENCY AND SQL SECURITY ACCEPTANCE PASS");
+
+// Import-style legacy choices are legal JSON but not valid V2 selection objects.
+int invalidChoiceProduct;
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("""
+        INSERT dbo.Products(CategoryId,ProductCode,Name,NameAr,ProductType,RegularPrice,ProductionMinutes,IsActive)
+        VALUES(@category,'CI-BAD-CHOICES',N'Invalid imported choices',N'خيارات غير صالحة',2,10,30,1);
+        DECLARE @product int=CONVERT(int,SCOPE_IDENTITY());
+        INSERT dbo.ProductMeasurements(ProductId,MeasurementId,InputType,ChoicesJson,IsRequired)
+        VALUES(@product,@measurement,3,N'["Classic","Modern"]',1);
+        SELECT @product;
+        """,db);
+    cmd.Parameters.Add("@category",System.Data.SqlDbType.Int).Value=cid;
+    cmd.Parameters.Add("@measurement",System.Data.SqlDbType.Int).Value=cat.Measurements.Single(x=>x.InputType==3).MeasurementId!.Value;
+    invalidChoiceProduct=(int)(await cmd.ExecuteScalarAsync(ct))!;
+}
+await Reject<ArgumentException>(()=>pos.PosItemAsync(actor,invalidChoiceProduct,null,ct),"Invalid imported choices rejected without unhandled exception");
