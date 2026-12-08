@@ -12,30 +12,24 @@
     <p>@(ar?"سعر الخصم":"Discount price"): <span dir="ltr">@(Model.Product.Discount?.ToString("0.000",CultureInfo.InvariantCulture)??"—") KWD</span></p>
     <p>@(Model.Product.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</p>
     <p>@T("Category","الفئة"): @Model.Product.Category · @(Model.Product.Type switch{1=>T("Ready-made","جاهز"),2=>T("Made-to-measure","تفصيل"),_=>T("Service","خدمة")})</p>
-    <div class="border rounded p-3 mb-3" data-product-setup="true">
-    <h2 class="h5">@T("Product configuration checklist","قائمة إعداد المنتج")</h2>
-    <ol class="ps-4">
-    <li>@T("Basic product details saved","تم حفظ بيانات المنتج")</li>
-    <li>@T("Image records","سجلات الصور"): @Model.ImageCount @if(Model.Product.Type!=3&&Model.ImageCount==0){<span class="text-warning">@T("Image required before activation","الصورة مطلوبة قبل التفعيل")</span>}</li>
-    <li>@T("Sizes and colours","المقاسات والألوان") — @Model.Options.Count</li>
-    <li>@T("Measurement definitions","تعريفات القياس") — @Model.Fields.Count</li>
-    <li>@T("Size chart values","قيم جدول المقاسات"): @Model.ChartCount</li>
-    @if(Model.Product.Type!=1){<li>@if(ViewData["CanManageTailors"] is true){<a asp-controller="Tailors" asp-action="Index">@T("Tailor skills and capacity","مهارات الخياط والطاقة")</a>}else{@T("Tailor skills and capacity","مهارات الخياط والطاقة")}</li>}
-    <li>@T("Review all applicable settings before activation","راجع الإعدادات المطلوبة قبل التفعيل")</li>
-    </ol>
-    <p class="small">@T("Counts indicate configured records, not approval. Use activation review for validation.","الأعداد تشير إلى السجلات المعدة وليست موافقة؛ استخدم مراجعة التفعيل للتحقق.")</p>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3" data-product-setup="true">
+      @if(Model.Product.Active){
+        <form method="post" asp-action="Deactivate" asp-antiforgery="true" data-product-deactivate="true">
+          <input type="hidden" name="id" value="@Model.Product.Id"/>
+          <input type="hidden" name="version" value="@Model.Form.Version"/>
+          <input type="hidden" name="confirmed" value="true"/>
+          <button type="submit" class="btn btn-outline-secondary">@T("Make inactive","إيقاف البيع")</button>
+        </form>
+      }else{
+        <form method="post" asp-action="Activate" asp-antiforgery="true" data-product-activate="true">
+          <input type="hidden" name="id" value="@Model.Product.Id"/>
+          <input type="hidden" name="confirmed" value="true"/>
+          <button type="submit" class="btn btn-primary">@T("Make active","تفعيل البيع")</button>
+        </form>
+      }
+      <small class="text-secondary">@T("Inactive products cannot be sold. Existing orders are unchanged.","المنتجات غير النشطة لا تباع. الطلبات السابقة لا تتغير.")</small>
     </div>
-    <a asp-action="ActivationReview" asp-route-id="@Model.Product.Id" class="btn btn-outline-secondary">@(ar?"مراجعة الجاهزية":"Activation review")</a>
-    @if(Model.Product.Active){
-      <form method="post" asp-action="Deactivate" asp-antiforgery="true" class="border rounded p-3 mt-2" data-product-deactivate="true">
-        <input type="hidden" name="id" value="@Model.Product.Id"/>
-        <input type="hidden" name="version" value="@Model.Form.Version"/>
-        <p class="small">@T("Disables new bookings only. Existing orders, stock, measurements and images are retained.","يوقف الطلبات الجديدة فقط. تبقى الطلبات والمخزون والقياسات والصور السابقة.")</p>
-        <label><input type="checkbox" name="confirmed" value="true" required/> @T("Confirm deactivation","تأكيد إيقاف المنتج")</label>
-        <button type="submit" class="btn btn-outline-danger">@T("Deactivate product","إيقاف المنتج")</button>
-      </form>
-    }
-    <a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(Model.Product.Active?T("Edit name / price","تعديل الاسم / السعر"):T("Edit draft","تعديل المسودة"))</a>
+    <a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(Model.Product.Active?T("Edit name / price","تعديل الاسم / السعر"):T("Edit product","تعديل المنتج"))</a>
     @if(!Model.Product.Active){
         <div class="d-flex gap-2 mt-2"><a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"قياس جديد":"Add measurement")</a>
         <a asp-action="AddOption" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"مقاس أو لون":"Add size / colour")</a></div>

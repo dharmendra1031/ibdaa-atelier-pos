@@ -8,7 +8,7 @@ SET NUMERIC_ROUNDABORT OFF;
 IF DB_NAME()<>N'IbdaaAtelier_Fresh_Dev' THROW 52410,'Development database only',1;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshActivateProduct
- @product int,@actor int,@version int,@confirmed bit,@imagesVerified bit
+ @product int,@actor int,@version int,@confirmed bit
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -18,8 +18,8 @@ BEGIN
  SET CONCAT_NULL_YIELDS_NULL ON;
  SET ARITHABORT ON;
  SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR ISNULL(@confirmed,0)<>1 OR ISNULL(@imagesVerified,0)<>1
-    THROW 52411,'Review confirmation and verified files required',1;
+ IF @@TRANCOUNT=0 OR ISNULL(@confirmed,0)<>1
+    THROW 52411,'Valid status request required',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version
     AND Role IN(1,2) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask & 262144)=262144)
     THROW 52412,'Catalogue permission required',1;
@@ -88,8 +88,6 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM @review WHERE IdentityValid=1 AND CategoryValid=1 AND PriceValid=1
     AND DurationValid=1 AND MeasurementPresent=1 AND MeasurementValid=1 AND OptionsValid=1 AND ChartValid=1 AND GuideValid=1)
     THROW 52411,'Catalogue configuration invalid',1;
- IF @type<>3 AND (SELECT COUNT(*) FROM dbo.ProductImages WHERE ProductId=@product AND IsPrimary=1)<>1
-    THROW 52411,'One primary image required',1;
  IF EXISTS(SELECT 1 FROM dbo.ProductImages WHERE ProductId=@product AND
     ((ImagePath NOT LIKE N'uploads/ibdaa-seed/product-%.webp' AND ImagePath NOT LIKE N'uploads/ibdaa-manual/product-%.webp') OR ImagePath LIKE N'%..%' OR ImagePath LIKE N'%\%'))
     THROW 52411,'Unverified image mapping',1;
@@ -105,7 +103,7 @@ BEGIN
  UPDATE dbo.ProductImages SET IsActive=1 WHERE ProductId=@product AND IsActive=0;
  UPDATE dbo.Products SET IsActive=1 WHERE ProductId=@product AND IsActive=0;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
- VALUES(@actor,117,4,@product,N'Product.Activate',N'{"manualReviewConfirmed":true,"scopedDependenciesActivated":true}');
+ VALUES(@actor,117,4,@product,N'Product.Activate',N'{"active":true}');
  SELECT CAST(1 AS int);
 END;
 GO

@@ -15,7 +15,7 @@
         ("chart","Existing chart values consistent","قيم جدول المقاسات متسقة",Model.ChartValid),
         ("guide","Linked size guide valid and active","دليل المقاسات المرتبط صالح ونشط",Model.GuideValid),
         ("configuration-active","Configured fields and options active","القياسات والخيارات نشطة",Model.ConfigurationActive),
-        ("image-record","Primary image record (garments only)","سجل الصورة الرئيسية للملابس",Model.Type==3||Model.ImageRecorded)
+        ("image-record","Primary image record (optional)","سجل الصورة الرئيسية (اختياري)",Model.Type==3||Model.ImageRecorded)
     };
 }
 <section class="card p-3">
@@ -26,12 +26,12 @@
     <tbody>@foreach(var row in checks){
         <tr data-check="@row.Code" data-result="@(row.Pass?"pass":"blocked")"><td>@(ar?row.Ar:row.En)</td><td>@(row.Pass?(ar?"ناجح":"Pass"):(ar?"يحتاج مراجعة":"Needs review"))</td></tr>
     }</tbody></table>
-    <p data-check="manual-review" data-result="blocked">@(ar?"مراجعة المحتوى والصور الأصلية والمقاسات مطلوبة قبل النشر.":"Catalogue content, applicable sizes/colours and original image verification require manual review before publication.")</p>
+    <p data-check="manual-review" data-result="blocked">@(ar?"تفاصيل إعداد المنتج. الصور اختيارية للبيع.":"Product configuration details. Photos are optional for sale.")</p>
     <p data-check="release" data-result="@(Model.Active?"pass":"blocked")" class="alert alert-warning">@(Model.Active?(ar?"المنتج نشط":"Product active"):(ar?"التفعيل يتطلب تأكيد المراجعة":"Activation requires confirmation"))</p>
     @if(!Model.Active){
       <form method="post" asp-action="Activate" asp-antiforgery="true">
         <input type="hidden" name="id" value="@Model.ProductId"/>
-        <label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"راجعت المنتج والصور والقياسات وأوافق على تفعيل الفئات والحقول والخيارات المرتبطة":"I reviewed product, originals and measurements; activate its categories, shared fields and options.")</label>
+        <label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"إتاحة المنتج للبيع":"Make this product available for sale.")</label>
         <button type="submit" class="btn btn-primary">@(ar?"تفعيل المنتج":"Activate product")</button>
       </form>
     }

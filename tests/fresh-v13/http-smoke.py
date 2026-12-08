@@ -640,11 +640,11 @@ check(req(b,pos_path)[0]==200,"Cashier POS denied")
 check(req(owner_browser,pos_path)[0]==200,"Full-permission owner POS denied")
 check(req(owner_browser,"/pos")[0]==200,"Full-permission owner booking denied")
 check("CI-SERVICE" not in req(b,pos_path)[2],"Draft service visible")
-s,_,markup=req(owner_browser,"/products/activation-review?id="+service_id)
+s,_,markup=req(owner_browser,"/products/detail?id="+service_id)
 activation={"id":service_id,"confirmed":"true","__RequestVerificationToken":token(markup)}
 check(req(owner_browser,"/products/activate",dict(activation,confirmed="false"))[0]==400,"Unconfirmed activation accepted")
 check(req(owner_browser,"/products/activate",{"id":service_id,"confirmed":"true"})[0]==400,"Activation CSRF accepted")
-check(req(owner_browser,"/products/activate",dict(activation,id=made_id))[0]==400,"Garment without originals activated")
+check(req(owner_browser,"/products/activate",dict(activation,id="2147483647"))[0]==400,"Invalid product activated")
 for client in (b,tailor,admin):
     s,_,markup=req(client,"/dashboard")
     check(req(client,"/products/activate",dict(activation,__RequestVerificationToken=token(markup)))[0]==403,"Unauthorized activation")
