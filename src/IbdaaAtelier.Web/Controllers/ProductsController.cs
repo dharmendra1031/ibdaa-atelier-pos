@@ -53,21 +53,22 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/products/edit")]
-    public async Task<IActionResult> Edit(int id,CancellationToken ct)
+    public async Task<IActionResult> Edit(int id,CancellationToken ct,bool fromAlterations=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():View(detail.Form);}
+        try{var detail=await products.DetailAsync(actor,id,ct);if(detail is null)return NotFound();ViewData["FromAlterations"]=fromAlterations&&detail.Product.Type==3;return View(detail.Form);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpPost("/products/edit"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(FreshProductEditForm form,CancellationToken ct)
+    public async Task<IActionResult> Edit(FreshProductEditForm form,CancellationToken ct,bool fromAlterations=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        ViewData["FromAlterations"]=fromAlterations;
         if(!ModelState.IsValid)return View(form);
-        try{await products.UpdateProductAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
+        try{await products.UpdateProductAsync(actor,form,ct);return fromAlterations?RedirectToAction(nameof(AlterationReview)):RedirectToAction(nameof(Detail),new{id=form.ProductId});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
         catch(ArgumentException){ModelState.AddModelError("","Invalid names or prices / الاسم أو السعر غير صالح");}
@@ -76,19 +77,22 @@ public sealed class ProductsController(FreshProductService products):Controller
     }
 
     [HttpGet("/alterations")]
-    public async Task<IActionResult> AlterationReview(CancellationToken ct)
+    public async Task<IActionResult> AlterationReview(CancellationToken ct,string? search=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(search?.Length>100)return BadRequest();
+        ViewData["ServiceSearch"]=search?.Trim()??"";
         try{return View(await products.AlterationReviewAsync(actor,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/categories")]
-    public async Task<IActionResult> Categories(int? before,CancellationToken ct)
+    public async Task<IActionResult> Categories(int? before,CancellationToken ct,bool chooseProduct=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0)return BadRequest();
+        ViewData["ChooseProduct"]=chooseProduct;
         try{return View(await products.CategoriesAsync(actor,before,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }

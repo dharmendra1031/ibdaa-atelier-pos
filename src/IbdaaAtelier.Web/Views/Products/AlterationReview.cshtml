@@ -2,7 +2,18 @@
 @using System.Globalization
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"خدمات التعديل والإصلاح":"Alteration & Repair Services";}
 <section class="card p-3" data-alteration-review="true">
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-primary">@(ar?"المنتجات":"Product Master")</a></div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3"><h1 class="h3 mb-0">@ViewData["Title"]</h1><div class="d-flex gap-2 flex-wrap">@if(Model.CategoryId.HasValue){<a asp-action="Create" asp-route-categoryId="@Model.CategoryId" class="btn btn-primary" data-add-service="true">@(ar?"خدمة جديدة":"Add service")</a>}<a asp-action="Index" class="btn btn-outline-secondary">@(ar?"المنتجات":"Products")</a></div></div>
+@{var search=ViewData["ServiceSearch"] as string??"";var saved=Model.Existing.Where(x=>search.Length==0||x.Code.Contains(search,StringComparison.OrdinalIgnoreCase)||x.Name.Contains(search,StringComparison.OrdinalIgnoreCase)||x.NameAr.Contains(search,StringComparison.OrdinalIgnoreCase)).ToList();}
+<h2 class="h5">@(ar?"الخدمات المسجلة":"Saved services")</h2>
+<form method="get" asp-action="AlterationReview" class="d-flex gap-2 mb-3">
+<input name="search" value="@search" maxlength="100" class="form-control" aria-label="@(ar?"بحث الخدمات":"Search services")" placeholder="@(ar?"الاسم أو الرمز":"Service name or code")"/>
+<button class="btn btn-primary">@(ar?"بحث":"Search")</button><a asp-action="AlterationReview" class="btn btn-outline-secondary">@(ar?"مسح":"Clear")</a>
+</form>
+@if(saved.Count==0){<p class="text-secondary">@(ar?"لا توجد خدمات مطابقة":"No matching saved services.")</p>}
+<div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الخدمة":"Service")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th>@(ar?"الإجراءات":"Actions")</th></tr></thead><tbody>
+@foreach(var item in saved){<tr data-saved-service="@item.Code"><td dir="ltr">@item.Code</td><td>@(ar?item.NameAr:item.Name)</td><td dir="ltr">@item.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td>@(item.Active?(ar?"نشط":"Active"):(ar?"مسودة":"Inactive draft"))</td><td><div class="d-flex gap-1 flex-wrap"><a asp-action="Edit" asp-route-id="@item.Id" asp-route-fromAlterations="true" class="btn btn-sm btn-primary">@(ar?"تعديل":"Edit")</a><a asp-action="Detail" asp-route-id="@item.Id" class="btn btn-sm btn-outline-secondary">@(ar?"الإعداد":"Configure")</a></div></td></tr>}
+</tbody></table></div>
+<h2 class="h5 mt-4">@(ar?"الخدمات المقترحة":"Suggested services")</h2>
 <p class="text-secondary">@(ar?"مقترح العميل بتاريخ ٦ ديسمبر ٢٠٢٦ — الأسعار غير معتمدة":"Client proposal — 6 December 2026. Prices are not approved.")</p>
 <div class="fresh-kpi-grid mb-3">
 <div class="fresh-kpi"><small>@(ar?"الخدمات":"Services")</small><strong>14</strong></div>

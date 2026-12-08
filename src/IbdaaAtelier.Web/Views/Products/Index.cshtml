@@ -6,7 +6,7 @@
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
-    <a asp-action="Categories" class="btn btn-outline-primary align-self-start">@(ar?"الفئات":"Categories / New product")</a>
+    <div class="d-flex gap-2 flex-wrap"><a asp-action="Categories" asp-route-chooseProduct="true" class="btn btn-primary">@(ar?"منتج جديد":"New Product")</a><a asp-action="Categories" class="btn btn-outline-secondary">@(ar?"الفئات":"Categories")</a><a asp-action="AlterationReview" class="btn btn-outline-secondary">@(ar?"خدمات التعديل":"Alteration Services")</a></div>
     <p>@(ar?"مراجعة الكتالوج قبل التفعيل":"Review imported catalogue before activation")</p>
     <form method="get" asp-action="Index" class="d-flex gap-2 my-3">
         <input name="search" value="@Model.Search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" placeholder="@(ar?"الاسم أو الرمز":"Name or product code")"/>
@@ -15,10 +15,10 @@
     <div class="d-flex justify-content-between align-items-center"><small class="text-secondary">@(ar?"النتائج في هذه الصفحة":"Results on this page"): @Model.Rows.Count</small><a asp-action="Index" class="btn btn-sm btn-outline-secondary">@(ar?"مسح البحث":"Clear search")</a></div>
     @if(Model.Rows.Count==0){<p class="fresh-empty">@(ar?"لا توجد منتجات مطابقة":"No matching products")</p>}
     <div class="table-responsive"><table class="table table-hover">
-    <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th></tr></thead>
+    <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th>@(ar?"الإجراءات":"Actions")</th></tr></thead>
     <tbody>@foreach(var p in Model.Rows){
         <tr><td><a asp-action="Detail" asp-route-id="@p.Id">@p.Code</a></td><td>@(ar?p.NameAr:p.Name)</td><td>@p.Category</td>
-        <td dir="ltr">@p.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td><span class="fresh-status @(p.Active?"fresh-status-active":"")">@(p.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</span></td></tr>
+        <td dir="ltr">@p.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td><span class="fresh-status @(p.Active?"fresh-status-active":"")">@(p.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</span></td><td><div class="d-flex gap-1 flex-wrap"><a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-primary">@(ar?"تعديل":"Edit")</a><a asp-action="Detail" asp-route-id="@p.Id" class="btn btn-sm btn-outline-secondary">@(ar?"الإعداد":"Configure")</a></div></td></tr>
     }</tbody></table></div>
     @if(Model.Before.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-before="@Model.Before">@(ar?"التالي":"Next")</a>}
     <a asp-controller="Auth" asp-action="Workspace">@(ar?"رجوع":"Back")</a>

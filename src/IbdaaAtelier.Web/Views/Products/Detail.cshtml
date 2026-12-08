@@ -51,5 +51,5 @@
 <p>@(ar?"سجلات الصور":"Image records"): @Model.ImageCount <a asp-action="Gallery" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"صور المنتج":"Product gallery")</a></p>
     <p>@(ar?"قيم جدول المقاسات":"Size chart values"): @Model.ChartCount <a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@(ar?"جدول المقاسات":"Size chart")</a></p>
     <p>@(ar?"دليل القياس":"Size guide"): @(Model.Guide??"—")</p>
-    <a asp-action="Index">@(ar?"المنتجات":"Products")</a>
+    @if(Model.Product.Type==3){<a asp-action="AlterationReview">@(ar?"خدمات التعديل":"Alteration Services")</a>}else{<a asp-action="Index">@(ar?"المنتجات":"Products")</a>}
 </section>

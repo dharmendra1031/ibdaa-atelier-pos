@@ -2,7 +2,8 @@
 @using System.Globalization
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-    ViewData["Title"]=ar?"منتج جديد":"New product";
+    var service=ViewData["CategoryType"] is byte type&&type==2;
+    ViewData["Title"]=service?(ar?"خدمة جديدة":"New service"):(ar?"منتج جديد":"New product");
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
@@ -23,7 +24,7 @@
             <div class="col-md-6" data-production-duration><label asp-for="EstimatedMinutes">@(ar?"الوقت المتوقع بالدقائق":"Estimated minutes (optional)")</label><input asp-for="EstimatedMinutes" type="number" min="1" max="32767" class="form-control"/></div>
         </div>
         <button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ وإعداد":"Save & configure")</button>
-        <a asp-action="Categories" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+        <a asp-action="@(service?"AlterationReview":"Index")" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
     </form>
 </section>
 

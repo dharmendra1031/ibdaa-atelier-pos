@@ -41,7 +41,7 @@ public sealed partial class FreshProductService
         await using(var cmd=new SqlCommand("""
             SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,c.Name,p.ProductType,p.RegularPrice,p.DiscountPrice,p.IsActive
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
-            WHERE p.ProductCode LIKE 'IBD-ALT-%' ORDER BY p.ProductCode;
+            WHERE p.ProductType=3 ORDER BY p.Name,p.ProductCode;
             """,conn,tx))
         {
             await using var rd=await cmd.ExecuteReaderAsync(ct);
