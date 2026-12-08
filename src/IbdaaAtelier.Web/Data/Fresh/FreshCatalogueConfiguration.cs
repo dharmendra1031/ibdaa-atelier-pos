@@ -40,6 +40,16 @@ public sealed partial class FreshProductService
     }
     public async Task<int> CreateMeasurementAsync(FreshAuthIdentity actor,FreshMeasurementCreateForm form,CancellationToken ct)
     {
+        await using var conn=new SqlConnection(cs);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        var id=await InsertMeasurementAsync(conn,tx,actor,form,ct);
+        await tx.CommitAsync(ct);
+        return id;
+    }
+    private static async Task<int> InsertMeasurementAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,FreshMeasurementCreateForm form,CancellationToken ct)
+    {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         var code=form.FieldCode.Trim().ToUpperInvariant();
         if(!Regex.IsMatch(code,@"\A[A-Z0-9][A-Z0-9_-]{0,39}\z"))throw new ArgumentException("Invalid field code.");
@@ -66,10 +76,6 @@ public sealed partial class FreshProductService
             }
             else if(!string.IsNullOrWhiteSpace(form.Choices))throw new ArgumentException("Text does not use choices.");
         }
-        await using var conn=new SqlConnection(cs);
-        await conn.OpenAsync(ct);
-        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
-        await Check(conn,tx,actor,ct);
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCreateDraftMeasurement",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -84,21 +90,27 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@display",SqlDbType.SmallInt).Value=form.DisplayOrder;
             var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
             await AuditCreate(conn,tx,actor,id,113,6,"Measurement.DraftCreate",JsonSerializer.Serialize(new {Code=code,Name=name,NameAr=ar,form.ScopeId,form.CategoryScope,form.InputType,Unit=unit,form.MinValue,form.MaxValue,Choices=options,form.IsRequired,form.DisplayOrder}),ct);
-            await tx.CommitAsync(ct);return id;
+            return id;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627 or 52332){throw new FreshCatalogueDuplicateException();}
         catch(SqlException ex) when(ex.Number==52330){throw new ArgumentException("Invalid or active measurement scope.");}
     }
     public async Task<int> CreateOptionAsync(FreshAuthIdentity actor,FreshOptionCreateForm form,CancellationToken ct)
     {
-        Validator.ValidateObject(form,new ValidationContext(form),true);
-        var name=RequiredName(form.Name);var ar=RequiredName(form.NameAr);
-        var hex=string.IsNullOrWhiteSpace(form.HexCode)?null:form.HexCode.Trim().ToUpperInvariant();
-        if(hex is not null&&(form.OptionType!=2||!Regex.IsMatch(hex,@"\A#[0-9A-F]{6}\z")))throw new ArgumentException("Invalid colour code.");
         await using var conn=new SqlConnection(cs);
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await Check(conn,tx,actor,ct);
+        var id=await InsertOptionAsync(conn,tx,actor,form,ct);
+        await tx.CommitAsync(ct);
+        return id;
+    }
+    private static async Task<int> InsertOptionAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,FreshOptionCreateForm form,CancellationToken ct)
+    {
+        Validator.ValidateObject(form,new ValidationContext(form),true);
+        var name=RequiredName(form.Name);var ar=RequiredName(form.NameAr);
+        var hex=string.IsNullOrWhiteSpace(form.HexCode)?null:form.HexCode.Trim().ToUpperInvariant();
+        if(hex is not null&&(form.OptionType!=2||!Regex.IsMatch(hex,@"\A#[0-9A-F]{6}\z")))throw new ArgumentException("Invalid colour code.");
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCreateDraftOption",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -107,7 +119,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@display",SqlDbType.SmallInt).Value=form.DisplayOrder;
             var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
             await AuditCreate(conn,tx,actor,id,114,7,"Option.DraftCreate",JsonSerializer.Serialize(new {form.ProductId,form.OptionType,Name=name,NameAr=ar,HexCode=hex,form.DisplayOrder}),ct);
-            await tx.CommitAsync(ct);return id;
+            return id;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
         catch(SqlException ex) when(ex.Number==52331){throw new ArgumentException("Invalid or active product.");}

@@ -2,8 +2,23 @@
  const product=document.querySelector('[data-product-create]');
  if(product){
  const type=product.querySelector('#ProductType'),group=product.querySelector('[data-production-duration]'),duration=product.querySelector('#EstimatedMinutes');
- const refresh=()=>{const ready=type.value==='1';group.hidden=ready;if(ready)duration.value='';duration.disabled=ready;};
- type.addEventListener('change',refresh);refresh();
+ const category=product.querySelector('#CategoryId');
+ const refresh=()=>{
+   const categoryType=category.selectedOptions[0]?.dataset.categoryType;
+   for(const option of type.options){option.disabled=categoryType==='2'?option.value!=='3':option.value==='3';option.hidden=option.disabled;}
+   if(type.selectedOptions[0]?.disabled)type.value=[...type.options].find(o=>!o.disabled)?.value||'';
+   const ready=type.value==='1';group.hidden=ready;duration.disabled=ready;if(ready)duration.value='';
+   duration.required=!ready&&product.querySelector('#Active').checked;
+   const measurements=product.querySelector('[data-inline-measurements]');
+   measurements.hidden=ready;measurements.querySelectorAll('input,select,button').forEach(x=>x.disabled=ready);
+ };
+ const reindex=(container)=>[...container.querySelectorAll('[data-config-row]')].forEach((row,n)=>row.querySelectorAll('[name]').forEach(x=>x.name=x.name.replace(/\[\d+\]/,'['+n+']')));
+ product.addEventListener('click',e=>{
+    const add=e.target.closest('[data-add-row]'),remove=e.target.closest('[data-remove-row]');
+    if(add){const kind=add.dataset.addRow,container=product.querySelector('[data-rows="'+kind+'"]');if(container.children.length>=200)return;container.append(product.querySelector('[data-template="'+kind+'"]').content.cloneNode(true));reindex(container);}
+    if(remove){const row=remove.closest('[data-config-row]'),container=row.parentElement;row.remove();reindex(container);}
+ });
+ category.addEventListener('change',refresh);type.addEventListener('change',refresh);product.querySelector('#Active').addEventListener('change',refresh);refresh();
  }
  const measure=document.querySelector('[data-measurement-create]');
  if(measure){

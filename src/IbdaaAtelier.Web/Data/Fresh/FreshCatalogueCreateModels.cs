@@ -29,5 +29,8 @@ public sealed class FreshProductCreateForm
     [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal RegularPrice {get;set;}
     [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal? DiscountPrice {get;set;}
     [Range(1,32767)] public short? EstimatedMinutes {get;set;}
+    public bool Active {get;set;}
+    [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever] public List<FreshMeasurementCreateForm> Measurements {get;set;}=[];
+    [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever] public List<FreshOptionCreateForm> Options {get;set;}=[];
 }
 public sealed class FreshCatalogueDuplicateException:Exception {}

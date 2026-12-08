@@ -211,6 +211,21 @@ public sealed partial class FreshProductService
         var page=rows.Take(25).ToList();
         return new(page,rows.Count>25?page[^1].Id:null,search);
     }
+    public async Task<IReadOnlyList<FreshCategoryRow>> ProductCategoriesAsync(FreshAuthIdentity actor,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await Check(conn,tx,actor,ct);
+        await using var cmd=new SqlCommand("""
+            SELECT c.CategoryId,c.ParentCategoryId,c.CategoryType,c.Name,c.NameAr,p.Name,c.IsActive
+            FROM dbo.Categories c LEFT JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId
+            ORDER BY c.Name,c.CategoryId;
+            """,conn,tx);
+        var rows=new List<FreshCategoryRow>();
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            while(await rd.ReadAsync(ct))rows.Add(CategoryRow(rd));
+        await tx.CommitAsync(ct);return rows;
+    }
     public async Task<FreshCategoryRow?> CategoryAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
     {
         await using var conn=new SqlConnection(cs);
@@ -301,6 +316,7 @@ public sealed partial class FreshProductService
     public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
+        if(form.Measurements.Count>200||form.Options.Count>200||form.ProductType==1&&form.Measurements.Count>0)throw new ArgumentException("Invalid product configuration.");
         var code=form.ProductCode.Trim().ToUpperInvariant();
         if(!System.Text.RegularExpressions.Regex.IsMatch(code,@"\A[A-Z0-9][A-Z0-9_-]{0,19}\z"))
             throw new ArgumentException("Invalid product code.");
@@ -323,11 +339,30 @@ public sealed partial class FreshProductService
             DecimalParam(cmd,"@price",form.RegularPrice);DecimalParam(cmd,"@discount",form.DiscountPrice);
             cmd.Parameters.Add("@minutes",SqlDbType.SmallInt).Value=(object?)form.EstimatedMinutes??DBNull.Value;
             var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
-            await AuditCreate(conn,tx,actor,id,112,4,"Product.DraftCreate",JsonSerializer.Serialize(new {Code=code,Name=name,NameAr=ar,form.CategoryId,form.ProductType,form.RegularPrice,form.DiscountPrice,form.EstimatedMinutes}),ct);
+            await AuditCreate(conn,tx,actor,id,112,4,"Product.Create",JsonSerializer.Serialize(new {Code=code,Name=name,NameAr=ar,form.CategoryId,form.ProductType,form.RegularPrice,form.DiscountPrice,form.EstimatedMinutes}),ct);
+            foreach(var field in form.Measurements)
+            {
+                field.ScopeId=id;field.CategoryScope=false;
+                await InsertMeasurementAsync(conn,tx,actor,field,ct);
+            }
+            foreach(var option in form.Options)
+            {
+                option.ProductId=id;
+                await InsertOptionAsync(conn,tx,actor,option,ct);
+            }
+            if(form.Active)
+            {
+                await using var activate=new SqlCommand("dbo.FreshActivateProduct",conn,tx){CommandType=CommandType.StoredProcedure};
+                Id(activate,"@product",id);Id(activate,"@actor",actor.UserId);Id(activate,"@version",actor.AuthVersion);
+                activate.Parameters.Add("@confirmed",SqlDbType.Bit).Value=true;
+                await activate.ExecuteScalarAsync(ct);
+            }
             await tx.CommitAsync(ct);
             return id;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
         catch(SqlException ex) when(ex.Number==52321){throw new ArgumentException("Product type does not match the selected category.");}
+        catch(SqlException ex) when(ex.Number==52411){throw new ArgumentException("Check required measurements and production duration.");}
+        catch(SqlException ex) when(ex.Number==52412){throw new UnauthorizedAccessException();}
     }
 }

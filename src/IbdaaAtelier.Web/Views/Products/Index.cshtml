@@ -8,8 +8,7 @@
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
-    <div class="d-flex gap-2 flex-wrap"><a asp-action="Categories" asp-route-chooseProduct="true" asp-route-productType="@master" class="btn btn-primary">@(ar?"منتج جديد":"New Product")</a><a asp-action="Categories" class="btn btn-outline-secondary">@(ar?"الفئات":"Categories")</a><a asp-action="AlterationReview" class="btn btn-outline-secondary">@(ar?"خدمات التعديل":"Alteration Services")</a></div>
-    <p>@(ar?"مراجعة الكتالوج قبل التفعيل":"Review imported catalogue before activation")</p>
+    <div class="d-flex gap-2 flex-wrap"><a asp-action="Create" asp-route-productType="@master" class="btn btn-primary">@(ar?"منتج جديد":"New Product")</a><a asp-action="Categories" class="btn btn-outline-secondary">@(ar?"الفئات":"Categories")</a><a asp-action="AlterationReview" class="btn btn-outline-secondary">@(ar?"خدمات التعديل":"Alteration Services")</a></div>
     <form method="get" asp-action="@listAction" class="d-flex flex-wrap gap-2 my-3">
         <input name="search" value="@Model.Search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" placeholder="@(ar?"الاسم أو الرمز":"Name or product code")"/>
         @if(!master.HasValue){<select name="type" class="form-select w-auto" aria-label="@(ar?"نوع المنتج":"Product type")">

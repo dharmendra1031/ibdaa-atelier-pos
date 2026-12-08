@@ -174,23 +174,24 @@ public sealed class ProductsController(FreshProductService products):Controller
         return View(form);
     }
     [HttpGet("/products/create")]
-    public async Task<IActionResult> Create(int categoryId,CancellationToken ct,string? proposal=null,byte? productType=null)
+    public async Task<IActionResult> Create(int? categoryId,CancellationToken ct,string? proposal=null,byte? productType=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid||categoryId<=0)return BadRequest();
+        if(!ModelState.IsValid||categoryId is <=0||productType is not (null or 1 or 2))return BadRequest();
         try
         {
-            var category=await products.CategoryAsync(actor,categoryId,ct);
-            if(category is null)return NotFound();
-            ViewData["CategoryName"]=category.Name;ViewData["CategoryType"]=category.Type;
-            if(productType is not (null or 1 or 2)||productType.HasValue&&category.Type!=1)return BadRequest();
-            var form=new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:productType??(byte)1};
+            ViewData["Categories"]=await products.ProductCategoriesAsync(actor,ct);
+            var category=categoryId.HasValue?await products.CategoryAsync(actor,categoryId.Value,ct):null;
+            if(categoryId.HasValue&&category is null)return NotFound();
+            if(productType.HasValue&&category?.Type==2)return BadRequest();
+            ViewData["CategoryType"]=category?.Type;
+            var form=new FreshProductCreateForm{CategoryId=categoryId??0,ProductType=category?.Type==2?(byte)3:productType??(byte)1,Active=proposal is null};
             ViewData["MasterType"]=productType;
             if(proposal is not null)
             {
                 var service=FreshProductService.AlterationProposals.SingleOrDefault(p=>p.Code==proposal);
-                if(service is null||service.From||category.Type!=2||category.ParentId.HasValue||category.Name!=FreshProductService.AlterationCategoryName)return BadRequest("Fixed-price alteration draft only.");
+                if(service is null||service.From||category is null||category.Type!=2||category.ParentId.HasValue||category.Name!=FreshProductService.AlterationCategoryName)return BadRequest("Fixed-price alteration draft only.");
                 form.ProductCode=service.Code;form.Name=service.Name;form.NameAr=service.NameAr;form.RegularPrice=service.Price;
                 ViewData["AlterationProposal"]=true;
             }
@@ -203,9 +204,10 @@ public sealed class ProductsController(FreshProductService products):Controller
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        var selectedCategory=await products.CategoryAsync(actor,form.CategoryId,ct);
-        if(selectedCategory is null)return BadRequest("Invalid category.");
-        ViewData["CategoryName"]=selectedCategory.Name;ViewData["CategoryType"]=selectedCategory.Type;ViewData["MasterType"]=masterType;
+        ViewData["Categories"]=await products.ProductCategoriesAsync(actor,ct);
+        var selectedCategory=form.CategoryId>0?await products.CategoryAsync(actor,form.CategoryId,ct):null;
+        if(selectedCategory is null)ModelState.AddModelError("CategoryId","Select a category / اختر الفئة");
+        ViewData["CategoryType"]=selectedCategory?.Type;ViewData["MasterType"]=masterType;
         if(masterType is not (null or 1 or 2)||masterType.HasValue&&form.ProductType!=masterType)return BadRequest();
         var proposed=FreshProductService.AlterationProposals.SingleOrDefault(p=>string.Equals(p.Code,form.ProductCode?.Trim(),StringComparison.OrdinalIgnoreCase));
         if(proposed is not null)
@@ -223,8 +225,8 @@ public sealed class ProductsController(FreshProductService products):Controller
             return RedirectToAction(nameof(Detail),new{id});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate product code / رمز المنتج مكرر");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid product code, category type or price / بيانات المنتج غير صالحة");}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate product code or configuration / رمز المنتج أو الإعداد مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid product details, price, measurements or production duration / تحقق من بيانات المنتج والسعر والقياسات والمدة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);
     }
