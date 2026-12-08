@@ -376,3 +376,67 @@ shipPage=(await pos.ShipmentAsync(actor,webOrder.Id,ct))!;
 Check(shipPage.Status==6&&shipPage.OrderStatus==6,"V2 GCC delivered");
 await Reject<FreshBookingConflictException>(()=>pos.SetShipmentStatusAsync(actor,webOrder.Id,shipPage.Version,4,"CI invalid reopen",ct),"Delivered shipment cannot reopen");
 Console.WriteLine("V2 SALES CHANNEL REGISTER AND SHIPMENT ACCEPTANCE PASS");
+
+// V2 equivalents of the legacy reference transaction races: exercise the real service.
+var concurrentBookingKey=Guid.NewGuid();
+var concurrentQuote=await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],alterationCart,ct,preview:true);
+var bookingGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<FreshBookedOrder?> ConcurrentBooking()
+{
+    await bookingGate.Task;
+    try{return await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],alterationCart,ct,confirmedQuote:concurrentQuote.Quote);}
+    catch(FreshBookingConflictException){return null;}
+}
+var bookingRace=new[]{ConcurrentBooking(),ConcurrentBooking()};
+bookingGate.SetResult(true);
+var bookingResults=await Task.WhenAll(bookingRace);
+var concurrentOrder=bookingResults.Single(x=>x is {Replayed:false})!;
+Check(bookingResults.All(x=>x is null||x.Id==concurrentOrder.Id),"V2 concurrent duplicate booking commits once");
+Check((await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],alterationCart,ct,confirmedQuote:concurrentQuote.Quote)).Replayed,
+    "V2 concurrent booking stable retry");
+var raceAmount=decimal.Round(concurrentOrder.GrandTotal/2,3)+0.001m;
+var paymentGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<FreshPaymentResult?> ConcurrentPayment(string reference)
+{
+    await paymentGate.Task;
+    try{return await pos.CollectAsync(actor,Guid.NewGuid(),concurrentOrder.Id,raceAmount,2,null,reference,ct);}
+    catch(ArgumentException){return null;}
+    catch(FreshBookingConflictException){return null;}
+}
+var paymentRace=new[]{ConcurrentPayment("CI-RACE-KNET-1"),ConcurrentPayment("CI-RACE-KNET-2")};
+paymentGate.SetResult(true);
+var paymentResults=await Task.WhenAll(paymentRace);
+Check(paymentResults.Count(x=>x is not null)==1,"V2 simultaneous payments cannot exceed outstanding");
+var raceReceipt=(await pos.ReceiptAsync(actor,concurrentOrder.Id,ct))!;
+Check(raceReceipt.Payments.Count==1&&raceReceipt.Received==raceAmount&&raceReceipt.Outstanding==concurrentOrder.GrandTotal-raceAmount,
+    "V2 concurrent payment ledger reconciles");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("""
+        SELECT COUNT_BIG(*) FROM dbo.Orders o JOIN dbo.TransactionRequests r ON r.RequestId=o.CreationRequestId
+        WHERE r.RequestKey=@key;
+        """,db);
+    cmd.Parameters.Add("@key",System.Data.SqlDbType.UniqueIdentifier).Value=concurrentBookingKey;
+    Check((long)(await cmd.ExecuteScalarAsync(ct))! ==1,"V2 duplicate booking leaves one persisted order");
+}
+// Exercise actual database permission denials, not only application role checks.
+await using(var restricted=new SqlConnection(cs))
+{
+    await restricted.OpenAsync(ct);
+    foreach(var sql in new[]{
+        "UPDATE dbo.FinancialTransactions SET Amount=Amount WHERE 1=0",
+        "DELETE dbo.ActivityLogs WHERE 1=0",
+        "DELETE dbo.TransactionRequests WHERE 1=0",
+        "DELETE dbo.Orders WHERE 1=0",
+        "DELETE dbo.OrderItems WHERE 1=0",
+        "SELECT ProtectedNationalId FROM dbo.Customers WHERE 1=0"})
+    {
+        await using var denied=new SqlCommand(sql,restricted);
+        bool rejected=false;
+        try{await denied.ExecuteNonQueryAsync(ct);}
+        catch(SqlException ex) when(ex.Number is 229 or 230){rejected=true;}
+        Check(rejected,"V2 restricted SQL rejects "+sql.Split(" WHERE")[0]);
+    }
+}
+Console.WriteLine("V2 CONCURRENCY AND SQL SECURITY ACCEPTANCE PASS");
