@@ -7,7 +7,7 @@ const a4 = read("src/IbdaaAtelier.Web/Reports/InvoiceA4.rdlc");
 const receipt = read("src/IbdaaAtelier.Web/Reports/Invoice80mm.rdlc");
 const xsd = read("src/IbdaaAtelier.Web/Reports/DataSets/InvoiceDataSet.xsd");
 const mapper = read("src/IbdaaAtelier.Web/Services/InvoiceReportService.cs");
-const endpoint = read("src/IbdaaAtelier.Web/Controllers/FreshPosController.cs");
+const endpoint = read("src/IbdaaAtelier.Web/Controllers/PosController.cs");
 const fulfillment = read("src/IbdaaAtelier.Web/Data/Fresh/FreshSalesFulfillment.cs");
 const ci = read(".github/workflows/ci.yml");
 
@@ -46,7 +46,7 @@ test("Windows CI attempts real RDLC PDF rendering, not just source checks", () =
 });
 
 test("invoice uses one number, settings branding and typed payment/change fields", () => {
-    const preview = read("src/IbdaaAtelier.Web/Views/FreshPos/Receipt.cshtml");
+    const preview = read("src/IbdaaAtelier.Web/Views/Pos/Receipt.cshtml");
     const invoiceSmoke = read("tests/InvoiceSmoke/Program.cs");
     assert.match(fulfillment, /Brand\.Footer/);
     assert.match(fulfillment, /header\["OrderNumber"\]=Invoice/);

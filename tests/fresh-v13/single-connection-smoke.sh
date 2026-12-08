@@ -59,7 +59,7 @@ unset IBDAA_SINGLE_SQL_PASSWORD IBDAA_SINGLE_CERT_PASSWORD
 pid=$!
 ready=0
 for _ in $(seq 1 40); do
-  if curl -kfsS https://127.0.0.1:5444/FreshAuth/Login >/dev/null; then ready=1; break; fi
+  if curl -kfsS https://127.0.0.1:5444/login >/dev/null; then ready=1; break; fi
   if ! kill -0 "$pid" 2>/dev/null; then break; fi
   sleep 1
 done

@@ -1,0 +1,13 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshCustomerEditForm
+@using System.Globalization
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"تعديل العميل":"Edit customer";}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"]</h1>
+<form method="post" asp-action="Edit" asp-antiforgery="true">
+<input asp-for="CustomerId" type="hidden"/><input asp-for="Version" type="hidden"/>
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+<partial name="~/Views/Customers/_CustomerFields.cshtml" model="Model"/>
+<button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ":"Save")</button>
+<a asp-action="Index" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+</form></section>
+<script src="~/js/fresh-customer-form.js" asp-append-version="true"></script>

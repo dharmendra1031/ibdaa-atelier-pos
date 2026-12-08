@@ -11,7 +11,7 @@ git switch development
 dotnet run --project src/IbdaaAtelier.Web/IbdaaAtelier.Web.csproj
 ```
 
-Use HTTPS and an existing authorized user. The current login is `/FreshAuth/Login`; the root URL redirects there. Development and production run the same application. There are no legacy runtime modes.
+Use HTTPS and an existing authorized user. The current login is `/login`; the root URL redirects there. Retired development URLs are not served. Development and production run the same application. There are no legacy runtime modes.
 
 The current database schema includes 29 business tables after the cashier-only change and manufacturing overlays. This is the CI-verified schema, not a claim about a particular deployed database. The isolated CI fixture in [tests/fresh-v13](tests/fresh-v13/) is not a production installation package. The older numbered SQL scripts belonged to the retired application and have been removed. For an existing current-schema installation that still has terminal columns, review and apply [fresh-cashier-only.sql](database/fresh-cashier-only.sql) against the correct database after a verified backup and while billing is stopped. It is not a fresh database installer. No SQL migration or external catalogue import runs automatically on startup.
 

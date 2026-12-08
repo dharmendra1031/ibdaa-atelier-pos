@@ -1,0 +1,59 @@
+using IbdaaAtelier.Web.Data.Fresh;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace IbdaaAtelier.Web.Controllers;
+
+[Authorize(AuthenticationSchemes=FreshHttpSession.Scheme)]
+[ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+public sealed class TailorsController(FreshProductService products):Controller
+{
+    [HttpGet("/tailors")]
+    public async Task<IActionResult> Index(int? id,CancellationToken ct,DateOnly? date=null)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageTailors(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id is <=0)return BadRequest();
+        try
+        {
+            ViewData["CanCreateTailor"]=FreshUserService.CanManageStaff(actor);
+            var page=await products.TailorMasterAsync(actor,0,id,null,null,null,null,null,null,null,ct,date);
+            return id.HasValue&&page?.Selected is null?NotFound():View(page);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshProductConflictException){return Conflict("Reload tailor configuration.");}
+    }
+
+    [HttpPost("/tailors/save-calendar"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveCalendar(int id,string expected,short daily,int[] weeklyOff,string? leave,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageTailors(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||weeklyOff is null||weeklyOff.Length>6||weeklyOff.Any(x=>x<0||x>6)||weeklyOff.Distinct().Count()!=weeklyOff.Length)return BadRequest();
+        try
+        {
+            await products.TailorMasterAsync(actor,1,id,expected,daily,(byte)weeklyOff.Sum(x=>1<<x),leave??"",null,null,null,ct);
+            return RedirectToAction(nameof(Index),new{id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshProductConflictException){return Conflict("Tailor changed or booked work conflicts; reload.");}
+    }
+
+    [HttpPost("/tailors/save-skill"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveSkill(int id,string expected,int category,short? minutes,bool active,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageTailors(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||category<=0||!Request.Form.ContainsKey("active"))return BadRequest();
+        try
+        {
+            await products.TailorMasterAsync(actor,2,id,expected,null,null,null,category,minutes,active,ct);
+            return RedirectToAction(nameof(Index),new{id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshProductConflictException){return Conflict("Tailor changed or booked work conflicts; reload.");}
+    }
+}

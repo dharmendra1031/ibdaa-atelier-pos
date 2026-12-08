@@ -6,9 +6,9 @@ const read = path => readFileSync(new URL("../src/IbdaaAtelier.Web/" + path, imp
 const project = read("IbdaaAtelier.Web.csproj");
 const program = read("Program.cs");
 const layout = read("Views/Shared/_Layout.cshtml");
-const navigation = read("Views/Shared/_FreshNavigation.cshtml");
+const navigation = read("Views/Shared/_Navigation.cshtml");
 const login = read("Views/Auth/Login.cshtml");
-const auth = read("Controllers/FreshAuthController.cs");
+const auth = read("Controllers/AuthController.cs");
 const css = read("wwwroot/css/site.css");
 
 test("current UI uses .NET 10 and local bilingual styles", () => {
@@ -24,14 +24,14 @@ test("current UI uses .NET 10 and local bilingual styles", () => {
 });
 
 test("current navigation and authentication are the only UI shell", () => {
-    assert.match(layout, /asp-controller="FreshAuth" asp-action="SetLanguage"/);
-    assert.match(login, /asp-controller="FreshAuth" asp-action="Login"/);
+    assert.match(layout, /asp-controller="Auth" asp-action="SetLanguage"/);
+    assert.match(login, /asp-controller="Auth" asp-action="Login"/);
     assert.match(login, /asp-antiforgery="true"/);
     assert.match(auth, /culture is not \("en-US" or "ar-KW"\)/);
-    assert.equal((layout.match(/partial name="_FreshNavigation"/g) ?? []).length, 2);
-    assert.match(navigation, /asp-controller="FreshPos" asp-action="Booking"/);
-    assert.match(navigation, /asp-controller="FreshCustomers"/);
+    assert.equal((layout.match(/partial name="_Navigation"/g) ?? []).length, 2);
+    assert.match(navigation, /asp-controller="Pos" asp-action="Booking"/);
+    assert.match(navigation, /asp-controller="Customers"/);
     assert.match(layout, /href="#mainContent"/);
-    assert.doesNotMatch(layout, /asp-controller="(?:Auth|Language|Pos|Home)"|partial name="_Navigation"/);
+    assert.doesNotMatch(layout, /asp-controller="Fresh[^"]*"/);
     assert.doesNotMatch(program, /CurrentControllerFeatureProvider|AddDbContext<AtelierDbContext>/);
 });

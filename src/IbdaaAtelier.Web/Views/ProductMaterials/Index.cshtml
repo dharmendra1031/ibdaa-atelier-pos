@@ -1,0 +1,31 @@
+@model IbdaaAtelier.Web.Data.Fresh.MaterialMappingPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"مواد المنتج":"Product materials";
+    string Unit(byte u)=>u switch {1=>ar?"متر":"Meter",2=>ar?"قطعة":"Piece",_=>ar?"بكرة":"Spool"};
+}
+<section class="card p-3">
+<h1 class="h3">@ViewData["Title"]</h1>
+<p><a asp-controller="Materials" asp-action="Index">@(ar?"المواد":"Materials")</a> · <a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></p>
+<form method="get" asp-action="Index" class="d-flex gap-2 align-items-end">
+<label>@(ar?"المنتج أو الخدمة":"Garment or service")
+<select name="product" class="form-select" required><option value=""></option>
+@foreach(var p in Model.Products){<option value="@p.Id" selected="@(Model.Product==p.Id)" data-product="@p.Code">@p.Code — @(ar?p.NameAr:p.Name) @(!p.Active?(ar?"مسودة":"Draft"):"")</option>}
+</select></label><button class="btn btn-primary">@(ar?"عرض":"Open")</button>
+</form>
+@if(Model.Product.HasValue){
+<p class="mt-3">@(ar?"الكمية المقترحة لكل قطعة. لا يتم حجز المخزون أو خصمه هنا.":"Suggested quantity per garment or service. This screen does not reserve or deduct stock.")</p>
+<div class="table-responsive"><table class="table table-sm align-middle">
+<thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"الوحدة":"Unit")</th><th>@(ar?"الكمية المقترحة":"Suggested quantity / piece")</th></tr></thead>
+<tbody>@foreach(var m in Model.Materials){
+<tr><td>@m.Code — @(ar?m.NameAr??m.Name:m.Name) @m.Colour @(!m.MaterialActive?(ar?"غير نشط":"Inactive"):"")</td><td>@Unit(m.Unit)</td><td>
+<form method="post" asp-action="Save" asp-antiforgery="true" data-map="@m.Code" class="d-flex flex-wrap gap-2">
+<input type="hidden" name="product" value="@Model.Product"/><input type="hidden" name="material" value="@m.Id"/><input type="hidden" name="expected" value="@m.Version"/>
+<input name="qty" type="number" min="@(m.Unit==1?"0.001":"1")" step="@(m.Unit==1?"0.001":"1")" required class="form-control" style="max-width:9rem" value="@(m.Quantity?.ToString("0.000",CultureInfo.InvariantCulture))"/>
+<select name="active" class="form-select" style="max-width:10rem"><option value="true" selected="@(m.Active!=false)" disabled="@(!m.MaterialActive)">@(ar?"نشط":"Active")</option><option value="false" selected="@(m.Active==false||!m.MaterialActive)">@(ar?"غير نشط":"Inactive")</option></select>
+<button class="btn btn-outline-primary">@(ar?"حفظ":"Save")</button>
+</form>
+</td></tr>}
+</tbody></table></div>}
+</section>

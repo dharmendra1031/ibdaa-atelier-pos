@@ -1,0 +1,100 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshAuthIdentity
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ ViewData["Title"]=ar?"لوحة التحكم":"Dashboard";
+ var dashboard=ViewData["Dashboard"] as FreshDashboard;
+ string Money(decimal amount)=>amount.ToString("0.000",CultureInfo.InvariantCulture);
+ string Stage(FreshDashboardOrder o)=>o.Status switch{7=>ar?"ملغى":"Cancelled",6=>ar?"تم التسليم":"Delivered",4 or 5=>ar?"قيد الشحن":"Shipping",_=>o.Ready?(ar?"جاهز":"Ready"):(ar?"قيد التنفيذ":"In progress")};
+ string Channel(byte channel)=>channel switch{1=>ar?"المحل":"Shop",2=>ar?"المنزل":"Home",3=>ar?"الموقع":"Website",_=>"—"};
+ var kuwaitToday=DateTime.UtcNow.AddHours(3).Date;
+ var role=Model.Role.ToString();
+ var roleLabel=ar?role switch{"Owner"=>"المالك","Admin"=>"المسؤول","Cashier"=>"أمين الصندوق","Tailor"=>"الخياط",_=>"غير متاح"}:role;
+}
+<section class="admin-hero mb-4 fresh-dashboard-hero" data-fresh-dashboard="true">
+ <span class="eyebrow">IBDAA ATELIER · @(ar?"إدارة العمليات":"OPERATIONS")</span>
+ <h1 class="section-title mt-2 mb-2">@(ar?"مرحباً":"Welcome"), <span id="fresh-account">@Model.UserName</span></h1>
+ <p class="mb-0" id="fresh-role">@roleLabel</p>
+</section>
+@if(dashboard is not null && dashboard.TodayOrders is long today){
+<section class="mb-4" data-dashboard-orders="true">
+<div class="d-flex justify-content-between flex-wrap align-items-center mb-3">
+<h2 class="h5 mb-0">@(ar?"ملخص الطلبات":"Order overview")</h2>
+<small class="text-secondary">@(dashboard.AllOrders?(ar?"كل طلبات المتجر":"All shop orders"):(ar?"طلباتي":"My orders")) · @(ar?"توقيت الكويت":"Kuwait time")</small>
+</div>
+<div class="fresh-kpi-grid">
+<div class="fresh-kpi"><small>@(ar?"طلبات اليوم":"Today's orders")</small><strong data-kpi="today-orders">@today</strong></div>
+<div class="fresh-kpi"><small>@(ar?"طلبات مفتوحة":"Open orders")</small><strong data-kpi="open-orders">@dashboard.OpenOrders</strong></div>
+<div class="fresh-kpi"><small>@(ar?"مستحقة اليوم أو متأخرة":"Due today or overdue")</small><strong data-kpi="due-orders">@dashboard.DueOrders</strong></div>
+<div class="fresh-kpi"><small>@(ar?"جاهزة للتسليم":"Ready to dispatch")</small><strong data-kpi="ready-orders">@dashboard.ReadyOrders</strong></div>
+@if(dashboard.TodayNetCollection is decimal collected){
+<div class="fresh-kpi"><small>@(ar?"صافي تحصيل اليوم":"Today's net collection")</small><strong dir="ltr" data-kpi="collection">@Money(collected) <small>KWD</small></strong></div>
+<div class="fresh-kpi"><small>@(ar?"الرصيد المستحق":"Outstanding balance")</small><strong dir="ltr" data-kpi="outstanding">@Money(dashboard.Outstanding.GetValueOrDefault()) <small>KWD</small></strong></div>}
+</div>
+</section>
+}
+@if(dashboard?.Approaching is long approaching && dashboard.Overdue is long overdue){
+<section class="card p-3 mb-4" data-delivery-alerts="true">
+<h2 class="h5">@(ar?"تنبيهات التسليم":"Delivery alerts")</h2>
+<div class="fresh-kpi-grid mb-2">
+<div class="fresh-kpi"><small data-alert-window="@dashboard.AlertDays">@(ar?$"خلال {dashboard.AlertDays} أيام":$"Due within {dashboard.AlertDays} days")</small><strong data-kpi="approaching">@approaching</strong></div>
+<div class="fresh-kpi"><small>@(ar?"متأخر":"Overdue")</small><strong data-kpi="overdue">@overdue</strong></div>
+</div>
+@if(dashboard.DueAlerts.Count==0){<p class="text-secondary">@(ar?"لا توجد تنبيهات تسليم":"No delivery alerts.")</p>}
+else{
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"الفاتورة":"Invoice")</th><th>@(ar?"موعد التسليم":"Due date")</th><th>@(ar?"التنبيه":"Alert")</th></tr></thead><tbody>
+@foreach(var order in dashboard.DueAlerts){
+<tr data-due-invoice="@order.Invoice"><td>
+@if(FreshProductService.CanViewOrderRegister(Model)){<a asp-controller="Pos" asp-action="Orders" asp-route-search="@order.Invoice" dir="ltr">@order.Invoice</a>}else{<span dir="ltr">@order.Invoice</span>}
+</td><td dir="ltr">@order.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@(order.Due.Date<kuwaitToday?(ar?"متأخر":"Overdue"):(ar?"موعد قريب":"Approaching"))</td></tr>
+}
+</tbody></table></div>
+<small>@(ar?"أول ٣٠ طلباً حسب موعد التسليم":"First 30 orders by earliest due date")</small>
+}
+</section>}
+@if(dashboard?.AssignedJobs is long assigned){
+<section class="mb-4" data-dashboard-tailor="true">
+<h2 class="h5 mb-3">@(ar?"مهامي":"My assigned work")</h2>
+<div role="status" class="alert @(dashboard.NewJobs>0?"alert-warning":"alert-secondary")" data-new-job-alert="true">
+<strong data-kpi="new-jobs">@dashboard.NewJobs</strong> @(ar?"أعمال جديدة بانتظار الاستلام":"New assigned jobs awaiting receipt")
+<a asp-controller="JobCards" asp-action="Index" class="ms-2">@(ar?"عرض أعمالي":"View my jobs")</a>
+</div>
+<div class="fresh-kpi-grid">
+<div class="fresh-kpi"><small>@(ar?"قيد العمل":"Open assigned jobs")</small><strong data-kpi="assigned">@assigned</strong></div>
+<div class="fresh-kpi"><small>@(ar?"بانتظار الفحص":"Awaiting QC")</small><strong data-kpi="qc">@dashboard.QcJobs</strong></div>
+</div></section>}
+<h2 class="h5 mb-3">@(ar?"العمليات اليومية":"Daily operations")</h2>
+<div class="fresh-dashboard-grid">
+@if(FreshProductService.CanBook(Model)){
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Booking"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"طلب جديد":"New order")</strong><small>@(ar?"المنتجات والقياسات والمواد":"Products, measurements and materials")</small></a>}
+@if(FreshProductService.CanViewOrderRegister(Model)){
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Orders"><span class="fresh-module-icon" aria-hidden="true">◎</span><strong>@(ar?"الطلبات والمدفوعات":"Orders & payments")</strong><small>@(ar?"تحصيل الرصيد والتسليم":"Collect balances and handover")</small></a>}
+@if(FreshJobCardService.CanRead(Model)){
+<a class="fresh-module-card" asp-controller="JobCards" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">✂</span><strong>@(Model.Role==FreshRole.Tailor?(ar?"أعمالي":"My jobs"):(ar?"الإنتاج":"Production"))</strong><small>@(Model.Role==FreshRole.Tailor?(ar?"القياسات ومراحل الخياطة":"Measurements and tailoring stages"):(ar?"أوامر العمل وفحص الجودة":"Job cards and quality checks"))</small></a>}
+@if(FreshCustomerService.CanRead(Model)){
+<a class="fresh-module-card" asp-controller="Customers" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">◉</span><strong>@(ar?"العملاء":"Customers")</strong><small>@(ar?"سجل العملاء":"Customer records")</small></a>}
+@if(FreshProductService.CanManagePurchases(Model)){
+<a class="fresh-module-card" asp-controller="Purchases" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▤</span><strong>@(ar?"المشتريات":"Purchases")</strong><small>@(ar?"استلام المواد والمنتجات":"Receive materials and garments")</small></a>
+<a class="fresh-module-card" asp-controller="Inventory" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">◇</span><strong>@(ar?"المخزون":"Inventory")</strong><small>@(ar?"الأرصدة والحركات":"Balances and movements")</small></a>}
+@if(FreshProductService.CanManage(Model)){
+<a class="fresh-module-card" asp-controller="Products" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▦</span><strong>@(ar?"كتالوج المنتجات":"Product catalogue")</strong><small>@(ar?"الصور والمقاسات والأسعار":"Photos, sizes and prices")</small></a>}
+@if(FreshProductService.CanManageSettings(Model)){
+<a class="fresh-module-card" asp-controller="Products" asp-action="ShopProfile"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"بيانات المتجر والإيصال":"Store profile and receipt details")</small></a>}
+</div>
+
+@if(dashboard?.TodayOrders is not null){
+<section class="card p-3 mt-4">
+<h2 class="h5">@(ar?"آخر الطلبات":"Recent orders")</h2>
+@if(dashboard.Recent.Count==0){<p class="text-secondary">@(ar?"لا توجد طلبات بعد":"No orders yet.")</p>}
+else{
+<div class="table-responsive"><table class="table table-hover"><thead><tr>
+<th>@(ar?"الفاتورة":"Invoice")</th><th>@(ar?"القناة":"Channel")</th><th>@(ar?"موعد التسليم":"Due date")</th><th>@(ar?"الحالة":"Status")</th>
+</tr></thead><tbody>
+@foreach(var o in dashboard.Recent){
+<tr data-dashboard-invoice="@o.Invoice"><td>
+@if(FreshProductService.CanCollect(Model)){<a asp-controller="Pos" asp-action="Payment" asp-route-invoice="@o.Invoice" dir="ltr">@o.Invoice</a>}else if(FreshProductService.CanViewOrderRegister(Model)){<a asp-controller="Pos" asp-action="Orders" asp-route-search="@o.Invoice" dir="ltr">@o.Invoice</a>}else{<span dir="ltr">@o.Invoice</span>}
+</td><td>@Channel(o.Channel)</td><td dir="ltr">@o.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@Stage(o)</td></tr>
+}
+</tbody></table></div>}
+</section>}

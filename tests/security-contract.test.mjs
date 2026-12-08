@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const program = read("src/IbdaaAtelier.Web/Program.cs");
-const auth = read("src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs");
+const auth = read("src/IbdaaAtelier.Web/Controllers/AuthController.cs");
 const session = read("src/IbdaaAtelier.Web/Data/Fresh/FreshHttpSession.cs");
 const service = read("src/IbdaaAtelier.Web/Data/Fresh/FreshAuthenticationService.cs");
 const users = read("src/IbdaaAtelier.Web/Data/Fresh/FreshUserService.cs");

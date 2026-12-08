@@ -79,14 +79,14 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = context =>
         context.Context.Response.Headers["X-Content-Type-Options"] = "nosniff"
 });
-// Keep the public entry URL and existing login bookmark; all other retired routes are absent.
+// The root URL opens the single login page.
 app.Use(async (context, next) =>
 {
     var path = context.Request.Path;
     if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) &&
-        (path == "/" || path == "/Auth/Login" || path == "/Auth/Login/"))
+        path == "/")
     {
-        context.Response.Redirect(context.Request.PathBase + "/FreshAuth/Login");
+        context.Response.Redirect(context.Request.PathBase + "/login");
         return;
     }
     await next(context);

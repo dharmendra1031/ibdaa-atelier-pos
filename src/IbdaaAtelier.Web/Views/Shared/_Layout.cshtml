@@ -3,10 +3,10 @@
     var isArabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
     var authenticated = User.Identity?.IsAuthenticated == true;
     var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
-    var jobCard = controller == "FreshJobCards";
+    var jobCard = controller == "JobCards";
     var freshActor = IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User);
     var freshWorkspace = freshActor is not null;
-    var freshBilling = freshWorkspace && controller == "FreshPos" && ViewContext.RouteData.Values["action"]?.ToString() == "Booking";
+    var freshBilling = freshWorkspace && controller == "Pos" && ViewContext.RouteData.Values["action"]?.ToString() == "Booking";
 }
 <!DOCTYPE html>
 <html lang="@(isArabic ? "ar" : "en")" dir="@(isArabic ? "rtl" : "ltr")">
@@ -29,7 +29,7 @@
     <header class="site-header">
         <div class="container-xxl d-flex align-items-center justify-content-between gap-3">
             <a class="brand d-inline-flex align-items-center gap-2 text-decoration-none"
-               asp-controller="FreshAuth" asp-action="Workspace" aria-label="IBDAA Atelier">
+               asp-controller="Auth" asp-action="Workspace" aria-label="IBDAA Atelier">
                 <span class="brand-mark" aria-hidden="true">IA</span>
                 <span class="brand-copy">IBDAA <strong>ATELIER</strong><small>@(isArabic ? "تصميم · خياطة · تعديلات" : "Fashion · Tailoring · Alteration")</small></span>
             </a>
@@ -40,9 +40,9 @@
                 }
                 @if (freshBilling && freshActor is not null && IbdaaAtelier.Web.Data.Fresh.FreshProductService.CanViewOrderRegister(freshActor))
                 {
-                    <a id="pos-header-orders" asp-controller="FreshPos" asp-action="Orders" class="btn btn-outline-primary btn-sm">@(isArabic ? "الطلبات والمدفوعات" : "Orders & payments")</a>
+                    <a id="pos-header-orders" asp-controller="Pos" asp-action="Orders" class="btn btn-outline-primary btn-sm">@(isArabic ? "الطلبات والمدفوعات" : "Orders & payments")</a>
                 }
-                <form class="m-0" method="post" asp-controller="FreshAuth" asp-action="SetLanguage" asp-antiforgery="true">
+                <form class="m-0" method="post" asp-controller="Auth" asp-action="SetLanguage" asp-antiforgery="true">
                     <button class="btn language-button btn-sm" type="submit" name="culture"
                             value="@(isArabic ? "en-US" : "ar-KW")"
                             aria-label="@(isArabic ? "Switch to English" : "التبديل إلى العربية")">
@@ -51,13 +51,13 @@
                 </form>
                 @if (authenticated)
                 {
-                    <form class="m-0" method="post" asp-controller="FreshAuth" asp-action="Logout" asp-antiforgery="true">
+                    <form class="m-0" method="post" asp-controller="Auth" asp-action="Logout" asp-antiforgery="true">
                         <button class="btn btn-outline-secondary btn-sm" type="submit">@(isArabic ? "خروج" : "Sign out")</button>
                     </form>
                 }
                 else
                 {
-                    <a class="btn btn-outline-primary btn-sm" asp-controller="FreshAuth" asp-action="Login">@(isArabic ? "دخول" : "Sign in")</a>
+                    <a class="btn btn-outline-primary btn-sm" asp-controller="Auth" asp-action="Login">@(isArabic ? "دخول" : "Sign in")</a>
                 }
             </div>
         </div>
@@ -66,13 +66,13 @@
     {
         <div class="fresh-app-layout">
             <aside class="fresh-app-sidebar" aria-label="@(isArabic ? "تنقل المتجر" : "Shop navigation")">
-                <a class="fresh-sidebar-brand" asp-controller="FreshAuth" asp-action="Workspace"><span>IA</span><strong>IBDAA ATELIER</strong></a>
-                <partial name="_FreshNavigation" model="freshActor" />
+                <a class="fresh-sidebar-brand" asp-controller="Auth" asp-action="Workspace"><span>IA</span><strong>IBDAA ATELIER</strong></a>
+                <partial name="_Navigation" model="freshActor" />
             </aside>
             <div class="fresh-app-content">
                 @if (!freshBilling)
                 {
-                    <details class="fresh-mobile-menu"><summary>@(isArabic ? "القائمة والأقسام" : "Menu & sections")</summary><partial name="_FreshNavigation" model="freshActor" /></details>
+                    <details class="fresh-mobile-menu"><summary>@(isArabic ? "القائمة والأقسام" : "Menu & sections")</summary><partial name="_Navigation" model="freshActor" /></details>
                 }
                 <main id="mainContent" class="fresh-main">@RenderBody()</main>
             </div>

@@ -7,8 +7,8 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public static class FreshHttpSession
 {
-    public const string Scheme="FreshAtelierDevelopment";
-    public const string CookieName="IbdaaAtelier.Fresh.Session";
+    public const string Scheme="IbdaaAtelier";
+    public const string CookieName="IbdaaAtelier.Session";
     public static ClaimsPrincipal Principal(FreshAuthIdentity user) => new(new ClaimsIdentity(
         new[] {
             new Claim(ClaimTypes.NameIdentifier,user.UserId.ToString(CultureInfo.InvariantCulture)),
@@ -32,10 +32,10 @@ public static class FreshHttpSession
     }
     public static void Configure(CookieAuthenticationOptions options)
     {
-        options.LoginPath="/FreshAuth/Login";
-        options.AccessDeniedPath="/FreshAuth/Denied";
+        options.LoginPath="/login";
+        options.AccessDeniedPath="/access-denied";
         options.Cookie.Name=CookieName;
-        options.Cookie.Path="/FreshAuth";
+        options.Cookie.Path="/";
         options.Cookie.HttpOnly=true;
         options.Cookie.SecurePolicy=CookieSecurePolicy.Always;
         options.Cookie.SameSite=SameSiteMode.Lax;

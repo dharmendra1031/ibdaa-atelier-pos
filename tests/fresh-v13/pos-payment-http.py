@@ -41,34 +41,34 @@ def token(body):
     check(p.token, "Missing antiforgery token")
     return p.token
 def login(b, name, password, expected=302):
-    s,h,body = req(b,"/FreshAuth/Login")
-    check(s==200 and 'id="loginForm"' in body and "/FreshAuth/Login" in body,"Existing login view not wired")
-    s,h,body = req(b,"/FreshAuth/Login",{"UserName":name,"Password":password,
+    s,h,body = req(b,"/login")
+    check(s==200 and 'id="loginForm"' in body and "/login" in body,"Existing login view not wired")
+    s,h,body = req(b,"/login",{"UserName":name,"Password":password,
         "ReturnUrl":"https://example.invalid/","__RequestVerificationToken":token(body)})
     check(s==expected,"Unexpected login status "+str(s))
     if expected==302:
-        check(h.get("Location")=="/FreshAuth/Workspace","Unsafe redirect")
+        check(h.get("Location")=="/dashboard","Unsafe redirect")
         cookies=h.get_all("Set-Cookie") or []
-        fresh=[c.lower() for c in cookies if c.startswith("IbdaaAtelier.Fresh.Session=")]
-        check(any("secure" in c and "httponly" in c and "samesite=lax" in c and "path=/freshauth" in c for c in fresh),"Cookie flags")
+        fresh=[c.lower() for c in cookies if c.startswith("IbdaaAtelier.Session=")]
+        check(any("secure" in c and "httponly" in c and "samesite=lax" in c and "path=/;" in c for c in fresh),"Cookie flags")
     return body
 
 import json,uuid
 jar=http.cookiejar.MozillaCookieJar(os.environ["IBDAA_BOOKING_COOKIE_FILE"]);jar.load(ignore_discard=True,ignore_expires=True)
 b=urllib.request.build_opener(NoRedirect(),urllib.request.HTTPCookieProcessor(jar),urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 invoice=os.environ["IBDAA_TEST_INVOICE"]
-path="/FreshAuth/Pos/Payment?invoice="+urllib.parse.quote(invoice)
+path="/payments?invoice="+urllib.parse.quote(invoice)
 s,_,page=req(b,path);check(s==200 and "61.500" in page,"Unpaid invoice view")
 import re
 oid=re.search(r'name="orderId" value="(\d+)"',page).group(1)
 form={"requestKey":str(uuid.uuid4()),"orderId":oid,"amount":"20.000","method":"1","tendered":"25.000","__RequestVerificationToken":token(page)}
-post="/FreshAuth/Pos/Collect"
+post="/payments/collect"
 check(req(b,post,dict(form,amount="62.000",tendered="62.000"))[0]==400,"Overpayment accepted")
 check(req(b,post,dict(form,tendered="19.000"))[0]==400,"Insufficient tender accepted")
 check(req(b,post,{"orderId":oid})[0]==400,"CSRF accepted")
 check(req(b,post,form)[0]==400,"Cash payment without register accepted")
-register="/FreshAuth/Pos/Register"
-change="/FreshAuth/Pos/RegisterChange"
+register="/cash-register"
+change="/cash-register/change"
 s,_,reg=req(b,register);check(s==200 and "Open register" in reg,"Register opening page")
 opening={"requestKey":str(uuid.uuid4()),"operation":"1","cash":"10.000","__RequestVerificationToken":token(reg)}
 check(req(b,change,dict(opening,cash="-1"))[0]==400,"Negative opening accepted")

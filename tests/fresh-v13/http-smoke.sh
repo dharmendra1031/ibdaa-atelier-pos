@@ -132,7 +132,6 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
   web="$GITHUB_WORKSPACE/src/IbdaaAtelier.Web"
   cd "$web"
   # User smoke built the referenced web project in Release.
-  export IBDAA_FRESH_ONLY=1
   env ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production \
     ASPNETCORE_URLS=https://127.0.0.1:5443 \
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
@@ -144,7 +143,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
   web_pid=$!
   ready=0
   for _ in $(seq 1 40); do
-    if curl -kfsS https://127.0.0.1:5443/FreshAuth/Login >/dev/null; then ready=1; break; fi
+    if curl -kfsS https://127.0.0.1:5443/login >/dev/null; then ready=1; break; fi
     if ! kill -0 "$web_pid" 2>/dev/null; then break; fi
     sleep 1
   done

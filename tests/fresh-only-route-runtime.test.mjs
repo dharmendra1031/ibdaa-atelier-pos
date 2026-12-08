@@ -62,32 +62,35 @@ test("Published runtime starts from a relocated folder using only appsettings.js
         assert.ok(base, "FreshOnly app did not start on loopback.");
         const request = (path, options = {}) =>
             fetch(base + path, { redirect: "manual", ...options });
-        for (const alias of ["/", "/Auth/Login", "/Auth/Login/"]) {
+        for (const alias of ["/"]) {
             const response = await request(alias);
             assert.equal(response.status, 302, alias);
-            assert.equal(response.headers.get("location"), "/FreshAuth/Login");
+            assert.equal(response.headers.get("location"), "/login");
         }
         const css = await request("/css/site.css");
         assert.equal(css.status, 200, "Published static CSS missing");
-        const login = await request("/FreshAuth/Login");
+        const login = await request("/login");
         assert.equal(login.status, 200);
         const markup = await login.text();
-        assert.match(markup, /action="\/FreshAuth\/Login"/);
-        assert.match(markup, /action="\/FreshAuth\/SetLanguage"/);
+        assert.match(markup, /action="\/login"/);
+        assert.match(markup, /action="\/language"/);
         assert.match(markup, /name="__RequestVerificationToken"/);
-        const anonymous = await request("/FreshAuth/Workspace");
+        const anonymous = await request("/dashboard");
         assert.equal(anonymous.status, 302);
-        assert.match(anonymous.headers.get("location"), /\/FreshAuth\/Login/);
+        assert.match(anonymous.headers.get("location"), /\/login/);
         const post = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "" };
-        assert.equal((await request("/FreshAuth/Login", post)).status, 400, "Login CSRF");
+        assert.equal((await request("/login", post)).status, 400, "Login CSRF");
         for (const retired of [
-            "/Admin", "/Catalog", "/Categories", "/Customers", "/Home", "/Invoices",
-            "/Language/Set", "/Orders", "/OrderStatus", "/Payments", "/Pos",
-            "/ProductImages", "/ProductSetup", "/Products", "/Refunds", "/Register",
-            "/Reports", "/Services", "/ShopSettings", "/Users", "/api/print-agent/next"
+            "/Admin", "/Home", "/Auth/Login", "/FreshAuth/Login", "/FreshAuth/Workspace",
+            "/FreshAuth/Pos/Booking", "/FreshAuth/Products/Index", "/FreshAuth/Staff",
+            "/api/print-agent/next", "/ProductSetup", "/OrderStatus"
         ]) {
             assert.equal((await request(retired)).status, 404, "GET " + retired);
             assert.equal((await request(retired, post)).status, 404, "POST " + retired);
+        }
+        for (const path of ["/dashboard", "/users", "/customers", "/products", "/categories",
+            "/pos", "/orders", "/payments", "/cash-register", "/tailors", "/production", "/purchases", "/inventory", "/settings"]) {
+            assert.equal((await request(path)).status, 302, "Protected route " + path);
         }
         assert.equal((await request("/Auth/Login", post)).status, 404);
     } finally {

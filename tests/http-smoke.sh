@@ -22,7 +22,7 @@ app_pid=$!
 
 ready=0
 for attempt in $(seq 1 45); do
-    if curl --silent --fail "$base_url/FreshAuth/Login" -o "$output_dir/login.html"; then
+    if curl --silent --fail "$base_url/login" -o "$output_dir/login.html"; then
         ready=1
         break
     fi
@@ -52,7 +52,7 @@ grep -iq 'x-content-type-options: nosniff' "$output_dir/css.headers"
 echo "HTTP smoke: Arabic RTL response"
 curl --fail --silent --show-error \
     -H 'Cookie: .AspNetCore.Culture=c%3Dar-KW%7Cuic%3Dar-KW' \
-    "$base_url/FreshAuth/Login" -o "$output_dir/arabic.html"
+    "$base_url/login" -o "$output_dir/arabic.html"
 grep -q '<html lang="ar" dir="rtl">' "$output_dir/arabic.html"
 python3 - "$output_dir/arabic.html" <<'PY'
 import html
@@ -65,7 +65,7 @@ if "تسجيل الدخول" not in content:
 PY
 
 echo "HTTP smoke: protected routes"
-for path in /FreshAuth/Workspace /FreshAuth/Pos/Booking /FreshAuth/Pos/Orders /FreshAuth/Pos/Register; do
+for path in /dashboard /pos /orders /cash-register; do
     status="$(curl --silent -o /dev/null -w '%{http_code}' "$base_url$path")"
     if [ "$status" != 302 ]; then
         echo "Expected anonymous $path to redirect to login, got HTTP $status."
@@ -75,7 +75,7 @@ done
 
 echo "HTTP smoke: antiforgery enforcement"
 status="$(curl --silent -o /dev/null -w '%{http_code}' \
-    -X POST -d 'UserName=test&Password=test' "$base_url/FreshAuth/Login")"
+    -X POST -d 'UserName=test&Password=test' "$base_url/login")"
 if [ "$status" != 400 ]; then
     echo "Expected login POST without antiforgery token to fail, got HTTP $status."
     exit 1
@@ -96,7 +96,7 @@ for viewport in desktop:1440,900 mobile:390,844; do
         --user-data-dir="$output_dir/chrome-$name" \
         --window-size="$size" --virtual-time-budget=1500 \
         --screenshot="$PWD/tests/ui-output/login-$name.png" \
-        "$base_url/FreshAuth/Login" >"$output_dir/chrome-$name.log" 2>&1 || {
+        "$base_url/login" >"$output_dir/chrome-$name.log" 2>&1 || {
             cat "$output_dir/chrome-$name.log"
             exit 1
         }

@@ -65,10 +65,10 @@ try {
         if ($startupOutput -notmatch 'National ID changes are disabled') {
             throw 'Expected warning for invalid National ID key.'
         }
-        $login = Invoke-WebRequest "$base/FreshAuth/Login"
-        if ($login.StatusCode -ne 200 -or $login.Content -notmatch '/FreshAuth/Login') { throw 'Current login page missing.' }
+        $login = Invoke-WebRequest "$base/login"
+        if ($login.StatusCode -ne 200 -or $login.Content -notmatch '/login') { throw 'Current login page missing.' }
         if ((Invoke-WebRequest "$base/css/site.css").StatusCode -ne 200) { throw 'CSS missing.' }
-        if ((Invoke-WebRequest "$base/Pos" -SkipHttpErrorCheck).StatusCode -ne 404) { throw 'Legacy route exposed.' }
+        if ((Invoke-WebRequest "$base/Admin" -SkipHttpErrorCheck).StatusCode -ne 404) { throw 'Legacy route exposed.' }
         Stop-Process -Id $process.Id -Force
         $process.WaitForExit()
         $process = $null

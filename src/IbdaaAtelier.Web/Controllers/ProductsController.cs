@@ -1,0 +1,456 @@
+using IbdaaAtelier.Web.Data.Fresh;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace IbdaaAtelier.Web.Controllers;
+
+[Authorize(AuthenticationSchemes=FreshHttpSession.Scheme)]
+[ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
+public sealed class ProductsController(FreshProductService products):Controller
+{
+    [HttpGet("/products")]
+    public async Task<IActionResult> Index(string? search,int? before,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{return View(await products.SearchAsync(actor,search,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpGet("/measurements")]
+    public Task<IActionResult> MeasurementMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,true,ct);
+    [HttpGet("/options")]
+    public Task<IActionResult> OptionMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,false,ct);
+    private async Task<IActionResult> ConfigurationList(string? search,int? before,bool measurements,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{ViewData["Measurements"]=measurements;return View("ConfigurationList",await products.SearchAsync(actor,search,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
+    [HttpGet("/products/measurement-details")]
+    public Task<IActionResult> MeasurementDetails(int id,CancellationToken ct)=>ConfigurationDetails(id,true,ct);
+    [HttpGet("/products/option-details")]
+    public Task<IActionResult> OptionDetails(int id,CancellationToken ct)=>ConfigurationDetails(id,false,ct);
+    private async Task<IActionResult> ConfigurationDetails(int id,bool measurements,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try{ViewData["Measurements"]=measurements;var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():View("ConfigurationDetails",detail);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet("/products/detail")]
+    public async Task<IActionResult> Detail(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try{ViewData["CanManageMaterials"]=FreshProductService.CanManageMaterials(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);var model=await products.DetailAsync(actor,id,ct);return model is null?NotFound():View(model);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet("/products/edit")]
+    public async Task<IActionResult> Edit(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try{var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():View(detail.Form);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/products/edit"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Edit(FreshProductEditForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try{await products.UpdateProductAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid names or prices / الاسم أو السعر غير صالح");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
+        return View(form);
+    }
+
+    [HttpGet("/alterations")]
+    public async Task<IActionResult> AlterationReview(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        try{return View(await products.AlterationReviewAsync(actor,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet("/categories")]
+    public async Task<IActionResult> Categories(int? before,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||before is <=0)return BadRequest();
+        try{return View(await products.CategoriesAsync(actor,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet("/categories/create")]
+    public async Task<IActionResult> CreateCategory(int? parentId,CancellationToken ct,bool alteration=false)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||parentId is <=0)return BadRequest();
+        try
+        {
+            var form=new FreshCategoryCreateForm{ParentId=parentId};
+            if(alteration&&parentId is null){form.CategoryType=2;form.Name=FreshProductService.AlterationCategoryName;form.NameAr=FreshProductService.AlterationCategoryNameAr;}
+            if(parentId is int id)
+            {
+                var parent=await products.CategoryAsync(actor,id,ct);
+                if(parent is null)return NotFound();
+                form.CategoryType=parent.Type;
+                ViewData["ParentName"]=parent.Name;
+            }
+            return View(form);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/categories/create"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> CreateCategory(FreshCategoryCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try{await products.CreateCategoryAsync(actor,form,ct);return RedirectToAction(nameof(Categories));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate category / فئة مكررة");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid category or parent type / الفئة غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid category details");}
+        return View(form);
+    }
+    [HttpGet("/products/create")]
+    public async Task<IActionResult> Create(int categoryId,CancellationToken ct,string? proposal=null)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||categoryId<=0)return BadRequest();
+        try
+        {
+            var category=await products.CategoryAsync(actor,categoryId,ct);
+            if(category is null)return NotFound();
+            ViewData["CategoryName"]=category.Name;ViewData["CategoryType"]=category.Type;
+            var form=new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:(byte)1};
+            if(proposal is not null)
+            {
+                var service=FreshProductService.AlterationProposals.SingleOrDefault(p=>p.Code==proposal);
+                if(service is null||service.From||category.Type!=2||category.ParentId.HasValue||category.Name!=FreshProductService.AlterationCategoryName)return BadRequest("Fixed-price alteration draft only.");
+                form.ProductCode=service.Code;form.Name=service.Name;form.NameAr=service.NameAr;form.RegularPrice=service.Price;
+                ViewData["AlterationProposal"]=true;
+            }
+            return View(form);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/products/create"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Create(FreshProductCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        var selectedCategory=await products.CategoryAsync(actor,form.CategoryId,ct);
+        if(selectedCategory is null)return BadRequest("Invalid category.");
+        ViewData["CategoryName"]=selectedCategory.Name;ViewData["CategoryType"]=selectedCategory.Type;
+        var proposed=FreshProductService.AlterationProposals.SingleOrDefault(p=>string.Equals(p.Code,form.ProductCode?.Trim(),StringComparison.OrdinalIgnoreCase));
+        if(proposed is not null)
+        {
+            ViewData["AlterationProposal"]=true;
+            if(proposed.From)ModelState.AddModelError("","Inspection-based price support is required / يجب تحديد السعر بعد الفحص");
+            if(form.ProductType!=3||form.EstimatedMinutes is null or <=0)ModelState.AddModelError("","Service type and confirmed duration are required / نوع الخدمة والمدة مطلوبان");
+            var category=await products.CategoryAsync(actor,form.CategoryId,ct);
+            if(category is null||category.Type!=2||category.ParentId.HasValue||category.Name!=FreshProductService.AlterationCategoryName)ModelState.AddModelError("","Select the alteration service category / اختر فئة خدمات التعديل");
+        }
+        if(!ModelState.IsValid)return View(form);
+        try
+        {
+            var id=await products.CreateProductAsync(actor,form,ct);
+            return RedirectToAction(nameof(Detail),new{id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate product code / رمز المنتج مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid product code, category type or price / بيانات المنتج غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
+        return View(form);
+    }
+
+    [HttpGet("/products/add-measurement")]
+    public async Task<IActionResult> AddMeasurement(int id,bool categoryScope,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            if(categoryScope)
+            {
+                var row=await products.CategoryAsync(actor,id,ct);
+                if(row is null)return NotFound();
+                if(row.Active)return StatusCode(409);
+            }
+            else
+            {
+                var row=await products.DetailAsync(actor,id,ct);
+                if(row is null)return NotFound();
+                if(row.Product.Active)return StatusCode(409);
+            }
+            return View(new FreshMeasurementCreateForm{ScopeId=id,CategoryScope=categoryScope});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/products/add-measurement"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddMeasurement(FreshMeasurementCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try
+        {
+            await products.CreateMeasurementAsync(actor,form,ct);
+            return form.CategoryScope?RedirectToAction(nameof(Categories)):RedirectToAction(nameof(Detail),new{id=form.ScopeId});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate field code / رمز قياس مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid measurement or scope / بيانات القياس غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid measurement");}
+        return View(form);
+    }
+    [HttpGet("/products/add-option")]
+    public async Task<IActionResult> AddOption(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var row=await products.DetailAsync(actor,id,ct);
+            if(row is null)return NotFound();
+            if(row.Product.Active)return StatusCode(409);
+            return View(new FreshOptionCreateForm{ProductId=id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/products/add-option"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddOption(FreshOptionCreateForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try{await products.CreateOptionAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate option / خيار مكرر");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid option or product / خيار غير صالح");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid option");}
+        return View(form);
+    }
+
+    [HttpGet("/products/size-chart")]
+    public async Task<IActionResult> SizeChart(int id,int? sizeId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
+        try{var page=await products.ChartAsync(actor,id,sizeId,ct);return page is null?NotFound():View(page);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest("Invalid size or chart scope.");}
+    }
+    [HttpPost("/products/save-chart"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveChart(FreshChartForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest("Invalid chart value.");
+        try{await products.SaveChartAsync(actor,form,ct);return RedirectToAction(nameof(SizeChart),new{id=form.ProductId,sizeId=form.SizeId});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return StatusCode(409,"Chart changed. Reload the latest value / أعد تحميل الصفحة");}
+        catch(ArgumentException){return BadRequest("Invalid chart scope or limits / قيمة أو نطاق غير صالح");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){return BadRequest("Invalid chart value.");}
+    }
+
+    [HttpGet("/products/edit-measurement")]
+    public async Task<IActionResult> EditMeasurement(int id,int measurementId,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||measurementId<=0)return BadRequest();
+        try
+        {
+            var page=await products.MeasurementEditAsync(actor,id,measurementId,ct);
+            return page is null?NotFound():page.ReadOnly?StatusCode(409):View(page);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/products/edit-measurement"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditMeasurement([Bind(Prefix="Form")] FreshMeasurementEditForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest("Invalid measurement details.");
+        try
+        {
+            await products.EditMeasurementAsync(actor,form,ct);
+            return RedirectToAction(nameof(Detail),new{id=form.ProductId});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return StatusCode(409,"Measurement changed. Reload / أعد تحميل الصفحة");}
+        catch(ArgumentException){return BadRequest("Invalid limits, active or historical measurement / بيانات القياس غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){return BadRequest("Invalid measurement details.");}
+    }
+
+    [HttpGet("/products/activation-review")]
+    public async Task<IActionResult> ActivationReview(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var page=await products.ActivationReviewAsync(actor,id,ct);
+            return page is null?NotFound():View(page);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
+    [HttpGet("/products/gallery")]
+    public async Task<IActionResult> Gallery(int id,int offset,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||offset<0||offset>10000)return BadRequest();
+        try{var page=await products.GalleryAsync(actor,id,offset,ct);return page is null?NotFound():View(page);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/products/upload-draft-image"),ValidateAntiForgeryToken,RequestSizeLimit(6*1024*1024)]
+    public async Task<IActionResult> UploadDraftImage(int id,IFormFile? image,[FromServices] IConfiguration configuration,[FromServices] IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||image is null)return BadRequest("Select a WebP image.");
+        try
+        {
+            var (content,extension)=await files.ReadAsync(image,ct);
+            if(extension!=".webp")return BadRequest("Upload WebP only.");
+            await products.UploadDraftImageAsync(actor,id,content,configuration["FreshAuth:ImageDirectory"],ct);
+            return RedirectToAction(nameof(Gallery),new{id});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(IOException){return BadRequest("Image storage is unavailable.");}
+    }
+
+    [HttpGet("/products/gallery-image")]
+    public async Task<IActionResult> GalleryImage(int id,int imageId,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||imageId<=0)return BadRequest();
+        try
+        {
+            var image=await products.GalleryImageAsync(actor,id,imageId,ct);
+            var root=configuration["FreshAuth:ImageDirectory"];
+            if(image?.LocalName is not string name||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))
+                return NotFound();
+            var path=System.IO.Path.Combine(root,name);
+            var file=new FileInfo(path);
+            if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
+            Response.Headers["X-Content-Type-Options"]="nosniff";
+            return PhysicalFile(path,"image/webp");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
+    [HttpPost("/products/deactivate"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Deactivate(int id,string? version,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||!confirmed||string.IsNullOrWhiteSpace(version))return BadRequest("Confirm product deactivation.");
+        try{await products.DeactivateAsync(actor,id,version,ct);return RedirectToAction(nameof(Detail),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Product state changed. Reload the details.");}
+        catch(ArgumentException){return BadRequest("Invalid product version.");}
+    }
+
+    [HttpPost("/products/activate"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Activate(int id,bool confirmed,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||!confirmed)return BadRequest("Explicit catalogue confirmation required.");
+        try{await products.ActivateAsync(actor,id,confirmed,configuration["FreshAuth:ImageDirectory"],ct);return RedirectToAction(nameof(Detail),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest("Catalogue or local originals not ready / بيانات المنتج غير جاهزة");}
+        catch(IOException){return BadRequest("Local image unavailable.");}
+    }
+
+    [HttpGet("/settings/delivery")]
+    public async Task<IActionResult> DeliverySettings(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        try{return View(await products.DeliverySettingsAsync(actor,0,null,null,null,null,null,null,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost("/settings/country-policy"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveCountryPolicy(byte country,string expected,short days,decimal? shipping,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return BadRequest();
+        try{await products.DeliverySettingsAsync(actor,1,country,expected,days,shipping,null,null,ct);return RedirectToAction(nameof(DeliverySettings));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Policy changed; reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost("/settings/working-calendar"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveWorkingCalendar([FromForm] string calendarVersion,[FromForm] int[] workingDays,[FromForm] string? holidays,[FromForm] bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid||!confirmed||workingDays is null||workingDays.Length is <1 or >7||workingDays.Any(x=>x<0||x>6)||workingDays.Distinct().Count()!=workingDays.Length)return BadRequest("Confirm valid working days.");
+        var mask=(byte)workingDays.Sum(x=>1<<x);
+        try{await products.DeliverySettingsAsync(actor,2,null,calendarVersion,null,null,mask,holidays??"",ct);return RedirectToAction(nameof(DeliverySettings));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Calendar changed or conflicts with existing production reservations. Reload and review booked work.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
+    [HttpPost("/settings/delivery-alerts"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveDeliveryAlerts(string expected,byte? alertDays,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid||alertDays is null)return BadRequest("Invalid alert days.");
+        try{await products.DeliverySettingsAsync(actor,3,null,expected,null,null,null,null,ct,alertDays);return RedirectToAction(nameof(DeliverySettings));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Settings changed; reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
+    [HttpGet("/settings")]
+    public async Task<IActionResult> ShopProfile(CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        try{return View("ShopSetup",await products.ShopSetupAsync(actor,0,null,null,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+    [HttpPost("/settings/save"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,bool confirmed,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(!ModelState.IsValid||operation is not (1 or 5)||operation==5&&!confirmed)return BadRequest("Invalid setup request.");
+        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(nameof(ShopProfile));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){return Conflict("Shop settings changed. Reload.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+}
