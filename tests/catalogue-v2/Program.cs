@@ -4,8 +4,10 @@ using Microsoft.Data.SqlClient;
 
 var cs=Environment.GetEnvironmentVariable("IBDAA_CATALOGUE_CI_CONNECTION")
     ?? throw new InvalidOperationException("Disposable CI database required.");
+var bootstrap=Environment.GetEnvironmentVariable("IBDAA_CATALOGUE_CI_BOOTSTRAP")??throw new InvalidOperationException("Test fixture connection required.");
+var password=Environment.GetEnvironmentVariable("IBDAA_CATALOGUE_CI_LOGIN")??throw new InvalidOperationException("Test login password required.");
 var settings=new SqlConnectionStringBuilder(cs);
-if(settings.InitialCatalog!="IbdaaCatalogueV2_CI")
+if(settings.InitialCatalog!="IbdaaCatalogueV2_CI"||new SqlConnectionStringBuilder(bootstrap).InitialCatalog!="IbdaaCatalogueV2_CI"||settings.UserID!="ibdaa_catalogue_ci")
     throw new InvalidOperationException("Wrong test database.");
 var ct=CancellationToken.None;
 static void Check(bool result,string message)
@@ -21,13 +23,14 @@ static async Task Reject<T>(Func<Task> operation,string message) where T:Excepti
 }
 
 int owner;
-await using(var db=new SqlConnection(cs))
+await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
     await using var cmd=new SqlCommand("""
         INSERT dbo.Users(EmployeeCode,UserName,Name,PasswordHash,Role,PermissionMask,GrantablePermissionMask)
-        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner','fixture-only',1,268435455,268435455);
+        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner',@hash,1,268435455,268435455);
         """,db);
+    cmd.Parameters.Add("@hash",System.Data.SqlDbType.NVarChar,512).Value=new Microsoft.AspNetCore.Identity.PasswordHasher<object>().HashPassword(new object(),password);
     owner=(int)(await cmd.ExecuteScalarAsync(ct))!;
 }
 var actor=new FreshAuthIdentity(owner,"catalogue-owner",FreshRole.Owner,FreshPermission.All,FreshPermission.All,1);
@@ -77,7 +80,7 @@ var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="A
 Check((await product.GetAsync(actor,ready,ct))!.Type==1&&(await product.GetAsync(actor,alteration,ct))!.Type==3,"Ready-made and alteration create");
 Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==3,"Product search and category filter");
 await Reject<UnauthorizedAccessException>(()=>product.ListAsync(actor with {Role=FreshRole.Cashier},null,null,null,null,null,ct),"Catalogue permission rejected");
-await using(var db=new SqlConnection(cs))
+await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
     await using var cmd=new SqlCommand("SELECT COUNT(*) FROM dbo.ActivityLogs WHERE UserId=@owner AND Remarks IN(N'Product.Create',N'Product.Update',N'Category.Create',N'Category.Update');",db);

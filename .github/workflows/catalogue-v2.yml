@@ -24,7 +24,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Execute fresh catalogue schema and constraint tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Execute fresh catalogue schema, service and browser tests
         shell: bash
         run: |
           set -euo pipefail
@@ -51,4 +56,39 @@ jobs:
           docker cp database/fresh-cashier-only.sql catalogue-v2-ci:/tmp/application-procedures.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/application-procedures.sql
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' catalogue-v2-ci)
-          IBDAA_CATALOGUE_CI_CONNECTION="Server=$ip,1433;Database=IbdaaCatalogueV2_CI;User ID=sa;Password=$password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" dotnet run --project tests/catalogue-v2/CatalogueAcceptance.csproj --configuration Release
+          app_password="Aa1!$(openssl rand -hex 20)"
+          login_password="Aa1!$(openssl rand -hex 20)"
+          echo "::add-mask::$app_password"
+          echo "::add-mask::$login_password"
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "CREATE LOGIN ibdaa_catalogue_ci WITH PASSWORD='$app_password'"
+          docker cp tests/catalogue-v2/permissions.sql catalogue-v2-ci:/tmp/catalogue-permissions.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/catalogue-permissions.sql
+          export IBDAA_CATALOGUE_CI_BOOTSTRAP="Server=$ip,1433;Database=IbdaaCatalogueV2_CI;User ID=sa;Password=$password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;"
+          export IBDAA_CATALOGUE_CI_CONNECTION="Server=$ip,1433;Database=IbdaaCatalogueV2_CI;User ID=ibdaa_catalogue_ci;Password=$app_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;"
+          export IBDAA_CATALOGUE_CI_LOGIN="$login_password"
+          dotnet run --project tests/catalogue-v2/CatalogueAcceptance.csproj --configuration Release
+          unset IBDAA_CATALOGUE_CI_BOOTSTRAP
+          work=$(mktemp -d "$RUNNER_TEMP/catalogue-browser.XXXXXXXX")
+          app_pid=""
+          trap 'if [[ -n "$app_pid" ]]; then kill "$app_pid" 2>/dev/null || true; fi; docker rm -f catalogue-v2-ci >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+          dotnet publish src/IbdaaAtelier.Web/IbdaaAtelier.Web.csproj --configuration Release --output "$work/app"
+          dotnet dev-certs https -ep "$work/test.pfx" -p "$login_password"
+          export CI_APP_DIR="$work/app" CI_CERT="$work/test.pfx"
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          path=Path(os.environ["CI_APP_DIR"])/"appsettings.json"
+          config=json.loads(path.read_text(encoding="utf-8-sig"))
+          config["ConnectionStrings"]={"AtelierDb":os.environ["IBDAA_CATALOGUE_CI_CONNECTION"]}
+          config["FreshAuth"]={"NationalIdKey":"","ImageDirectory":"ProductImages"}
+          config["Kestrel"]={"Endpoints":{"Https":{"Url":"https://127.0.0.1:5443","Certificate":{"Path":os.environ["CI_CERT"],"Password":os.environ["IBDAA_CATALOGUE_CI_LOGIN"]}}}}
+          path.write_text(json.dumps(config),encoding="utf-8")
+          PY
+          (cd "$work/app" && exec dotnet IbdaaAtelier.Web.dll) > "$work/app.log" 2>&1 &
+          app_pid=$!
+          for attempt in $(seq 1 60); do
+            if curl -kfsS https://127.0.0.1:5443/login >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -kfsS https://127.0.0.1:5443/login >/dev/null
+          python tests/catalogue-v2/browser.py

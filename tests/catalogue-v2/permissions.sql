@@ -1,0 +1,25 @@
+-- Disposable Catalogue V2 CI only; no production grants or credentials.
+IF DB_NAME()<>N'IbdaaCatalogueV2_CI' THROW 54300,'Test database only.',1;
+CREATE USER ibdaa_catalogue_ci FOR LOGIN ibdaa_catalogue_ci;
+ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_catalogue_ci;
+GRANT SELECT ON dbo.Users(UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc,PasswordHash,FailedLoginCount) TO ibdaa_catalogue_ci;
+GRANT UPDATE ON dbo.Users(FailedLoginCount,LockedUntilUtc) TO ibdaa_catalogue_ci;
+GRANT INSERT ON dbo.ActivityLogs TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,UPDATE ON dbo.Categories TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,UPDATE ON dbo.Products TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT ON dbo.Sizes TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT ON dbo.Colours TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT ON dbo.Measurements TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,DELETE ON dbo.CategoryMeasurements TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,UPDATE ON dbo.ProductMeasurements TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,UPDATE ON dbo.ProductSizes TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,UPDATE ON dbo.ProductColours TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,DELETE ON dbo.SizeChartValues TO ibdaa_catalogue_ci;
+GRANT SELECT,INSERT,UPDATE ON dbo.ProductImages TO ibdaa_catalogue_ci;
+EXECUTE AS USER='ibdaa_catalogue_ci';
+IF IS_ROLEMEMBER('db_owner')<>0 OR HAS_PERMS_BY_NAME('dbo.FinancialTransactions','OBJECT','UPDATE')<>0
+   OR HAS_PERMS_BY_NAME('dbo.ActivityLogs','OBJECT','DELETE')<>0
+   OR HAS_PERMS_BY_NAME('dbo.Products','OBJECT','DELETE')<>0
+   THROW 54301,'Unexpected privileges.',1;
+REVERT;
+PRINT 'Catalogue restricted CI principal verified.';
