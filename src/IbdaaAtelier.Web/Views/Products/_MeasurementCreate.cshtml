@@ -2,10 +2,9 @@
 @using System.Globalization
 @{
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
- ViewData["Title"]=ar?"قياس جديد":"New measurement";
 }
-<section class="card p-3">
- <h1 class="h3">@ViewData["Title"]</h1>
+<div class="border rounded p-3 mt-3" id="product-config-form">
+ <h2 class="h5">@(ar?"قياس جديد":"New measurement")</h2>
  <p>@(Model.CategoryScope?(ar?"قياس الفئة":"Category measurement"):(ar?"قياس المنتج":"Product measurement")) #@Model.ScopeId</p>
  <p>@(ar?"يحفظ كمسودة غير نشطة":"Saved as inactive draft")</p>
  <form data-measurement-create="true" asp-action="AddMeasurement" method="post" asp-antiforgery="true">
@@ -26,6 +25,4 @@
  <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ المسودة":"Save draft")</button>
  @if(Model.CategoryScope){<a asp-action="Categories" class="btn btn-outline-secondary mt-3">@(ar?"رجوع للفئات":"Back to categories")</a>}else{<a asp-action="Detail" asp-route-id="@Model.ScopeId" class="btn btn-outline-secondary mt-3">@(ar?"رجوع للمنتج":"Back to product")</a>}
  </form>
-</section>
-
-<script src="~/js/fresh-product-configuration.js" asp-append-version="true"></script>
+</div>

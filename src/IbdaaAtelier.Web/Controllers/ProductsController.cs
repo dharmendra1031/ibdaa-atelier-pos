@@ -32,30 +32,22 @@ public sealed class ProductsController(FreshProductService products):Controller
         if(result is ViewResult view){view.ViewName="Index";ViewData["MasterType"]=(byte)2;}
         return result;
     }
-    [HttpGet("/measurements")]
-    public Task<IActionResult> MeasurementMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,true,ct);
-    [HttpGet("/options")]
-    public Task<IActionResult> OptionMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,false,ct);
-    private async Task<IActionResult> ConfigurationList(string? search,int? before,bool measurements,CancellationToken ct)
+    [HttpGet("/measurements"),HttpGet("/options")]
+    public IActionResult ConfigurationProducts(string? search,int? before)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{ViewData["Measurements"]=measurements;return View("ConfigurationList",await products.SearchAsync(actor,search,before,ct));}
-        catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(ArgumentException){return BadRequest();}
+        return RedirectToAction(nameof(Index),new{search,before});
     }
-    [HttpGet("/products/measurement-details")]
-    public Task<IActionResult> MeasurementDetails(int id,CancellationToken ct)=>ConfigurationDetails(id,true,ct);
-    [HttpGet("/products/option-details")]
-    public Task<IActionResult> OptionDetails(int id,CancellationToken ct)=>ConfigurationDetails(id,false,ct);
-    private async Task<IActionResult> ConfigurationDetails(int id,bool measurements,CancellationToken ct)
+
+    [HttpGet("/products/measurement-details"),HttpGet("/products/option-details")]
+    public IActionResult ConfigurationProduct(int id)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{ViewData["Measurements"]=measurements;var detail=await products.DetailAsync(actor,id,ct);return detail is null?NotFound():View("ConfigurationDetails",detail);}
-        catch(UnauthorizedAccessException){return StatusCode(403);}
+        return RedirectToAction(nameof(Detail),new{id});
     }
     [HttpGet("/products/detail")]
     public async Task<IActionResult> Detail(int id,CancellationToken ct)
@@ -269,14 +261,12 @@ public sealed class ProductsController(FreshProductService products):Controller
                 var row=await products.CategoryAsync(actor,id,ct);
                 if(row is null)return NotFound();
                 if(row.Active)return StatusCode(409);
+                return View("CategoryMeasurement",new FreshMeasurementCreateForm{ScopeId=id,CategoryScope=true});
             }
-            else
-            {
-                var row=await products.DetailAsync(actor,id,ct);
-                if(row is null)return NotFound();
-                if(row.Product.Active)return StatusCode(409);
-            }
-            return View(new FreshMeasurementCreateForm{ScopeId=id,CategoryScope=categoryScope});
+            var detail=await products.DetailAsync(actor,id,ct);
+            if(detail is null)return NotFound();
+            if(detail.Product.Active)return StatusCode(409);
+            return await MeasurementFormAsync(actor,new FreshMeasurementCreateForm{ScopeId=id},ct);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
@@ -285,7 +275,7 @@ public sealed class ProductsController(FreshProductService products):Controller
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid)return View(form);
+        if(!ModelState.IsValid)return await MeasurementFormAsync(actor,form,ct);
         try
         {
             await products.CreateMeasurementAsync(actor,form,ct);
@@ -295,8 +285,16 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate field code / رمز قياس مكرر");}
         catch(ArgumentException){ModelState.AddModelError("","Invalid measurement or scope / بيانات القياس غير صالحة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid measurement");}
-        return View(form);
+        return await MeasurementFormAsync(actor,form,ct);
     }
+    private async Task<IActionResult> MeasurementFormAsync(FreshAuthIdentity actor,FreshMeasurementCreateForm form,CancellationToken ct)
+    {
+        if(form.ScopeId<=0)return BadRequest();
+        if(form.CategoryScope)return View("CategoryMeasurement",form);
+        ViewData["MeasurementCreate"]=form;
+        return await ProductWorkspaceAsync(actor,form.ScopeId,false,false,null,ct);
+    }
+
     [HttpGet("/products/add-option")]
     public async Task<IActionResult> AddOption(int id,CancellationToken ct)
     {
@@ -308,7 +306,7 @@ public sealed class ProductsController(FreshProductService products):Controller
             var row=await products.DetailAsync(actor,id,ct);
             if(row is null)return NotFound();
             if(row.Product.Active)return StatusCode(409);
-            return View(new FreshOptionCreateForm{ProductId=id});
+            return await OptionFormAsync(actor,new FreshOptionCreateForm{ProductId=id},ct);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
@@ -317,13 +315,20 @@ public sealed class ProductsController(FreshProductService products):Controller
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid)return View(form);
+        if(!ModelState.IsValid)return await OptionFormAsync(actor,form,ct);
         try{await products.CreateOptionAsync(actor,form,ct);return RedirectToAction(nameof(Detail),new{id=form.ProductId});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate option / خيار مكرر");}
         catch(ArgumentException){ModelState.AddModelError("","Invalid option or product / خيار غير صالح");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid option");}
-        return View(form);
+        return await OptionFormAsync(actor,form,ct);
+    }
+
+    private async Task<IActionResult> OptionFormAsync(FreshAuthIdentity actor,FreshOptionCreateForm form,CancellationToken ct)
+    {
+        if(form.ProductId<=0)return BadRequest();
+        ViewData["OptionCreate"]=form;
+        return await ProductWorkspaceAsync(actor,form.ProductId,false,false,null,ct);
     }
 
     [HttpGet("/products/size-chart")]
@@ -358,7 +363,10 @@ public sealed class ProductsController(FreshProductService products):Controller
         try
         {
             var page=await products.MeasurementEditAsync(actor,id,measurementId,ct);
-            return page is null?NotFound():page.ReadOnly?StatusCode(409):View(page);
+            if(page is null)return NotFound();
+            if(page.ReadOnly)return StatusCode(409);
+            ViewData["MeasurementEdit"]=page;
+            return await ProductWorkspaceAsync(actor,id,false,false,null,ct);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }

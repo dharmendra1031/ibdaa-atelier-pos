@@ -2,11 +2,10 @@
 @using System.Globalization
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-    ViewData["Title"]=ar?"تعديل القياس":"Edit measurement";
     string Num(decimal? n)=>n?.ToString("0.00",CultureInfo.InvariantCulture)??"";
 }
-<section class="card p-3">
-    <h1 class="h3">@ViewData["Title"] — @Model.Code</h1>
+<div class="border rounded p-3 mt-3" id="product-config-form">
+    <h2 class="h5">@(ar?"تعديل القياس":"Edit measurement") — @Model.Code</h2>
     <p>@(Model.CategoryScope?(ar?"قياس فئة — يؤثر على كل منتجات الفئة":"Category field — applies to all products in this category"):(ar?"قياس المنتج":"Product field")): @Model.ScopeName</p>
     <p>@(ar?"رمز القياس والنوع والوحدة ثابتة":"Field code, input type and unit are fixed"): @Model.Code / @Model.InputType / @Model.Unit</p>
     <form asp-action="EditMeasurement" method="post" asp-antiforgery="true">
@@ -22,4 +21,4 @@
         <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ المسودة":"Save draft")</button>
         <a asp-action="Detail" asp-route-id="@Model.Form.ProductId" class="btn btn-outline-secondary mt-3">@(ar?"رجوع":"Back")</a>
     </form>
-</section>
+</div>

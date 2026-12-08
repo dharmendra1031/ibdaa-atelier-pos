@@ -465,6 +465,7 @@ made_id=matches[0][1]
 def add_measure(scope,category,code,kind,expected=302,**extra):
     s,_,markup=req(owner_browser,"/products/add-measurement?id="+str(scope)+"&categoryScope="+str(category).lower())
     check(s==200,"Measurement form unavailable")
+    if not category: check('data-product-workspace="true"' in markup,"Measurement form outside product workspace")
     form={"ScopeId":str(scope),"CategoryScope":str(category).lower(),"FieldCode":code,"Name":code,"NameAr":"قياس "+code,
           "InputType":str(kind),"Unit":"cm" if kind==1 else "","DisplayOrder":"1","IsRequired":"true",
           "__RequestVerificationToken":token(markup)}
@@ -480,7 +481,7 @@ check("Invalid measurement" in add_measure(made_id,False,"CI_INVALID",3,200,Choi
 add_measure(made_id,False,"CI_STYLE",3,Choices="Classic\nModern")
 def add_option(kind,name,ar,hex="",expected=302):
     s,_,markup=req(owner_browser,"/products/add-option?id="+made_id)
-    check(s==200,"Option form unavailable")
+    check(s==200 and 'data-product-workspace="true"' in markup,"Option form outside product workspace")
     form={"ProductId":made_id,"OptionType":str(kind),"Name":name,"NameAr":ar,"HexCode":hex,"DisplayOrder":"1",
           "__RequestVerificationToken":token(markup)}
     s,_,body=req(owner_browser,"/products/add-option",form)
@@ -533,7 +534,7 @@ print("SIZE CHART HTTP PASS: numeric size mapping, insert/update/no-op, stale va
 # Category field edit through the product context; immutable field code/type/unit.
 edit_measure_path="/products/edit-measurement?id="+made_id+"&measurementId="+measure_ids[0]
 s,_,body=req(owner_browser,edit_measure_path)
-check(s==200 and "Category field" in body and "CI_CHEST" in body,"Measurement edit form scope")
+check(s==200 and 'data-product-workspace="true"' in body and "Category field" in body and "CI_CHEST" in body,"Measurement edit form scope")
 def edit_version(markup):
     match=re.search(r'name="Form.Version"[^>]*value="([0-9A-F]{64})"',markup)
     check(match is not None,"Measurement version missing")

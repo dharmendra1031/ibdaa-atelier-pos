@@ -56,7 +56,7 @@
 <details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@(current=="Products"||(current=="Auth"&&action=="Staff"))">
 <summary class="workspace-nav-link">@T("Settings","الإعدادات")</summary>
 <div class="task-nav-children">
-@if(catalogue){<a class="workspace-nav-link @Active("Products","Categories","CreateCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a><a class="workspace-nav-link @Active("Products","MeasurementMaster","MeasurementDetails","AddMeasurement","EditMeasurement")" data-module="measurements" asp-controller="Products" asp-action="MeasurementMaster">@T("Measurements","القياسات")</a><a class="workspace-nav-link @Active("Products","OptionMaster","OptionDetails","AddOption","SizeChart")" data-module="options" asp-controller="Products" asp-action="OptionMaster">@T("Sizes & Colours","المقاسات والألوان")</a>}
+@if(catalogue){<a class="workspace-nav-link @Active("Products","Categories","CreateCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>}
 @if(staff){<a class="workspace-nav-link @Active("Auth","Staff")" data-module="staff" asp-controller="Auth" asp-action="Staff">@T("Users & Permissions","المستخدمون والصلاحيات")</a>}
 @if(settings){<a class="workspace-nav-link @Active("Products","ShopProfile")" data-module="shop" asp-controller="Products" asp-action="ShopProfile">@T("Shop Details","بيانات المتجر")</a><a class="workspace-nav-link @Active("Products","DeliverySettings")" data-module="delivery-settings" asp-controller="Products" asp-action="DeliverySettings">@T("Delivery & Calendar","التوصيل والتقويم")</a>}
 </div>
