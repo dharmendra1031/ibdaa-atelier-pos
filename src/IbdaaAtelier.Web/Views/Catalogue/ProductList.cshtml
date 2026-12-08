@@ -1,0 +1,47 @@
+@model IbdaaAtelier.Web.Data.Catalogue.CatalogueProductPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"المنتجات":"Products";
+    var search=Context.Request.Query["search"].ToString();
+    var type=Context.Request.Query["type"].ToString();
+    var active=Context.Request.Query["active"].ToString();
+}
+<section class="card p-3">
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1>
+        <a href="/products/create" class="btn btn-primary">@(ar?"منتج جديد":"Add Product")</a>
+    </div>
+    <form action="/products" method="get" class="d-flex flex-wrap gap-2 my-3">
+        <input name="search" value="@search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" />
+        <select name="type" class="form-select w-auto" aria-label="@(ar?"النوع":"Type")">
+            <option value="">@(ar?"جميع الأنواع":"All types")</option>
+            <option value="1" selected="@(type=="1")">@(ar?"جاهز":"Ready-made")</option>
+            <option value="2" selected="@(type=="2")">@(ar?"تفصيل":"Made-to-measure")</option>
+            <option value="3" selected="@(type=="3")">@(ar?"تعديل":"Alteration")</option>
+        </select>
+        <select name="active" class="form-select w-auto" aria-label="@(ar?"الحالة":"Status")">
+            <option value="">@(ar?"كل الحالات":"All statuses")</option>
+            <option value="true" selected="@(active=="true")">@(ar?"نشط":"Active")</option>
+            <option value="false" selected="@(active=="false")">@(ar?"غير نشط":"Inactive")</option>
+        </select>
+        <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
+    </form>
+    <div class="table-responsive"><table class="table table-hover">
+        <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
+        <tbody>
+        @foreach(var item in Model.Rows)
+        {
+            <tr><td>@item.Code</td><td>@(ar?item.NameAr:item.Name)</td><td>@item.Category</td>
+                <td dir="ltr">@((item.Discount??item.Price).ToString("0.000",CultureInfo.InvariantCulture))</td>
+                <td>@(item.IsActive?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</td>
+                <td><a class="btn btn-sm btn-outline-primary" href="/products/edit?id=@item.Id">@(ar?"تعديل":"Edit")</a></td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if(Model.Rows.Count==0){<p>@(ar?"لا توجد منتجات":"No products found")</p>}
+    @if(Model.Before is int before)
+    {
+        <a href="@Url.Content("~/products")?before=@before&amp;search=@Uri.EscapeDataString(search)&amp;type=@Uri.EscapeDataString(type)&amp;active=@Uri.EscapeDataString(active)">@(ar?"التالي":"Next")</a>
+    }
+</section>

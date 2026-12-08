@@ -1,0 +1,30 @@
+@model IbdaaAtelier.Web.Data.Catalogue.CatalogueProductEditor
+@using System.Globalization
+@using System.Text.Json
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    var edit=Model.Form.Id.HasValue;
+    ViewData["Title"]=edit?(ar?"تعديل المنتج":"Edit Product"):(ar?"منتج جديد":"Add Product");
+    var json=JsonSerializer.Serialize(Model,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <form method="post" enctype="multipart/form-data" action="@(edit?"/products/edit":"/products/create")" data-catalogue-editor="product">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <script type="application/json" data-editor-state>@Html.Raw(json)</script>
+        <input type="hidden" name="payload" data-editor-payload />
+        <div data-editor-root></div>
+        <section class="mt-3 border rounded p-3">
+            <label class="form-label" for="newCataloguePhotos">@(ar?"إضافة صور":"Add photos")</label>
+            <input id="newCataloguePhotos" class="form-control" type="file" name="images" multiple accept="image/jpeg,image/png,image/webp"/>
+            <small class="text-secondary">JPG / PNG / WebP · 5 MB</small>
+        </section>
+        <noscript>@(ar?"يلزم تشغيل جافاسكربت":"JavaScript is required for the configuration editor.")</noscript>
+        <div class="d-flex gap-2 mt-3">
+            <button class="btn btn-primary" type="submit" data-editor-save disabled>@(ar?"حفظ المنتج":"Save Product")</button>
+            <a class="btn btn-outline-secondary" href="/products">@(ar?"إلغاء":"Cancel")</a>
+        </div>
+    </form>
+</section>
+@section Scripts {<script src="~/js/catalogue-editor.js" asp-append-version="true" defer></script>}

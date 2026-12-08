@@ -1,0 +1,33 @@
+@model IbdaaAtelier.Web.Data.Catalogue.CatalogueCategoryPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    ViewData["Title"]=ar?"الفئات":"Categories";
+    var search=Context.Request.Query["search"].ToString();
+}
+<section class="card p-3">
+    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1>
+        <a href="/categories/create" class="btn btn-primary">@(ar?"فئة جديدة":"Add Category")</a>
+    </div>
+    <form method="get" action="/categories" class="d-flex gap-2 my-3">
+        <input name="search" value="@search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" />
+        <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
+    </form>
+    <div class="table-responsive"><table class="table table-hover">
+        <thead><tr><th>English</th><th>العربية</th><th>@(ar?"الترتيب":"Order")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
+        <tbody>
+        @foreach(var item in Model.Rows)
+        {
+            <tr><td>@item.Name</td><td dir="rtl">@item.NameAr</td><td>@item.DisplayOrder</td>
+                <td>@(item.IsActive?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</td>
+                <td><a class="btn btn-sm btn-outline-primary" href="/categories/edit?id=@item.Id">@(ar?"تعديل":"Edit")</a></td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if(Model.Rows.Count==0){<p>@(ar?"لا توجد فئات":"No categories found")</p>}
+    @if(Model.Before is int before)
+    {
+        <a href="@Url.Content("~/categories")?before=@before&amp;search=@Uri.EscapeDataString(search)">@(ar?"التالي":"Next")</a>
+    }
+</section>

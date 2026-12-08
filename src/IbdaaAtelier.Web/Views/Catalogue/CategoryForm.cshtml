@@ -1,0 +1,25 @@
+@model IbdaaAtelier.Web.Data.Catalogue.CatalogueCategoryEditor
+@using System.Globalization
+@using System.Text.Json
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    var edit=Model.Form.Id.HasValue;
+    ViewData["Title"]=edit?(ar?"تعديل الفئة":"Edit Category"):(ar?"فئة جديدة":"Add Category");
+    var json=JsonSerializer.Serialize(Model,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<section class="card p-3">
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <form method="post" action="@(edit?"/categories/edit":"/categories/create")" data-catalogue-editor="category">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="All" class="text-danger"></div>
+        <script type="application/json" data-editor-state>@Html.Raw(json)</script>
+        <input type="hidden" name="payload" data-editor-payload />
+        <div data-editor-root></div>
+        <noscript>@(ar?"يلزم تشغيل جافاسكربت":"JavaScript is required for the configuration editor.")</noscript>
+        <div class="d-flex gap-2 mt-3">
+            <button class="btn btn-primary" type="submit" data-editor-save disabled>@(ar?"حفظ الفئة":"Save Category")</button>
+            <a class="btn btn-outline-secondary" href="/categories">@(ar?"إلغاء":"Cancel")</a>
+        </div>
+    </form>
+</section>
+@section Scripts {<script src="~/js/catalogue-editor.js" asp-append-version="true" defer></script>}
