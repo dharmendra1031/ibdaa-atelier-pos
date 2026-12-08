@@ -394,6 +394,7 @@
   try{
    const response=await fetch(root.dataset.collect,{method:'POST',body:payload,credentials:'same-origin'});
    if(response.status===400){const error=await response.text();finishBooking(t('Order saved; payment rejected. Review this invoice: ','تم حفظ الطلب؛ تعذر الدفع. راجع الفاتورة: ')+error,{paymentRejected:true});return;}
+   if(response.status===409){finishBooking(t('Order saved. Payment conflict: review the recorded payments before collecting again.','تم حفظ الطلب. تعارض في الدفع: راجع الدفعات المسجلة قبل التحصيل مجدداً.'),{paymentRejected:true});return;}
    if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error('Unknown payment result');
    const paid=await response.json();if(!paid.transactionId)throw Error('Unknown payment result');
    const outstanding=Number(paid.outstanding);

@@ -30,6 +30,38 @@ public sealed class FreshAccountLifecycleService
     }
     private static bool Current(Account a,FreshAuthIdentity session) =>
         a.Active && !(a.LockedUntil>DateTime.UtcNow) && a.Identity==session && FreshAuthorization.Valid(session);
+    // The affected user is already locked in the surrounding serializable transaction.
+    internal static async Task EnsureOperationalChangeSafeAsync(SqlConnection conn,SqlTransaction tx,
+        FreshAuthIdentity target,bool disabling,FreshPermission proposed,CancellationToken ct)
+    {
+        var tailorAccess=FreshPermission.ViewAssignedItems|FreshPermission.UpdateAssignedProduction;
+        var registerAccess=FreshPermission.ViewOwnRegister|FreshPermission.ManageOwnRegister;
+        string? sql=null;string? conflict=null;
+        if(target.Role==FreshRole.Tailor && (disabling ||
+            ((target.Permissions&tailorAccess)==tailorAccess && (proposed&tailorAccess)!=tailorAccess)))
+        {
+            sql="""
+                SELECT CASE WHEN EXISTS(
+                    SELECT 1 FROM dbo.OrderItems i WITH(HOLDLOCK)
+                    JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
+                    WHERE i.AssignedTailorId=@id AND i.ProductType IN(2,3)
+                    AND i.ProductionStatus<5 AND o.OrderStatus IN(1,2,3))
+                THEN 1 ELSE 0 END;
+                """;
+            conflict="Tailor has unfinished orders. Complete or reassign them before changing access.";
+        }
+        else if((target.Role is FreshRole.Cashier or FreshRole.Admin) &&
+            (disabling || ((target.Permissions&registerAccess)==registerAccess && (proposed&registerAccess)!=registerAccess)))
+        {
+            sql="SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.CashRegisterSessions WITH(HOLDLOCK) WHERE OpenedByUserId=@id AND ClosedAtUtc IS NULL) THEN 1 ELSE 0 END;";
+            conflict="Employee has an open cash register. Close and reconcile it before changing access.";
+        }
+        if(sql is null)return;
+        await using var cmd=new SqlCommand(sql,conn,tx);
+        cmd.Parameters.Add("@id",SqlDbType.Int).Value=target.UserId;
+        if((int)(await cmd.ExecuteScalarAsync(ct))! == 1)
+            throw new FreshStaffConflictException(conflict!);
+    }
     private static async Task Audit(SqlConnection conn,SqlTransaction tx,int actor,int target,short code,object changes,CancellationToken ct)
     {
         await using var cmd=new SqlCommand("""
@@ -67,6 +99,8 @@ public sealed class FreshAccountLifecycleService
         if(expectedVersion.HasValue && target.Identity.AuthVersion!=expectedVersion.Value)throw new FreshStaffConflictException();
         if(active.HasValue && target.Active==active.Value)
         { await tx.CommitAsync(ct); return false; }
+        if(active==false)
+            await EnsureOperationalChangeSafeAsync(conn,tx,target.Identity,true,target.Identity.Permissions,ct);
         // Reset never activates a disabled employee. Disabling/reactivating also clears lockout.
         var sql=active.HasValue
             ?"UPDATE dbo.Users SET IsActive=@active,FailedLoginCount=0,LockedUntilUtc=NULL,AuthVersion=AuthVersion+1 WHERE UserId=@id AND AuthVersion=@version;"

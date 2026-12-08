@@ -109,7 +109,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
         var grant=(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y);
         try{await users.ChangePermissionsAsync(actor,id,mask,grant,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshStaffConflictException){return Conflict("Employee changed; reload.");}
+        catch(FreshStaffConflictException ex){return Conflict(ex.Message);}
     }
 
     [HttpPost("/users/status"),ValidateAntiForgeryToken]
@@ -120,7 +120,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
         if(!ModelState.IsValid||id<=0||expectedVersion<=0||!Request.Form.ContainsKey("active"))return BadRequest();
         try{await lifecycle.SetActiveAsync(actor,id,active,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshStaffConflictException){return Conflict("Employee changed; reload.");}
+        catch(FreshStaffConflictException ex){return Conflict(ex.Message);}
     }
 
     [HttpPost("/users/reset-password"),ValidateAntiForgeryToken]
@@ -131,7 +131,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
         if(!ModelState.IsValid||id<=0||expectedVersion<=0||string.IsNullOrWhiteSpace(password))return BadRequest();
         try{await lifecycle.ResetPasswordAsync(actor,id,password,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshStaffConflictException){return Conflict("Employee changed; reload.");}
+        catch(FreshStaffConflictException ex){return Conflict(ex.Message);}
         catch(ArgumentException){return BadRequest("Password must have 12 to 256 characters.");}
     }
 }

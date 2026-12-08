@@ -671,7 +671,7 @@ check('value="11"' in kw and 'value="2.125"' in kw,"Updated country values missi
 check(req(owner_browser,save,dict(country,expected=hidden(kw,"expected"),days="10",shipping=""))[0]==302,"Restore Kuwait baseline for booking")
 s,_,markup=req(owner_browser,settings)
 check(s==200,"Reload settings before calendar edit")
-cal=re.search(r'<form[^>]*action="[^"]*/SaveWorkingCalendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
+cal=re.search(r'<form[^>]*action="[^"]*/settings/working-calendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
 calendar={"calendarVersion":hidden(cal,"calendarVersion"),"workingDays":["0","1","2","3","4","5"],"holidays":"2027-01-01","confirmed":"true","__RequestVerificationToken":token(cal)}
 savecal="/settings/working-calendar"
 check(re.fullmatch(r"[0-9A-F]{16}",calendar["calendarVersion"]) is not None,"Calendar form must emit exactly eight rowversion bytes in hex; length="+str(len(calendar["calendarVersion"])))
@@ -685,12 +685,12 @@ check(status==302,"Calendar save HTTP "+str(status)+" "+safe)
 s,_,markup=req(owner_browser,settings)
 check(s==200 and "2027-01-01" in markup,"Saved holiday missing")
 check(req(owner_browser,savecal,calendar)[0]==409,"Stale calendar accepted")
-cal=re.search(r'<form[^>]*action="[^"]*/SaveWorkingCalendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
+cal=re.search(r'<form[^>]*action="[^"]*/settings/working-calendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
 latest_calendar=dict(calendar,calendarVersion=hidden(cal,"calendarVersion"),__RequestVerificationToken=token(cal))
 check(latest_calendar["calendarVersion"]!=calendar["calendarVersion"],"Calendar rowversion did not advance")
 check(req(owner_browser,savecal,latest_calendar)[0]==302,"Unchanged calendar resubmit failed")
 s,_,markup=req(owner_browser,settings)
-cal=re.search(r'<form[^>]*action="[^"]*/SaveWorkingCalendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
+cal=re.search(r'<form[^>]*action="[^"]*/settings/working-calendar"[^>]*>(.*?)</form>',markup,re.S).group(1)
 check(hidden(cal,"calendarVersion")==latest_calendar["calendarVersion"],"No-op calendar edit changed rowversion")
 for client in (b,tailor,admin):
     check(req(client,settings)[0]==403,"Unauthorized delivery settings")

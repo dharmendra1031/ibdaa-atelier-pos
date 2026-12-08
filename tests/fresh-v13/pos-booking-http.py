@@ -117,5 +117,18 @@ row=re.search(r'<tr[^>]*data-capacity-category="'+str(p["categoryId"])+r'"[^>]*>
 check(row is not None and 'data-capacity-total="30"' in row.group(0) and 'data-capacity-booked="30"' in row.group(0) and 'data-capacity-free="0"' in row.group(0) and 'data-category-booked="30"' in row.group(0),"Booked day capacity mismatch")
 check(req(b,capacity_path)[0]==403,"Cashier capacity access")
 print("CAPACITY HTTP PASS: real reserved date 30/30 minutes, zero available, permission isolation.")
+# A booked tailor cannot be disabled or lose production rights while assigned work is unfinished.
+assigned=preview["lineDates"][0]["tailorId"]
+s,_,staff=req(owner,"/users?id="+str(assigned));check(s==200,"Assigned tailor staff page")
+def staff_fields(markup,kind):
+    m=re.search(r'<form[^>]*data-staff="'+kind+r'"[^>]*>(.*?)</form>',markup,re.S)
+    check(m is not None,"Missing staff "+kind+" form")
+    form=m.group(1)
+    return {"id":str(assigned),"expectedVersion":re.search(r'name="expectedVersion" value="(\d+)"',form).group(1),"__RequestVerificationToken":token(form)}
+s,_,reply=req(owner,"/users/status",dict(staff_fields(staff,"status"),active="false"))
+check(s==409 and "unfinished orders" in reply,"Assigned tailor disable accepted")
+s,_,reply=req(owner,"/users/permissions",dict(staff_fields(staff,"permissions"),permissions="8192"))
+check(s==409 and "unfinished orders" in reply,"Assigned tailor production permission removed")
+print("STAFF PRODUCTION GUARD PASS: real unfinished order blocks disabling and production permission removal.")
 
 with open(os.environ["IBDAA_BOOKING_COOKIE_FILE"]+".invoice","w",encoding="ascii") as out: out.write(order["invoiceNumber"])

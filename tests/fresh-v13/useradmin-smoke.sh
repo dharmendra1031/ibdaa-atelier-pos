@@ -10,6 +10,9 @@ GRANT SELECT ON dbo.Users ([UserId],[UserName],[Role],[PermissionMask],[Grantabl
 GRANT INSERT ON dbo.Users TO ibdaa_ci_useradmin;
 GRANT UPDATE ON dbo.Users ([PermissionMask],[GrantablePermissionMask],[AuthVersion]) TO ibdaa_ci_useradmin;
 GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_useradmin;
+GRANT SELECT ON dbo.OrderItems ([OrderId],[AssignedTailorId],[ProductType],[ProductionStatus]) TO ibdaa_ci_useradmin;
+GRANT SELECT ON dbo.Orders ([OrderId],[OrderStatus]) TO ibdaa_ci_useradmin;
+GRANT SELECT ON dbo.CashRegisterSessions ([OpenedByUserId],[ClosedAtUtc]) TO ibdaa_ci_useradmin;
 SQL
 } > useradmin-ci.sql
 run_file useradmin-ci.sql
@@ -24,6 +27,9 @@ ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_ci_lifecycle;
 GRANT SELECT ON dbo.Users ([UserId],[UserName],[Role],[PermissionMask],[GrantablePermissionMask],[AuthVersion],[IsActive],[LockedUntilUtc]) TO ibdaa_ci_lifecycle;
 GRANT UPDATE ON dbo.Users ([PasswordHash],[IsActive],[FailedLoginCount],[LockedUntilUtc],[AuthVersion]) TO ibdaa_ci_lifecycle;
 GRANT INSERT ON dbo.ActivityLogs TO ibdaa_ci_lifecycle;
+GRANT SELECT ON dbo.OrderItems ([OrderId],[AssignedTailorId],[ProductType],[ProductionStatus]) TO ibdaa_ci_lifecycle;
+GRANT SELECT ON dbo.Orders ([OrderId],[OrderStatus]) TO ibdaa_ci_lifecycle;
+GRANT SELECT ON dbo.CashRegisterSessions ([OpenedByUserId],[ClosedAtUtc]) TO ibdaa_ci_lifecycle;
 SQL
 } > lifecycle-ci.sql
 run_file lifecycle-ci.sql

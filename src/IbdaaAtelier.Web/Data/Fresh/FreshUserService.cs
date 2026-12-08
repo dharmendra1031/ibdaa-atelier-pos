@@ -8,7 +8,7 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 // Restricted user administration shared by smoke tests and the authorized staff UI.
 public sealed record FreshStaffRow(int Id,string UserName,FreshRole Role,FreshPermission Permissions,FreshPermission Grantable,int Version,bool Active);
 public sealed record FreshStaffPage(IReadOnlyList<FreshStaffRow> Rows,int? NextBefore,FreshStaffRow? Selected);
-public sealed class FreshStaffConflictException : Exception { }
+public sealed class FreshStaffConflictException(string message="Employee changed; reload.") : Exception(message) { }
 
 public sealed class FreshUserService
 {
@@ -178,6 +178,7 @@ public sealed class FreshUserService
         if(expectedVersion.HasValue && target.AuthVersion!=expectedVersion.Value)throw new FreshStaffConflictException();
         if(target.Permissions==permissions && target.Grantable==grantable)
         { await tx.CommitAsync(ct); return false; }
+        await FreshAccountLifecycleService.EnsureOperationalChangeSafeAsync(conn,tx,target,false,permissions,ct);
         await using(var cmd=new SqlCommand("""
             UPDATE dbo.Users SET PermissionMask=@mask,GrantablePermissionMask=@grant,AuthVersion=AuthVersion+1
             WHERE UserId=@id AND AuthVersion=@version;
