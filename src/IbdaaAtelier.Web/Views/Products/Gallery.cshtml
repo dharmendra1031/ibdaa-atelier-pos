@@ -6,15 +6,13 @@
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"] — @(ar?Model.NameAr:Model.Name)</h1>
-    <p>@(ar?"مراجعة الصور الأصلية قبل النشر":"Original photograph review before publication")</p>
-    @if(Model.CanUpload){
     <form method="post" asp-action="UploadDraftImage" enctype="multipart/form-data" asp-antiforgery="true" class="border rounded p-3 mb-3" data-draft-image-upload="true">
         <input type="hidden" name="id" value="@Model.ProductId"/>
         <label for="draft-image">@(ar?"صورة المنتج الأصلية (JPG, PNG, WebP، حتى ٥ ميغابايت)":"Shop-owned product photograph (JPG, PNG, WebP, up to 5 MB)")</label>
         <input id="draft-image" name="image" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="form-control" required/>
-        <p class="small mt-2">@(ar?"تحفظ كمسودة؛ الصورة الأولى رئيسية. راجعها قبل التفعيل.":"Saved inactive; the first image is primary. Visually review before activation.")</p>
+        <p class="small mt-2">@(ar?"الصورة الأولى رئيسية. لا تتغير حالة المنتج.":"The first image is primary. Product availability remains unchanged.")</p>
         <button class="btn btn-primary">@(ar?"رفع الصورة":"Upload image")</button>
-    </form>}
+    </form>
     @if(Model.Images.Count==0){<p>@(ar?"لا توجد صور":"No image records")</p>}
     <div class="row g-3">
     @foreach(var image in Model.Images){
@@ -25,7 +23,7 @@
                 }else{
                     <p>@(ar?"الملف المحلي غير متاح":"Local original unavailable")</p>
                 }
-                <p class="small mb-0">@(image.Primary?(ar?"رئيسية":"Primary candidate"):(ar?"صورة":"Gallery image")) · @(image.Active?(ar?"نشطة":"Active"):(ar?"مسودة":"Draft"))</p>
+                <p class="small mb-0">@(image.Primary?(ar?"رئيسية":"Main photo"):(ar?"صورة":"Gallery image")) · @(image.Active?(ar?"نشطة":"Active"):(ar?"مسودة":"Draft"))</p>
             </div>
         </div>
     }

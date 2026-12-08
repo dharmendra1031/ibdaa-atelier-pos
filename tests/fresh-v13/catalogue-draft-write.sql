@@ -53,15 +53,15 @@ BEGIN
  IF @@TRANCOUNT=0 OR @path IS NULL OR LEFT(@path,LEN(@prefix))<>@prefix OR SUBSTRING(@path,LEN(@prefix)+33,260) COLLATE Latin1_General_100_BIN2 NOT IN(N'.webp',N'.jpg',N'.png')
     OR SUBSTRING(@path,LEN(@prefix)+1,32) COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9a-f]%'
     THROW 52325,'Invalid draft image',1;
- IF NOT EXISTS(SELECT 1 FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product AND IsActive=0 AND ProductCode NOT LIKE 'IBD-WEB-%')
-    OR EXISTS(SELECT 1 FROM dbo.ProductImages WITH(HOLDLOCK) WHERE ProductId=@product AND ImagePath LIKE 'uploads/ibdaa-seed/%')
-    THROW 52325,'Inactive new draft required',1;
+ DECLARE @active bit;
+ SELECT @active=IsActive FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product;
+ IF @active IS NULL THROW 52325,'Invalid product',1;
  DECLARE @count int,@display int,@primary bit;
  SELECT @count=COUNT(*),@display=COALESCE(MAX(CONVERT(int,DisplayOrder)),0)+1,@primary=CONVERT(bit,CASE WHEN COALESCE(SUM(CONVERT(int,IsPrimary)),0)=0 THEN 1 ELSE 0 END)
  FROM dbo.ProductImages WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product;
  IF @count>=200 OR @display>32767 THROW 52325,'Image limit reached',1;
  INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)
- OUTPUT INSERTED.ImageId VALUES(@product,@path,@display,@primary,0);
+ OUTPUT INSERTED.ImageId VALUES(@product,@path,@display,@primary,@active);
 END;
 GO
 GRANT EXECUTE ON dbo.FreshAddDraftImage TO ibdaa_ci_catalogue;
