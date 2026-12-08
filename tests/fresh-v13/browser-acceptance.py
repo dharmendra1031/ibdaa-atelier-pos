@@ -66,9 +66,13 @@ with sync_playwright() as pw:
     nav=page.locator(".fresh-app-sidebar [data-fresh-navigation=true]")
     for module in ("categories","products","measurements","options","suppliers","materials","mapping","purchases","inventory","payments","shop","material-report"):
         expect(nav.locator('[data-module="'+module+'"]')).to_have_count(1)
+    nav.locator('[data-nav-group="stock"] > summary').click()
+    expect(nav.locator('[data-module="suppliers"]')).to_be_visible()
     nav.locator('[data-module="suppliers"]').click()
     expect(nav.locator('[data-module="suppliers"]')).to_have_class("workspace-nav-link active")
     expect(nav.locator('[data-module="materials"]')).not_to_have_class("workspace-nav-link active")
+    nav.locator('[data-nav-group="administration"] > summary').click()
+    expect(nav.locator('[data-module="shop"]')).to_be_visible()
     nav.locator('[data-module="shop"]').click()
     expect(page.locator('[data-setup="store"]')).to_be_visible()
     expect(page.locator('[data-setup="terminal"]')).to_have_count(0)
@@ -209,7 +213,7 @@ with sync_playwright() as pw:
     goto(pos, "/pos")
     expect(pos.locator("#catalogue-page")).to_contain_text("Page 1")
     expect(pos.locator(".fresh-pos-search-row #pos-category")).to_be_visible()
-    expect(pos.locator(".fresh-mobile-menu")).to_have_count(0)
+    expect(pos.locator(".fresh-mobile-menu")).to_be_hidden()
     expect(pos.locator(".fresh-pos-toolbar")).to_have_count(0)
     expect(pos.locator(".site-header #pos-header-orders")).to_be_visible()
     assert pos.locator("#product-search").evaluate("(e)=>Math.abs(e.getBoundingClientRect().top-document.querySelector('#pos-category').getBoundingClientRect().top)<3"), "Category is not beside product search"

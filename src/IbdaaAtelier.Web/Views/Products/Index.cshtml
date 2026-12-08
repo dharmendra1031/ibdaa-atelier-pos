@@ -17,7 +17,7 @@
     <div class="table-responsive"><table class="table table-hover">
     <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th>@(ar?"الإجراءات":"Actions")</th></tr></thead>
     <tbody>@foreach(var p in Model.Rows){
-        <tr><td><a asp-action="Detail" asp-route-id="@p.Id">@p.Code</a></td><td>@(ar?p.NameAr:p.Name)</td><td>@p.Category</td>
+        <tr><td><a asp-action="Detail" asp-route-id="@p.Id" data-catalogue-code="true">@p.Code</a></td><td>@(ar?p.NameAr:p.Name)</td><td>@p.Category</td>
         <td dir="ltr">@p.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td><span class="fresh-status @(p.Active?"fresh-status-active":"")">@(p.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</span></td><td><div class="d-flex gap-1 flex-wrap"><a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-primary">@(ar?"تعديل":"Edit")</a><a asp-action="Detail" asp-route-id="@p.Id" class="btn btn-sm btn-outline-secondary">@(ar?"الإعداد":"Configure")</a></div></td></tr>
     }</tbody></table></div>
     @if(Model.Before.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-before="@Model.Before">@(ar?"التالي":"Next")</a>}

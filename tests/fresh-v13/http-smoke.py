@@ -295,20 +295,38 @@ check(req(admin,history_path)[0]==403,"Unpermitted admin history access")
 print("CUSTOMER HISTORY HTTP PASS: original invoice, three garments, original 100 cm snapshot, empty history and cross-resource/role denials.")
 
 # Product Master: role-gated review, draft-only edit, no activation.
+# Count product identities, not all action links pointing at the same record.
+class CatalogueCodeLinks(HTMLParser):
+    def __init__(self):
+        super().__init__(); self.links=[]; self.current=None
+    def handle_starttag(self,tag,attrs):
+        a=dict(attrs)
+        if tag=="a" and a.get("data-catalogue-code")=="true":
+            path=a.get("href","")
+            match=re.search(r"/products/detail\?id=(\d+)$",path)
+            if match: self.current=[path,match.group(1),""]
+    def handle_data(self,data):
+        if self.current is not None: self.current[2]+=data
+    def handle_endtag(self,tag):
+        if tag=="a" and self.current is not None:
+            self.links.append(tuple(self.current)); self.current=None
+def catalogue_links(markup):
+    parser=CatalogueCodeLinks(); parser.feed(markup); return parser.links
+
 owner_browser=browser()
 login(owner_browser,"ci-auth-owner",os.environ["IBDAA_AUTH_FIXTURE_PASSWORD"])
 s,_,body=req(owner_browser,"/dashboard")
 check(s==200 and "/products" in body,"Catalogue workspace link missing")
 s,_,body=req(owner_browser,"/products")
-check(s==200 and len(re.findall(r"/products/detail\?id=\d+",body))==25,"Catalogue first page count")
-seed_products=re.findall(r'href="[^"]*/products/detail\?id=(\d+)"[^>]*>([^<]+)</a>',body)
+check(s==200 and len(catalogue_links(body))==25,"Catalogue first page count")
+seed_products=[(pid,html.escape(code)) for _,pid,code in catalogue_links(body)]
 next_paths=re.findall(r'href="([^"]*before=[^"]+)"',body)
 check(len(next_paths)==1,"Catalogue next page missing")
 s,_,body=req(owner_browser,html.unescape(next_paths[0]))
-check(s==200 and len(re.findall(r"/products/detail\?id=\d+",body))==20,"Catalogue second page count")
-seed_products+=re.findall(r'href="[^"]*/products/detail\?id=(\d+)"[^>]*>([^<]+)</a>',body)
+check(s==200 and len(catalogue_links(body))==20,"Catalogue second page count")
+seed_products+=[(pid,html.escape(code)) for _,pid,code in catalogue_links(body)]
 s,_,body=req(owner_browser,"/products?search=IBD-WEB-001")
-links=re.findall(r'href="([^"]*/products/detail\?id=\d+)"',body)
+links=[path for path,_,_ in catalogue_links(body)]
 check(s==200 and len(links)==1 and "Al Fursan Djellaba" in body,"Catalogue search mismatch")
 product_path=html.unescape(links[0])
 s,_,body=req(owner_browser,product_path)
@@ -441,7 +459,7 @@ print("CATEGORY PRODUCT CREATE HTTP PASS: root and child categories, all three p
 
 # Draft measurement and size/colour definitions.
 s,_,body=req(owner_browser,"/products?search=CI-MADE")
-matches=re.findall(r'href="([^"]*/products/detail\?id=(\d+))"',body)
+matches=[(path,pid) for path,pid,_ in catalogue_links(body)]
 check(s==200 and len(matches)==1,"Draft product lookup")
 made_id=matches[0][1]
 def add_measure(scope,category,code,kind,expected=302,**extra):
@@ -542,7 +560,7 @@ print("MEASUREMENT EDIT HTTP PASS: category field, stale/no-op, chart limits and
 # Read-only activation review: draft validity is distinct from publication readiness.
 def activation_id(code):
     s,_,markup=req(owner_browser,"/products?search="+code)
-    ids=re.findall(r'href="[^"]*/products/detail\?id=(\d+)"',markup)
+    ids=[pid for _,pid,_ in catalogue_links(markup)]
     check(s==200 and len(ids)==1,"Activation product lookup: "+code)
     return ids[0]
 def review(code):
