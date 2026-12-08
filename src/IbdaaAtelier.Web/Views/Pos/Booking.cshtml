@@ -50,7 +50,7 @@
 <div class="input-group"><input id="customer-search" type="search" class="form-control" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="customer-results" aria-expanded="false" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
 <div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
 </div>
-<select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="">@(ar?"قناة البيع":"Sales channel")</option><option value="1">@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
+<select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="1" selected>@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
 </div>
 <p id="customer-search-status" class="visually-hidden" role="status"></p>
 <select id="customer-list" hidden aria-label="Customer"></select>

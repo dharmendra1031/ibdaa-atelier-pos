@@ -326,7 +326,7 @@
   el('selected-customer-name').textContent=t('No customer selected','لم يتم اختيار عميل');
   el('selected-customer-mobile').textContent='';
   const history=el('pos-customer-history');if(history)history.hidden=true;
-  channel.value='';fulfillment.value='1';
+  channel.value='1';fulfillment.value='1';
   deliveryFields();invalidateQuote();checkoutSync();
  }
  function finishBooking(paymentMessage,{paymentRejected=false}={}){

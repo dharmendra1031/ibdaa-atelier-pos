@@ -107,3 +107,22 @@ for path in ("/materials","/suppliers","/purchases","/inventory","/product-mater
 bad=dict(ready_form,requestKey=str(uuid.uuid4()),preview="true",payload=json.dumps([dict(ready_line,materials=[{"materialId":1,"quantity":1}])]))
 check(req(cashier,book_path,bad)[0]==400,"Removed material payload accepted")
 print("RETIRED MATERIAL ROUTES PASS")
+
+# Complete the actual ready-made lifecycle before backup, without any stock fixture.
+status,markup=req(cashier,"/payments?invoice="+ready_order["invoiceNumber"])
+check(status==200,"Ready-made payment page")
+fields=Fields();fields.feed(markup)
+payment={"requestKey":str(uuid.uuid4()),"orderId":fields.values["orderId"],
+         "amount":fields.values["amount"],"method":"2","reference":"CI-READY-"+uuid.uuid4().hex,
+         "__RequestVerificationToken":fields.values["__RequestVerificationToken"]}
+check(req(cashier,"/pos/handover",dict(payment,confirmed="true"))[0]==409,"Unpaid handover accepted")
+status,result=req(cashier,"/payments/collect",payment)
+check(status==200 and json.loads(result)["outstanding"]==0,"Ready-made balance payment: "+result[:200])
+status,markup=req(cashier,"/payments?invoice="+ready_order["invoiceNumber"])
+check(status==200 and 'data-handover="true"' in markup,"Paid ready-made handover unavailable")
+fields=Fields();fields.feed(markup)
+status,result=req(cashier,"/pos/handover",{"orderId":fields.values["orderId"],"confirmed":"true","__RequestVerificationToken":fields.values["__RequestVerificationToken"]})
+check(status==302,"Ready-made handover failed: "+result[:200])
+status,markup=req(cashier,"/payments?invoice="+ready_order["invoiceNumber"])
+check(status==200 and 'data-order-status="6"' in markup,"Delivered order not persisted")
+print("READY-MADE DELIVERY PASS: unpaid handover denied, full payment and actual handover recorded.")

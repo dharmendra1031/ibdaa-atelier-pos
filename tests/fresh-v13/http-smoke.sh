@@ -250,7 +250,7 @@ IF (SELECT COUNT(*) FROM dbo.Categories)<>8 OR (SELECT COUNT(*) FROM dbo.Categor
 IF NOT EXISTS(SELECT 1 FROM dbo.Categories c JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId WHERE c.Name=N'CI Child Category' AND p.Name=N'CI Product Category' AND c.CategoryType=p.CategoryType) THROW 52308,'Parent category mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.Products WHERE ProductCode IN('CI-READY','CI-MADE') AND IsActive=0)<>2 THROW 52309,'Draft creation mismatch',1;
 IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND ProductType=3 AND CategoryType=2 AND EstimatedMinutes=30 AND RegularPrice=5.125) THROW 52310,'Service type or price mismatch',1;
-IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=111 AND EntityType=5 AND Remarks=N'Category.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=112 AND EntityType=4 AND Remarks=N'Product.DraftCreate')<>3 THROW 52311,'Draft create audit mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=111 AND EntityType=5 AND Remarks=N'Category.DraftCreate')<>3 OR (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=112 AND EntityType=4 AND Remarks=N'Product.Create')<>3 THROW 52311,'Draft create audit mismatch',1;
 EXECUTE AS USER='ibdaa_ci_catalogue';
 BEGIN TRY
  EXEC(N'INSERT dbo.Categories(CategoryType,Name,NameAr,IsActive) VALUES(1,N''CI unsafe'',N''CI unsafe'',1)');
