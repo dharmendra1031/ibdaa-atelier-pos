@@ -187,3 +187,45 @@ await Reject<UnauthorizedAccessException>(()=>pos.ReceiptAsync(cashier,booking.I
 Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid ready-made pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");
 Console.WriteLine("V2 OPERATIONAL ACCEPTANCE PASS");
+
+// Exercise the restored production procedures using real employee identities and booking.
+var tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,1,tailorId,tailorSetup.Version,480,0,"",null,null,null,ct);
+tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,2,tailorId,tailorSetup.Version,null,null,null,cid,15,true,ct);
+var alterationProduct=(await product.GetAsync(actor,alteration,ct))!;
+var alterationCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(alteration,1,null,null,alterationProduct.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var alterationKey=Guid.NewGuid();
+var alterationQuote=await pos.BookWalkInAsync(actor,alterationKey,bookingCustomer,alterationCart,ct,preview:true);
+var alterationBooking=await pos.BookWalkInAsync(actor,alterationKey,bookingCustomer,alterationCart,ct,confirmedQuote:alterationQuote.Quote);
+var jobs=new FreshJobCardService(cs);
+var job=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==alterationBooking.InvoiceNumber);
+Check(job.Status==1,"V2 assigned job starts New");
+await Reject<UnauthorizedAccessException>(()=>jobs.UpdateAsync(actor,job.Id,job.Version,2,ct),"Owner cannot impersonate tailor production update");
+await Reject<FreshProductConflictException>(()=>jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct),"Tailor cannot skip production stages");
+foreach(byte stage in new byte[]{2,3,4})
+{
+    await jobs.UpdateAsync(currentTailor,job.Id,job.Version,stage,ct);
+    job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
+    Check(job.Status==stage,"V2 production stage "+stage);
+}
+await Reject<UnauthorizedAccessException>(()=>jobs.QualityCheckAsync(currentTailor,job.Id,job.Version,true,null,ct),"Tailor cannot approve own QC");
+await Reject<ArgumentException>(()=>jobs.QualityCheckAsync(actor,job.Id,job.Version,false,null,ct),"QC rework requires reason");
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI fitting correction",ct);
+job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
+Check(job.Status==3,"V2 QC rejection returns job to tailoring");
+await jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct);
+job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,true,null,ct);
+job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
+Check(job.Status==5,"V2 QC approval marks job ready");
+await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(currentTailor,job.Id,job.Version,2m,"CI",ct),"Tailor cannot record labour cost");
+await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI labour",ct);
+var costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
+Check(costPage.ItemFinancials?.LabourCost==2m,"V2 owner labour cost persisted");
+Check((await jobs.ReadAsync(currentTailor,job.Id,null,ct)).ItemFinancials is null,"Tailor cannot read labour or margin");
+job=costPage.Rows.Single();
+var oldDue=DateOnly.FromDateTime(job.OrderDue);
+await jobs.ChangeDeliveryAsync(actor,job.Id,job.Version,oldDue,oldDue.AddDays(1),"CI revised promise",ct);
+Check((await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single().OrderDue==oldDue.AddDays(1).ToDateTime(TimeOnly.MinValue),"V2 revised delivery date persisted");
+Console.WriteLine("V2 PRODUCTION ACCEPTANCE PASS");
