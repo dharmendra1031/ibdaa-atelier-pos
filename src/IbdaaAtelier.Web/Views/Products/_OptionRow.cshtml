@@ -1,0 +1,14 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshOptionCreateForm
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    var prefix=$"Options[{ViewData["RowIndex"]}]";
+}
+<div class="row g-2 align-items-end mb-2 border rounded p-2" data-config-row>
+    <div class="col-md-2"><label>@(ar?"النوع":"Type")</label><select name="@(prefix+".OptionType")" data-row-option-type class="form-select"><option value="1" selected="@(Model.OptionType==1)">@(ar?"مقاس":"Size")</option><option value="2" selected="@(Model.OptionType==2)">@(ar?"لون":"Colour")</option></select></div>
+    <div class="col-md-3"><label>English</label><input name="@(prefix+".Name")" value="@Model.Name" class="form-control" maxlength="100" required/></div>
+    <div class="col-md-3"><label>العربية</label><input name="@(prefix+".NameAr")" value="@Model.NameAr" class="form-control" maxlength="100" required/></div>
+    <div class="col-md-3" data-row-colour><label>@(ar?"رمز اللون":"Colour hex")</label><div class="d-flex gap-2"><input name="@(prefix+".HexCode")" value="@Model.HexCode" data-row-hex class="form-control" dir="ltr" placeholder="#123ABC" pattern="#[0-9A-Fa-f]{6}"/><input type="color" data-row-picker class="form-control form-control-color" aria-label="@(ar?"اختيار اللون":"Choose colour")"/></div></div>
+    <div class="col-md-2"><label>@(ar?"الترتيب":"Display order")</label><input name="@(prefix+".DisplayOrder")" value="@Model.DisplayOrder" type="number" min="0" max="32767" class="form-control"/></div>
+    <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary" aria-label="@(ar?"إزالة":"Remove")">×</button></div>
+</div>
