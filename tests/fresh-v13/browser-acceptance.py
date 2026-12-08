@@ -805,7 +805,7 @@ with sync_playwright() as pw:
     for photo in inline_image.all():
         photo.evaluate("(img)=>img.decode()")
         assert photo.evaluate("(img)=>img.naturalWidth>0"), "Inline image failed decode"
-    assert {page.request.get(photo.get_attribute("src")).headers.get("content-type","").split(";")[0] for photo in inline_image.all()}=={"image/webp","image/jpeg","image/png"}, "Mixed image content types incorrect"
+    assert {page.request.get(photo.evaluate("(img)=>img.src")).headers.get("content-type","").split(";")[0] for photo in inline_image.all()}=={"image/webp","image/jpeg","image/png"}, "Mixed image content types incorrect"
     goto(pos,"/pos")
     pos.locator("#product-search").fill("CI-ONE-FORM")
     pos.locator("#find-product").click()
