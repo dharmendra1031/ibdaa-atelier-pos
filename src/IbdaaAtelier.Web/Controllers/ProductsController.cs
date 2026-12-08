@@ -85,7 +85,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         try{await products.UpdateProductAsync(actor,form,ct);return fromAlterations?RedirectToAction(nameof(AlterationReview)):RedirectToAction(nameof(Detail),new{id=form.ProductId});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid names, prices or production time. Only unused inactive drafts can change duration / تحقق من الاسم والسعر والمدة؛ تعديل المدة للمسودات غير المستخدمة فقط");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid names, prices or production time / تحقق من الاسم والسعر والمدة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);
     }

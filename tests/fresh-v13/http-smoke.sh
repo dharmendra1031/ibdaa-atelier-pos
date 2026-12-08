@@ -505,6 +505,40 @@ PRINT 'PRODUCT DEACTIVATION SQL PASS: restricted principal, inactive product, pr
 SQL
 } > product-deactivate-preflight.sql
 run_file product-deactivate-preflight.sql
+# Test master duration changes under the restricted principal, then inspect existing reservations as CI administrator.
+{ cat concurrent-prefix.sql; cat <<'SQL'
+DECLARE @product int=(SELECT ProductId FROM dbo.Products WHERE ProductCode='CI-SERVICE' AND IsActive=1);
+DECLARE @actor int=(SELECT TOP(1) UserId FROM dbo.Users WHERE Role=1 AND IsActive=1 ORDER BY UserId);
+DECLARE @version int=(SELECT AuthVersion FROM dbo.Users WHERE UserId=@actor);
+DECLARE @minutes smallint=(SELECT EstimatedMinutes FROM dbo.Products WHERE ProductId=@product);
+SELECT r.OrderItemId,r.TailorId,r.WorkDate,r.ReservedMinutes,r.Status INTO #before
+ FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.ProductId=@product;
+IF @minutes IS NULL OR NOT EXISTS(SELECT 1 FROM #before) THROW 52383,'Missing active duration fixture',1;
+DECLARE @next smallint=@minutes+5;
+BEGIN TRY
+ BEGIN TRAN;
+ EXECUTE AS USER='ibdaa_ci_catalogue';
+ EXEC dbo.FreshEditProductDuration @actor,@version,@product,@next;
+ REVERT;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductId=@product AND EstimatedMinutes=@next AND IsActive=1)
+    THROW 52383,'Active duration edit failed',1;
+ IF EXISTS(SELECT OrderItemId,TailorId,WorkDate,ReservedMinutes,Status FROM #before
+    EXCEPT SELECT OrderItemId,TailorId,WorkDate,ReservedMinutes,Status FROM dbo.ProductionReservations)
+    OR (SELECT COUNT(*) FROM #before)<>(SELECT COUNT(*) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.ProductId=@product)
+    THROW 52383,'Existing reservations changed',1;
+ ROLLBACK;
+END TRY
+BEGIN CATCH
+ IF USER_NAME()='ibdaa_ci_catalogue' REVERT;
+ IF XACT_STATE()<>0 ROLLBACK;
+ THROW;
+END CATCH;
+IF NOT EXISTS(SELECT 1 FROM dbo.Products WHERE ProductId=@product AND EstimatedMinutes=@minutes AND IsActive=1)
+ THROW 52383,'Duration rollback failed',1;
+PRINT 'ACTIVE DURATION SQL PASS: restricted principal, existing product, preserved reservations, rollback.';
+SQL
+} > product-duration-preflight.sql
+run_file product-duration-preflight.sql
 if [[ -n "${IBDAA_BROWSER_OUTPUT:-}" ]]; then
   if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"; then
     # Emit only exception type and numeric SQL error, not request headers or secrets.

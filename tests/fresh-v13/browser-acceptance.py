@@ -837,6 +837,8 @@ with sync_playwright() as pw:
     page.locator('a[href*="/products/edit?"]').click()
     original_name=page.locator("#Name").input_value()
     original_price=page.locator("#RegularPrice").input_value()
+    original_minutes=page.locator("#EstimatedMinutes").input_value()
+    page.locator("#EstimatedMinutes").fill(str(int(original_minutes)+5))
     page.locator("#Name").fill(original_name+" revised")
     page.locator("#RegularPrice").fill("6.125")
     with page.expect_response(lambda r: "/products/edit" in r.url and r.request.method=="POST") as saved_product:
@@ -850,6 +852,8 @@ with sync_playwright() as pw:
     expect(pos.locator("[data-receipt-balance]")).to_have_text("0.000")
     # Restore synthetic test product's initial name/price before availability regression.
     page.locator('a[href*="/products/edit?"]').click()
+    expect(page.locator("#EstimatedMinutes")).to_have_value(str(int(original_minutes)+5))
+    page.locator("#EstimatedMinutes").fill(original_minutes)
     page.locator("#Name").fill(original_name)
     page.locator("#RegularPrice").fill(original_price)
     page.get_by_role("button",name="Save",exact=True).click()

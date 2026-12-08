@@ -29,7 +29,7 @@
       }
       <small class="text-secondary">@T("Inactive products cannot be sold. Existing orders are unchanged.","المنتجات غير النشطة لا تباع. الطلبات السابقة لا تتغير.")</small>
     </div>
-    <a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(Model.Product.Active?T("Edit name / price","تعديل الاسم / السعر"):T("Edit product","تعديل المنتج"))</a>
+    <a asp-action="Edit" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@T("Edit product","تعديل المنتج")</a>
     @if(!Model.Product.Active){
         <div class="d-flex gap-2 mt-2"><a asp-action="AddMeasurement" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"قياس جديد":"Add measurement")</a>
         <a asp-action="AddOption" asp-route-id="@Model.Product.Id" class="btn btn-outline-primary">@(ar?"مقاس أو لون":"Add size / colour")</a></div>

@@ -93,7 +93,7 @@ public sealed partial class FreshProductService
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             if(!await rd.ReadAsync(ct))return null;
             row=Row(rd);category=rd.GetInt32(10);guide=rd.IsDBNull(11)?null:rd.GetString(11);
-            form=new(){ProductId=id,Name=row.Name,NameAr=row.NameAr,RegularPrice=row.Price,DiscountPrice=row.Discount,Version=Convert.ToBase64String((byte[])rd.GetValue(9)),ChangeDuration=!row.Active&&row.Type is 2 or 3,EstimatedMinutes=rd.IsDBNull(12)?null:rd.GetInt16(12)};
+            form=new(){ProductId=id,Name=row.Name,NameAr=row.NameAr,RegularPrice=row.Price,DiscountPrice=row.Discount,Version=Convert.ToBase64String((byte[])rd.GetValue(9)),ChangeDuration=row.Type is 2 or 3,EstimatedMinutes=rd.IsDBNull(12)?null:rd.GetInt16(12)};
         }
         var options=new List<FreshCatalogueOption>();var fields=new List<FreshCatalogueField>();
         await using(var cmd=new SqlCommand("""
@@ -151,7 +151,7 @@ public sealed partial class FreshProductService
             active=reader.GetBoolean(0);type=reader.GetByte(1);oldMinutes=reader.IsDBNull(2)?null:reader.GetInt16(2);
         }
         var changeDuration=form.ChangeDuration&&form.EstimatedMinutes!=oldMinutes;
-        if(changeDuration&&(active||type==1))throw new ArgumentException("Only inactive tailoring or alteration drafts can change duration.");
+        if(changeDuration&&(type==1||active&&form.EstimatedMinutes is null))throw new ArgumentException("Enter a valid production time for tailoring or alteration products.");
         await using var cmd=new SqlCommand("""
             UPDATE dbo.Products SET Name=@name,NameAr=@ar,RegularPrice=@price,DiscountPrice=@discount
             WHERE ProductId=@id AND RowVersion=@version;
@@ -167,12 +167,12 @@ public sealed partial class FreshProductService
         {
             try
             {
-                await using var duration=new SqlCommand("dbo.FreshEditDraftDuration",conn,tx){CommandType=CommandType.StoredProcedure};
+                await using var duration=new SqlCommand("dbo.FreshEditProductDuration",conn,tx){CommandType=CommandType.StoredProcedure};
                 Id(duration,"@actor",actor.UserId);Id(duration,"@authVersion",actor.AuthVersion);Id(duration,"@product",form.ProductId);
                 duration.Parameters.Add("@minutes",SqlDbType.SmallInt).Value=(object?)form.EstimatedMinutes??DBNull.Value;
                 await duration.ExecuteNonQueryAsync(ct);
             }
-            catch(SqlException ex) when(ex.Number==52380){throw new ArgumentException("Production time can only be changed for a draft with no booked orders.");}
+            catch(SqlException ex) when(ex.Number==52380){throw new ArgumentException("Invalid production time for this product.");}
             catch(SqlException ex) when(ex.Number==52382){throw new UnauthorizedAccessException();}
         }
         await using var audit=new SqlCommand("""
