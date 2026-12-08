@@ -4,45 +4,44 @@ import test from "node:test";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const program = read("src/IbdaaAtelier.Web/Program.cs");
-const auth = read("src/IbdaaAtelier.Web/Controllers/AuthController.cs");
-const admin = read("src/IbdaaAtelier.Web/Controllers/AdminController.cs");
+const auth = read("src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs");
+const session = read("src/IbdaaAtelier.Web/Data/Fresh/FreshHttpSession.cs");
+const service = read("src/IbdaaAtelier.Web/Data/Fresh/FreshAuthenticationService.cs");
+const users = read("src/IbdaaAtelier.Web/Data/Fresh/FreshUserService.cs");
 const layout = read("src/IbdaaAtelier.Web/Views/Shared/_Layout.cshtml");
-const sql = read("database/003_user_authentication.sql");
 
-test("numeric user and audit IDs with guarded, manual SQL setup", () => {
-    assert.match(sql, /UserId INT IDENTITY\(1,1\)/);
-    assert.match(sql, /AuditId BIGINT IDENTITY\(1,1\)/);
-    assert.match(sql, /DB_NAME\(\) <> @ExpectedDatabase/);
-    assert.match(sql, /UX_Users_UserName/);
-    assert.doesNotMatch(sql, /UNIQUEIDENTIFIER|NEWID\s*\(/i);
-    assert.doesNotMatch(sql, /INSERT INTO dbo\.Users/i);
+test("one current authentication and database configuration in every environment", () => {
+    assert.equal((program.match(/AddAuthentication\(/g) ?? []).length, 1);
+    assert.equal((program.match(/GetConnectionString\(/g) ?? []).length, 1);
+    assert.match(program, /GetConnectionString\("AtelierDb"\)/);
+    assert.doesNotMatch(program, /FreshAuth:FreshOnly|FreshAuth:Enabled|--bootstrap-admin|UseWhen\(/);
 });
 
-test("cookies are secured and disabled accounts rejected on server", () => {
-    assert.match(program, /CookieSecurePolicy\.Always/);
-    assert.match(program, /Cookie\.HttpOnly = true/);
-    assert.match(program, /OnValidatePrincipal/);
-    assert.match(program, /!user\.IsActive/);
+test("cookies are secured and invalid sessions rejected on server", () => {
+    assert.match(session, /CookieSecurePolicy\.Always/);
+    assert.match(session, /Cookie\.HttpOnly\s*=\s*true/);
+    assert.match(session, /OnValidatePrincipal/);
+    assert.match(session, /ValidateSessionAsync/);
+    assert.match(session, /RejectPrincipal/);
     assert.match(program, /UseAuthentication\(\)/);
     assert.match(program, /UseAuthorization\(\)/);
 });
 
-test("passwords use ASP.NET password hasher and one-time bootstrap", () => {
-    assert.match(program, /IPasswordHasher<ShopUser>/);
-    assert.match(program, /hasher\.HashPassword\(admin, password\)/);
-    assert.match(program, /--bootstrap-admin/);
-    assert.match(program, /db\.Users\.AnyAsync\(\)/);
-    assert.match(auth, /VerifyHashedPassword/);
+test("passwords are hashed; owner bootstrap remains isolated and empty-database only", () => {
+    assert.match(service, /VerifyHashedPassword/);
+    assert.match(users, /PasswordHasher<object>/);
+    assert.match(users, /ibdaa_ci_bootstrap/);
+    assert.match(users, /COUNT_BIG\(UserId\)/);
     assert.doesNotMatch(program, /PasswordHash\s*=\s*password/);
 });
 
-test("login and logout reject CSRF and safe redirect prevents open redirect", () => {
+test("login and logout reject CSRF and redirect to the authorized workspace", () => {
     assert.match(auth, /ValidateAntiForgeryToken/);
     assert.match(auth, /SignInAsync/);
     assert.match(auth, /SignOutAsync/);
-    assert.match(auth, /Url\.IsLocalUrl\(form\.ReturnUrl\)/);
-    assert.match(auth, /FailedLoginCount >= 5/);
-    assert.match(admin, /Authorize\(Roles = "Admin"\)/);
+    assert.match(auth, /RedirectToAction\(nameof\(Workspace\)\)/);
+    assert.match(service, /FailedLoginCount/);
+    assert.match(service, /LockedUntilUtc/);
     assert.match(layout, /asp-antiforgery="true"/);
 });
 

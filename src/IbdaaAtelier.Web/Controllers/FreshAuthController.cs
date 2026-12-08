@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace IbdaaAtelier.Web.Controllers;
 
-// Attribute routes only; middleware blocks the entire route prefix unless explicitly enabled in Development.
+// Current application authentication and staff management.
 [Route("FreshAuth/[action]")]
 [Authorize(AuthenticationSchemes=FreshHttpSession.Scheme)]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]

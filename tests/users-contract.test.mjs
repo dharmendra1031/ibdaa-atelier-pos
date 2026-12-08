@@ -6,7 +6,7 @@ const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8"
 const controller = read("src/IbdaaAtelier.Web/Controllers/UsersController.cs");
 const forms = read("src/IbdaaAtelier.Web/Models/Security/UserForms.cs");
 const login = read("src/IbdaaAtelier.Web/Controllers/AuthController.cs");
-const program = read("src/IbdaaAtelier.Web/Program.cs");
+const session = read("src/IbdaaAtelier.Web/Data/Fresh/FreshHttpSession.cs");
 const migration = read("database/019_user_session_version.sql");
 
 test("user management is admin-only and protected by antiforgery", () => {
@@ -30,7 +30,7 @@ test("password reset changes a numeric authentication version", () => {
     assert.match(migration, /DB_NAME\(\) <> @ExpectedDatabase/);
     assert.match(controller, /user\.AuthVersion\+\+/);
     assert.match(login, /new Claim\("auth_version"/);
-    assert.match(program, /FindFirstValue\("auth_version"\)/);
+    assert.match(session, /FindFirstValue\("auth_version"\)/);
     assert.doesNotMatch(migration, /UNIQUEIDENTIFIER|NEWID\(|UUID/i);
 });
 
