@@ -89,7 +89,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         return await ProductWorkspaceAsync(actor,form.ProductId,true,fromAlterations,form,ct);
     }
 
-    private async Task<IActionResult> ProductWorkspaceAsync(FreshAuthIdentity actor,int id,bool editing,bool fromAlterations,FreshProductEditForm? submitted,CancellationToken ct)
+    private async Task<IActionResult> ProductWorkspaceAsync(FreshAuthIdentity actor,int id,bool editing,bool fromAlterations,FreshProductEditForm? submitted,CancellationToken ct,int photoOffset=0)
     {
         if(id<=0)return BadRequest();
         try
@@ -98,7 +98,7 @@ public sealed class ProductsController(FreshProductService products):Controller
             if(detail is null)return NotFound();
             ViewData["EditingProduct"]=editing;
             ViewData["FromAlterations"]=fromAlterations&&detail.Product.Type==3;
-            if(!editing&&detail.ImageCount>0)ViewData["ProductGallery"]=await products.GalleryAsync(actor,id,0,ct);
+            ViewData["ProductGallery"]=await products.GalleryAsync(actor,id,photoOffset,ct);
             return View("Detail",submitted is null?detail:detail with {Form=submitted});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -398,7 +398,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0||offset<0||offset>10000)return BadRequest();
-        try{var page=await products.GalleryAsync(actor,id,offset,ct);return page is null?NotFound():View(page);}
+        try{return await ProductWorkspaceAsync(actor,id,false,false,null,ct,offset);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpPost("/products/upload-draft-image"),ValidateAntiForgeryToken,RequestSizeLimit(6*1024*1024)]
@@ -411,7 +411,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         {
             var (content,extension)=await files.ReadAsync(image,ct);
             await products.UploadDraftImageAsync(actor,id,content,extension,configuration["FreshAuth:ImageDirectory"],ct);
-            return RedirectToAction(nameof(Gallery),new{id});
+            return RedirectToAction(nameof(Detail),new{id});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

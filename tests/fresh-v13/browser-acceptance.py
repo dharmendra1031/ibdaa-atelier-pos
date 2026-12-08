@@ -156,7 +156,7 @@ with sync_playwright() as pw:
     expect(page.locator("#HexCode")).to_have_value("")
     page.goto(detail_url)
     print("PRODUCT CONFIGURATION UI PASS: guided product detail, dynamic numeric/text/selection, size/colour and colour picker; original catalogue unchanged.")
-    page.locator('a[href*="/products/gallery?"]').click()
+    expect(page.locator("[data-product-gallery=true]")).to_be_visible()
     imgs = page.locator('img[src*="/products/gallery-image?"]')
     assert imgs.count() > 0, "Original gallery is empty"
     for img in imgs.all():
@@ -176,7 +176,7 @@ with sync_playwright() as pw:
     assert sample[:4]==b'RIFF' and sample[8:12]==b'WEBP'
     goto(page,"/products?search=CI-MADE")
     page.get_by_role("link",name="CI-MADE",exact=True).click()
-    page.locator('a[href*="/products/gallery?"]').click()
+    expect(page.locator("[data-product-gallery=true]")).to_be_visible()
     expect(page.locator("[data-draft-image-upload=true]")).to_be_visible()
     upload_url=page.url
     page.locator("#draft-image").set_input_files({"name":"bad.webp","mimeType":"image/webp","buffer":b'not a webp'})
@@ -799,7 +799,7 @@ with sync_playwright() as pw:
     page.locator('[name="Options[0].NameAr"]').fill("متوسط")
     page.get_by_role("button",name="Save",exact=True).click()
     expect(page.locator("[data-product-deactivate=true]")).to_be_visible()
-    page.locator('a[href*="/products/gallery?"]').click()
+    expect(page.locator("[data-product-gallery=true]")).to_be_visible()
     inline_image=page.locator('img[src*="/products/gallery-image?"]')
     expect(inline_image).to_have_count(3)
     for photo in inline_image.all():
@@ -814,7 +814,6 @@ with sync_playwright() as pw:
     expect(inline_image).to_have_count(4)
     assert set(original_image_urls).issubset(set(inline_image.evaluate_all("(images)=>images.map(i=>i.src)")))
     expect(page.locator("[data-image-id]").last).to_contain_text("Active")
-    page.get_by_role("link",name="Product details").click()
     expect(page.locator("[data-product-deactivate=true]")).to_be_visible()
     print("ACTIVE IMAGE PASS: append without deactivation; previous photos and availability retained.")
     goto(pos,"/pos")

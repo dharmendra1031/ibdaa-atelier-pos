@@ -5,7 +5,6 @@
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     var editing=ViewData["EditingProduct"] is true;
     var gallery=ViewData["ProductGallery"] as FreshGalleryPage;
-    var photos=gallery?.Images.Where(x=>x.LocalName is not null).Take(4).ToList()??new List<FreshGalleryImage>();
     var back=Model.Product.Type==1?"ReadyMade":Model.Product.Type==2?"TailoringProducts":"AlterationReview";
     string T(string en,string arabic)=>ar?arabic:en;
     ViewData["Title"]=editing?T("Edit product","تعديل المنتج"):T("Product details","تفاصيل المنتج");
@@ -17,16 +16,7 @@
         <span class="fresh-status @(Model.Product.Active?"fresh-status-active":"")">@(Model.Product.Active?T("Active","نشط"):T("Inactive","غير نشط"))</span>
     </div>
     <div class="row g-3 align-items-start">
-        @if(!editing){
-            <div class="col-md-4">
-                @if(photos.Count>0){
-                    <img src="@Url.Action("GalleryImage",new{id=Model.Product.Id,imageId=photos[0].Id})" alt="@(ar?Model.Product.NameAr:Model.Product.Name)" class="img-fluid rounded border w-100" style="height:240px;object-fit:contain"/>
-                    @if(photos.Count>1){<div class="d-flex gap-2 mt-2">@foreach(var photo in photos.Skip(1)){<img src="@Url.Action("GalleryImage",new{id=Model.Product.Id,imageId=photo.Id})" alt="@T("Product photo","صورة المنتج")" loading="lazy" class="rounded border" style="width:64px;height:70px;object-fit:contain"/>}</div>}
-                }else{<div class="border rounded p-4 text-center text-secondary">@T("No local product photo","لا توجد صورة محلية للمنتج")</div>}
-                <a asp-action="Gallery" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-secondary mt-2">@T("Product gallery","صور المنتج") (@Model.ImageCount)</a>
-            </div>
-        }
-        <div class="@(editing?"col-12":"col-md-8")">
+        <div class="col-12">
             <div class="text-secondary small" dir="ltr">@Model.Product.Code</div>
             <h1 class="h3 mb-1">@(ar?Model.Product.NameAr:Model.Product.Name)</h1>
             <p class="text-secondary mb-2">@(ar?Model.Product.Name:Model.Product.NameAr)</p>
@@ -60,6 +50,7 @@
             }
         </div>
     </div>
+    @if(gallery is not null){<partial name="_ProductGallery" model="gallery"/>}
     @if(!editing){
         @if(Model.Product.Type!=3){
             <div class="border-top pt-3 mt-3">
