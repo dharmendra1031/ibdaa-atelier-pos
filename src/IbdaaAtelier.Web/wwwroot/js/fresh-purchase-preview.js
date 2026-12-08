@@ -18,8 +18,21 @@
  if(add){
   const rows=Array.from(form.querySelectorAll('.fresh-purchase-lines tbody tr'));
   let visible=Math.max(1,...rows.map((row,i)=>row.querySelector('select')?.value||Array.from(row.querySelectorAll('input')).some(x=>x.value!=='')?i+1:0));
-  function showRows(){rows.forEach((row,i)=>row.hidden=i>=visible);add.hidden=visible>=rows.length;}
-  add.onclick=()=>{if(visible<rows.length){visible++;showRows();rows[visible-1].querySelector('select')?.focus();}};
+  function showRows(){rows.forEach((row,i)=>row.hidden=i>=visible);add.hidden=visible>=50;}
+  add.onclick=()=>{
+   if(visible>=50)return;
+   if(visible>=rows.length){
+    const row=rows[0].cloneNode(true);
+    for(const field of row.querySelectorAll('input,select')){
+     field.name=field.name.replace(/lines\[\d+\]/,'lines['+rows.length+']');
+     field.removeAttribute('value');
+     if(field.tagName==='SELECT')for(const option of field.options)option.removeAttribute('selected');
+     field.value='';
+    }
+    rows[0].parentElement.appendChild(row);rows.push(row);
+   }
+   visible++;showRows();rows[visible-1].querySelector('select')?.focus();
+  };
   showRows();
  }
  form.addEventListener('input',update);form.addEventListener('change',update);update();

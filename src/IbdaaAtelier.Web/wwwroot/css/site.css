@@ -1828,3 +1828,11 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .fresh-method-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:6px;}
 .fresh-method-grid>*{min-width:0;}
 @media(max-width:640px){.fresh-method-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+/* Task-based workspace navigation */
+.task-nav .task-nav-group { margin-block: 2px; }
+.task-nav .task-nav-group > summary { display: list-item; cursor: pointer; font-weight: 700; list-style-position: inside; }
+.task-nav .task-nav-children { padding-inline-start: 12px; border-inline-start: 1px solid var(--atelier-border); margin-inline-start: 12px; }
+.task-nav .task-nav-children .workspace-nav-link { display: block; }
+.task-nav .task-nav-group[open] > summary { color: var(--atelier-primary); }
+@media (min-width: 992px) { .fresh-billing-page .fresh-mobile-menu { display: none; } }
