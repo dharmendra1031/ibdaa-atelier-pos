@@ -1,0 +1,87 @@
+using IbdaaAtelier.Web.Data.Catalogue;
+using IbdaaAtelier.Web.Data.Fresh;
+using Microsoft.Data.SqlClient;
+
+var cs=Environment.GetEnvironmentVariable("IBDAA_CATALOGUE_CI_CONNECTION")
+    ?? throw new InvalidOperationException("Disposable CI database required.");
+var settings=new SqlConnectionStringBuilder(cs);
+if(settings.InitialCatalog!="IbdaaCatalogueV2_CI")
+    throw new InvalidOperationException("Wrong test database.");
+var ct=CancellationToken.None;
+static void Check(bool result,string message)
+{
+    if(!result)throw new Exception(message);
+    Console.WriteLine("PASS: "+message);
+}
+static async Task Reject<T>(Func<Task> operation,string message) where T:Exception
+{
+    try{await operation();}
+    catch(T){Console.WriteLine("PASS: "+message);return;}
+    throw new Exception("Expected rejection: "+message);
+}
+
+int owner;
+await using(var db=new SqlConnection(cs))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("""
+        INSERT dbo.Users(EmployeeCode,UserName,Name,PasswordHash,Role,PermissionMask,GrantablePermissionMask)
+        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner','fixture-only',1,268435455,268435455);
+        """,db);
+    owner=(int)(await cmd.ExecuteScalarAsync(ct))!;
+}
+var actor=new FreshAuthIdentity(owner,"catalogue-owner",FreshRole.Owner,FreshPermission.All,FreshPermission.All,1);
+var category=new CategoryService(cs);
+var product=new ProductService(cs);
+var pos=new FreshProductService(cs);
+var numeric=new CatalogueMeasurement(null,"CHEST","Chest","الصدر",1,"cm",2,20,200,true,null,0,true);
+var notes=new CatalogueMeasurement(null,"NOTE","Notes","ملاحظات",2,null,0,null,null,false,null,1,true);
+var choice=new CatalogueMeasurement(null,"STYLE","Style","النمط",3,null,0,null,null,false,"[{\"code\":\"classic\",\"name\":\"Classic\",\"nameAr\":\"كلاسيكي\"}]",2,true);
+var cid=await category.SaveAsync(actor,new(null,null,"Moroccan","مغربي",0,true,[numeric,notes,choice]),ct);
+var cat=await category.GetAsync(actor,cid,ct)??throw new Exception("Missing category");
+Check(cat.Measurements.Count==3,"Category create and three reusable fields");
+Check((await category.ListAsync(actor,"Mor",null,ct)).Rows.Any(x=>x.Id==cid),"Category search");
+var refs=await category.ReferencesAsync(actor,ct);
+Check(refs.CategoryDefaults[cid].Count==3,"Category defaults available");
+var size=new CatalogueOption(null,"M","متوسط",null,0,true);
+var colour=new CatalogueOption(null,"Blue","أزرق","#0000FF",0,true);
+var draft=new CatalogueProductForm(null,null,cid,"CI-DJ","Djellaba","جلابة",null,null,2,20m,null,60,true,true,true,
+    [size],[colour],cat.Measurements,[new(0,0,100m)],[]);
+var id=await product.SaveAsync(actor,draft,["uploads/ibdaa-manual/product-11111111111111111111111111111111.jpg"],ct);
+var saved=await product.GetAsync(actor,id,ct)??throw new Exception("Missing product");
+Check(saved.Chart.Count==1&&saved.Chart[0].Value==100m&&saved.Images.Count==1&&saved.Images[0].IsPrimary,
+    "Product aggregate, chart and image metadata");
+Check(saved.Sizes.Count==1&&saved.Colours.Count==1&&saved.Measurements.Count==3,"Product configuration persisted");
+var item=await pos.PosItemAsync(actor,id,saved.Sizes[0].Id,ct)??throw new Exception("Missing POS item");
+Check(item.Product.RequireSize&&item.Product.RequireColour&&item.Fields.Single(x=>x.Type==1).Suggested==100m
+    &&item.Fields.Single(x=>x.Type==1).MethodPolicy==2&&item.Fields.Single(x=>x.Type==3).Choices[0].Name=="Classic",
+    "POS size chart, required options, configured method and bilingual choices");
+await product.SaveAsync(actor,saved with {Name="Djellaba revised",Price=21m,Chart=[new(0,0,101m)]},[],ct);
+var edited=await product.GetAsync(actor,id,ct)??throw new Exception("Missing edit");
+Check(edited.Name=="Djellaba revised"&&edited.Price==21m&&edited.Chart[0].Value==101m,"Active product edit");
+await Reject<CatalogueConflictException>(()=>product.SaveAsync(actor,saved,[],ct),"Stale product edit rejected");
+await Reject<CatalogueConflictException>(()=>product.SaveAsync(actor,draft with {Name="Duplicate",NameAr="مكرر"},[],ct),"Duplicate code rejected");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {Chart=[new(0,0,999m)]},[],ct),"Out-of-range chart rejected");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {Measurements=[edited.Measurements[0],edited.Measurements[0]],Chart=[]},[],ct),"Duplicate mapping rollback");
+var after=await product.GetAsync(actor,id,ct)??throw new Exception("Missing product after rollback");
+Check(after.Version!.SequenceEqual(edited.Version!)&&after.Chart[0].Value==101m&&after.Measurements.Count==3,
+    "Failed aggregate save preserved prior state");
+await category.SaveAsync(actor,cat with {Measurements=cat.Measurements.Select(x=>x.InputType==1?x with {MinValue=25m}:x).ToArray()},ct);
+Check((await product.GetAsync(actor,id,ct))!.Measurements.Single(x=>x.InputType==1).MinValue==20m,"Category changes do not overwrite products");
+var currentCategory=await category.GetAsync(actor,cid,ct)??throw new Exception("Missing category");
+await Reject<CatalogueConflictException>(()=>category.SaveAsync(actor,currentCategory with {IsActive=false},ct),"Active product protects category");
+var ready=await product.SaveAsync(actor,draft with {Code="CI-READY",Name="Ready",NameAr="جاهز",Type=1,ProductionMinutes=null,
+    Sizes=edited.Sizes,Colours=edited.Colours,Measurements=[],Chart=[]},[],ct);
+var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="Alteration",NameAr="تعديل",Type=3,ProductionMinutes=15,
+    RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+Check((await product.GetAsync(actor,ready,ct))!.Type==1&&(await product.GetAsync(actor,alteration,ct))!.Type==3,"Ready-made and alteration create");
+Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==3,"Product search and category filter");
+await Reject<UnauthorizedAccessException>(()=>product.ListAsync(actor with {Role=FreshRole.Cashier},null,null,null,null,null,ct),"Catalogue permission rejected");
+await using(var db=new SqlConnection(cs))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COUNT(*) FROM dbo.ActivityLogs WHERE UserId=@owner AND Remarks IN(N'Product.Create',N'Product.Update',N'Category.Create',N'Category.Update');",db);
+    cmd.Parameters.Add("@owner",System.Data.SqlDbType.Int).Value=owner;
+    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==6,"Six successful writes audited, failed writes not audited");
+}
+Console.WriteLine("V2 CATALOGUE SERVICE ACCEPTANCE PASS");

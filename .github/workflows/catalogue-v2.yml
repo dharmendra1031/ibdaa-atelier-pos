@@ -7,6 +7,7 @@ on:
       - 'database/application-v2.sql'
       - 'database/fresh-cashier-only.sql'
       - 'tests/catalogue-v2/**'
+      - 'src/**'
       - '.github/workflows/catalogue-v2.yml'
   workflow_dispatch:
 
@@ -20,6 +21,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
       - name: Execute fresh catalogue schema and constraint tests
         shell: bash
         run: |
@@ -46,3 +50,5 @@ jobs:
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/application-v2.sql
           docker cp database/fresh-cashier-only.sql catalogue-v2-ci:/tmp/application-procedures.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/application-procedures.sql
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' catalogue-v2-ci)
+          IBDAA_CATALOGUE_CI_CONNECTION="Server=$ip,1433;Database=IbdaaCatalogueV2_CI;User ID=sa;Password=$password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" dotnet run --project tests/catalogue-v2/CatalogueAcceptance.csproj --configuration Release
