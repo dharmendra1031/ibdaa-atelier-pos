@@ -777,7 +777,7 @@ with sync_playwright() as pw:
     category=page.locator('#CategoryId option[data-category-type="1"]').first.get_attribute("value")
     page.locator("#CategoryId").select_option(category)
     page.locator("#ProductCode").fill("CI-ONE-FORM")
-    page.locator("#product-image").set_input_files({"name":"ci-inline.webp","mimeType":"image/webp","buffer":sample})
+    page.locator("#product-image").set_input_files([{"name":f"ci-inline-{n}.webp","mimeType":"image/webp","buffer":sample} for n in range(3)])
     page.locator("#Name").fill("CI One Form")
     page.locator("#NameAr").fill("منتج تجريبي")
     page.locator("#RegularPrice").fill("10.000")
@@ -793,9 +793,10 @@ with sync_playwright() as pw:
     expect(page.locator("[data-product-deactivate=true]")).to_be_visible()
     page.locator('a[href*="/products/gallery?"]').click()
     inline_image=page.locator('img[src*="/products/gallery-image?"]')
-    expect(inline_image).to_have_count(1)
-    inline_image.first.evaluate("(img)=>img.decode()")
-    assert inline_image.first.evaluate("(img)=>img.naturalWidth>0"), "Inline image failed decode"
+    expect(inline_image).to_have_count(3)
+    for photo in inline_image.all():
+        photo.evaluate("(img)=>img.decode()")
+        assert photo.evaluate("(img)=>img.naturalWidth>0"), "Inline image failed decode"
     goto(pos,"/pos")
     pos.locator("#product-search").fill("CI-ONE-FORM")
     pos.locator("#find-product").click()

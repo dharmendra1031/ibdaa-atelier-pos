@@ -199,8 +199,8 @@ public sealed class ProductsController(FreshProductService products):Controller
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
-    [HttpPost("/products/create"),ValidateAntiForgeryToken,RequestSizeLimit(6*1024*1024)]
-    public async Task<IActionResult> Create(FreshProductCreateForm form,[FromServices] IConfiguration configuration,[FromServices] IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct,byte? masterType=null,IFormFile? image=null)
+    [HttpPost("/products/create"),ValidateAntiForgeryToken,RequestSizeLimit(26*1024*1024)]
+    public async Task<IActionResult> Create(FreshProductCreateForm form,[FromServices] IConfiguration configuration,[FromServices] IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct,byte? masterType=null,List<IFormFile>? images=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
@@ -221,12 +221,15 @@ public sealed class ProductsController(FreshProductService products):Controller
         if(!ModelState.IsValid)return View(form);
         try
         {
-            byte[]? bytes=null;
-            if(image is not null&&image.Length>0)
+            var photos=images?.Where(file=>file.Length>0).ToList()??[];
+            if(photos.Sum(file=>file.Length)>25L*1024*1024||photos.Count>200)
+                throw new ArgumentException("Choose up to 200 images with a combined size of at most 25 MB.");
+            var bytes=new List<byte[]>();
+            foreach(var photo in photos)
             {
-                var (content,extension)=await files.ReadAsync(image,ct);
-                if(extension!=".webp")throw new ArgumentException("Choose a WebP image.");
-                bytes=content;
+                var (content,extension)=await files.ReadAsync(photo,ct);
+                if(extension!=".webp")throw new ArgumentException("Choose WebP images.");
+                bytes.Add(content);
             }
             var id=await products.CreateProductAsync(actor,form,ct,bytes,configuration["FreshAuth:ImageDirectory"]);
             return RedirectToAction(nameof(Detail),new{id});

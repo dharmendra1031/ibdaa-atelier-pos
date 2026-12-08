@@ -313,7 +313,7 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
         catch(SqlException ex) when(ex.Number==52320){throw new ArgumentException("Parent category is invalid or has a different type.");}
     }
-    public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct,byte[]? image=null,string? imageDirectory=null)
+    public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct,IReadOnlyList<byte[]>? images=null,string? imageDirectory=null)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         if(form.Measurements.Count>200||form.Options.Count>200||form.ProductType==1&&form.Measurements.Count>0)throw new ArgumentException("Invalid product configuration.");
@@ -328,7 +328,7 @@ public sealed partial class FreshProductService
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await Check(conn,tx,actor,ct);
-        string? imagePath=null;bool commitAttempted=false;
+        var imagePaths=new List<string>();bool commitAttempted=false;
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCreateDraftProduct",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -351,8 +351,9 @@ public sealed partial class FreshProductService
                 option.ProductId=id;
                 await InsertOptionAsync(conn,tx,actor,option,ct);
             }
-            if(image is not null)
-                imagePath=await InsertProductImageAsync(conn,tx,actor,id,image,imageDirectory,ct);
+            if(images is not null)
+                foreach(var image in images)
+                    imagePaths.Add(await InsertProductImageAsync(conn,tx,actor,id,image,imageDirectory,ct));
             if(form.Active)
             {
                 await using var activate=new SqlCommand("dbo.FreshActivateProduct",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -367,6 +368,6 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number==52321){throw new ArgumentException("Product type does not match the selected category.");}
         catch(SqlException ex) when(ex.Number==52411){throw new ArgumentException("Check required measurements and production duration.");}
         catch(SqlException ex) when(ex.Number==52412){throw new UnauthorizedAccessException();}
-        finally{if(imagePath is not null&&!commitAttempted)File.Delete(imagePath);}
+        finally{if(!commitAttempted)foreach(var path in imagePaths)File.Delete(path);}
     }
 }
