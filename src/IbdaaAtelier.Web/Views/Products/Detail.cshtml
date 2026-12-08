@@ -1,6 +1,5 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshProductDetail
 @using System.Globalization
-@inject IbdaaAtelier.Web.Data.Fresh.FreshProductService ProductService
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     ViewData["Title"]=ar?"تفاصيل المنتج":"Product details";
@@ -21,7 +20,7 @@
     <li>@T("Sizes and colours","المقاسات والألوان") — @Model.Options.Count</li>
     <li>@T("Measurement definitions","تعريفات القياس") — @Model.Fields.Count</li>
     <li>@T("Size chart values","قيم جدول المقاسات"): @Model.ChartCount</li>
-    @if(Model.Product.Type!=1){@if(ProductService.MaterialManagementEnabled){<li>@if(ViewData["CanManageMaterials"] is true){<a asp-controller="ProductMaterials" asp-action="Index" asp-route-product="@Model.Product.Id">@T("Material requirements","متطلبات المواد")</a>}else{@T("Material requirements — authorized staff","متطلبات المواد — الموظفون المخولون")}</li>}<li>@if(ViewData["CanManageTailors"] is true){<a asp-controller="Tailors" asp-action="Index">@T("Tailor skills and capacity","مهارات الخياط والطاقة")</a>}else{@T("Tailor skills and capacity","مهارات الخياط والطاقة")}</li>}
+    @if(Model.Product.Type!=1){<li>@if(ViewData["CanManageTailors"] is true){<a asp-controller="Tailors" asp-action="Index">@T("Tailor skills and capacity","مهارات الخياط والطاقة")</a>}else{@T("Tailor skills and capacity","مهارات الخياط والطاقة")}</li>}
     <li>@T("Review all applicable settings before activation","راجع الإعدادات المطلوبة قبل التفعيل")</li>
     </ol>
     <p class="small">@T("Counts indicate configured records, not approval. Use activation review for validation.","الأعداد تشير إلى السجلات المعدة وليست موافقة؛ استخدم مراجعة التفعيل للتحقق.")</p>

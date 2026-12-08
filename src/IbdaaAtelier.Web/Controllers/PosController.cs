@@ -91,16 +91,6 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
-    [HttpGet("/pos/booking-materials")]
-    public async Task<IActionResult> BookingMaterials(int id,CancellationToken ct)
-    {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
-        if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{return Json(await products.PosMaterialSuggestionsAsync(actor,id,ct));}
-        catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(ArgumentException){return BadRequest();}
-    }
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
     public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null)
     {

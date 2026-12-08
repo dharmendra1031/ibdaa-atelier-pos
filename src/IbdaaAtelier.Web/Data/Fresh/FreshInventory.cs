@@ -18,7 +18,6 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshInventoryPage",conn,tx){CommandType=CommandType.StoredProcedure};
-            if(!MaterialManagementEnabled)cmd.Parameters.Add("@readyOnly",SqlDbType.Bit).Value=true;
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);MasterParam(cmd,"@before",SqlDbType.BigInt,8,before);
             var totals=new List<InventoryTotal>();var lots=new List<InventoryLot>();var movements=new List<InventoryMovement>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
@@ -44,7 +43,6 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshStockAdjust",conn,tx){CommandType=CommandType.StoredProcedure};
-            if(!MaterialManagementEnabled)cmd.Parameters.Add("@readyOnly",SqlDbType.Bit).Value=true;
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             MasterParam(cmd,"@key",SqlDbType.UniqueIdentifier,16,key);MasterParam(cmd,"@line",SqlDbType.BigInt,8,line);MasterParam(cmd,"@previous",SqlDbType.BigInt,8,previous);
             MasterParam(cmd,"@kind",SqlDbType.TinyInt,1,kind);MasterDecimal(cmd,"@qty",qty);MasterParam(cmd,"@reason",SqlDbType.NVarChar,300,reason);

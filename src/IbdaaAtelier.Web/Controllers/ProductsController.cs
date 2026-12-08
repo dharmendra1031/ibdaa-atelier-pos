@@ -18,6 +18,20 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
+    [HttpGet("/products/ready-made")]
+    public async Task<IActionResult> ReadyMade(string? search,int? before,CancellationToken ct,bool? active=null)
+    {
+        var result=await Index(search,before,ct,1,active);
+        if(result is ViewResult view){view.ViewName="Index";ViewData["MasterType"]=(byte)1;}
+        return result;
+    }
+    [HttpGet("/products/tailoring")]
+    public async Task<IActionResult> TailoringProducts(string? search,int? before,CancellationToken ct,bool? active=null)
+    {
+        var result=await Index(search,before,ct,2,active);
+        if(result is ViewResult view){view.ViewName="Index";ViewData["MasterType"]=(byte)2;}
+        return result;
+    }
     [HttpGet("/measurements")]
     public Task<IActionResult> MeasurementMaster(string? search,int? before,CancellationToken ct)=>ConfigurationList(search,before,true,ct);
     [HttpGet("/options")]
@@ -49,7 +63,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{ViewData["CanManageMaterials"]=FreshProductService.CanManageMaterials(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);var model=await products.DetailAsync(actor,id,ct);return model is null?NotFound():View(model);}
+        try{ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);var model=await products.DetailAsync(actor,id,ct);return model is null?NotFound():View(model);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/products/edit")]
@@ -87,12 +101,13 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/categories")]
-    public async Task<IActionResult> Categories(int? before,CancellationToken ct,bool chooseProduct=false,string? search=null)
+    public async Task<IActionResult> Categories(int? before,CancellationToken ct,bool chooseProduct=false,string? search=null,byte? productType=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0||search?.Length>100)return BadRequest();
-        ViewData["ChooseProduct"]=chooseProduct;
+        if(productType is not (null or 1 or 2))return BadRequest();
+        ViewData["ChooseProduct"]=chooseProduct;ViewData["MasterType"]=productType;
         try{return View(await products.CategoriesAsync(actor,before,ct,search));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
@@ -159,7 +174,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         return View(form);
     }
     [HttpGet("/products/create")]
-    public async Task<IActionResult> Create(int categoryId,CancellationToken ct,string? proposal=null)
+    public async Task<IActionResult> Create(int categoryId,CancellationToken ct,string? proposal=null,byte? productType=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
@@ -169,7 +184,9 @@ public sealed class ProductsController(FreshProductService products):Controller
             var category=await products.CategoryAsync(actor,categoryId,ct);
             if(category is null)return NotFound();
             ViewData["CategoryName"]=category.Name;ViewData["CategoryType"]=category.Type;
-            var form=new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:(byte)1};
+            if(productType is not (null or 1 or 2)||productType.HasValue&&category.Type!=1)return BadRequest();
+            var form=new FreshProductCreateForm{CategoryId=categoryId,ProductType=category.Type==2?(byte)3:productType??(byte)1};
+            ViewData["MasterType"]=productType;
             if(proposal is not null)
             {
                 var service=FreshProductService.AlterationProposals.SingleOrDefault(p=>p.Code==proposal);
@@ -182,13 +199,14 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpPost("/products/create"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(FreshProductCreateForm form,CancellationToken ct)
+    public async Task<IActionResult> Create(FreshProductCreateForm form,CancellationToken ct,byte? masterType=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         var selectedCategory=await products.CategoryAsync(actor,form.CategoryId,ct);
         if(selectedCategory is null)return BadRequest("Invalid category.");
-        ViewData["CategoryName"]=selectedCategory.Name;ViewData["CategoryType"]=selectedCategory.Type;
+        ViewData["CategoryName"]=selectedCategory.Name;ViewData["CategoryType"]=selectedCategory.Type;ViewData["MasterType"]=masterType;
+        if(masterType is not (null or 1 or 2)||masterType.HasValue&&form.ProductType!=masterType)return BadRequest();
         var proposed=FreshProductService.AlterationProposals.SingleOrDefault(p=>string.Equals(p.Code,form.ProductCode?.Trim(),StringComparison.OrdinalIgnoreCase));
         if(proposed is not null)
         {

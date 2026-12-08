@@ -17,9 +17,7 @@ public static class FreshMeasurementMethod
         _=>ar?"طريقة غير معروفة":"Unknown method"
     };
 }
-public sealed record FreshBookingMaterial(int? MaterialId,string? CustomerFabric,decimal Quantity);
-public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,
-    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FreshBookingMaterial[]? Materials=null);
+public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
 public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null);
 public sealed class FreshBookingQuoteException:Exception{}
@@ -52,14 +50,7 @@ public sealed partial class FreshProductService
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
             l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
             throw new ArgumentException("Invalid cart.");
-        if(!MaterialManagementEnabled&&lines.Any(l=>l.Materials is {Length:>0}))throw new ArgumentException("Material management is disabled.");
-        foreach(var line in lines)
-        {
-            if(line.Materials is not { } materials)continue;
-            if(materials.Length>50||materials.Any(m=>m is null||m.Quantity<=0||m.Quantity>999999999999999.999m||decimal.Round(m.Quantity,3)!=m.Quantity||m.MaterialId is <=0||(m.MaterialId.HasValue?m.CustomerFabric is not null:string.IsNullOrWhiteSpace(m.CustomerFabric)||m.CustomerFabric.Length>150))||materials.Select(m=>m.MaterialId).Distinct().Count()!=materials.Length)
-                throw new ArgumentException("Invalid material plan.");
-        }
-        var canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray(),Materials=l.Materials is {Length:>0}?l.Materials.OrderBy(m=>m.MaterialId).Select(m=>m with{CustomerFabric=m.CustomerFabric?.Trim()}).ToArray():null}).ToArray(),BookingJson);
+        var canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
         if(canonical.Length>65536)throw new ArgumentException("Cart exceeds size limit.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);

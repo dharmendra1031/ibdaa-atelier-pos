@@ -1,10 +1,9 @@
 @model Guid
 @using System.Globalization
 @using IbdaaAtelier.Web.Data.Fresh
-@inject FreshProductService ProductService
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
- data-receipt="@(canReceipt?Url.Action("Receipt"):null)" data-collect="@Url.Action("Collect")" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-materials-enabled="@(ProductService.MaterialManagementEnabled?"true":"false")" data-materials="@(ProductService.MaterialManagementEnabled?Url.Action("BookingMaterials"):null)">
+ data-receipt="@(canReceipt?Url.Action("Receipt"):null)" data-collect="@Url.Action("Collect")" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 <div id="pos-catalogue-mode" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"نوع الكتالوج":"Catalogue type")">
@@ -31,7 +30,6 @@
 <div class="fresh-item-content">
 <p id="item-loading" role="status" class="small mb-2"></p>
 <div id="item-fields"></div>
-<div id="material-preview" hidden class="mt-2 table-responsive" aria-live="polite"></div>
 </div>
 <footer class="fresh-item-footer">
 <p id="item-error" class="small text-danger mb-2" role="alert" style="white-space:pre-wrap"></p>

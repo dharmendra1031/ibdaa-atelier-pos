@@ -2,20 +2,22 @@
 @using System.Globalization
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-    ViewData["Title"]=ar?"المنتجات":"Products";
+    var master=ViewData["MasterType"] as byte?;
+    var listAction=master==1?"ReadyMade":master==2?"TailoringProducts":"Index";
+    ViewData["Title"]=master==1?(ar?"الملابس الجاهزة":"Ready-made Products"):master==2?(ar?"منتجات التفصيل":"Tailoring Products"):(ar?"المنتجات":"Products");
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
-    <div class="d-flex gap-2 flex-wrap"><a asp-action="Categories" asp-route-chooseProduct="true" class="btn btn-primary">@(ar?"منتج جديد":"New Product")</a><a asp-action="Categories" class="btn btn-outline-secondary">@(ar?"الفئات":"Categories")</a><a asp-action="AlterationReview" class="btn btn-outline-secondary">@(ar?"خدمات التعديل":"Alteration Services")</a></div>
+    <div class="d-flex gap-2 flex-wrap"><a asp-action="Categories" asp-route-chooseProduct="true" asp-route-productType="@master" class="btn btn-primary">@(ar?"منتج جديد":"New Product")</a><a asp-action="Categories" class="btn btn-outline-secondary">@(ar?"الفئات":"Categories")</a><a asp-action="AlterationReview" class="btn btn-outline-secondary">@(ar?"خدمات التعديل":"Alteration Services")</a></div>
     <p>@(ar?"مراجعة الكتالوج قبل التفعيل":"Review imported catalogue before activation")</p>
-    <form method="get" asp-action="Index" class="d-flex flex-wrap gap-2 my-3">
+    <form method="get" asp-action="@listAction" class="d-flex flex-wrap gap-2 my-3">
         <input name="search" value="@Model.Search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" placeholder="@(ar?"الاسم أو الرمز":"Name or product code")"/>
-        <select name="type" class="form-select w-auto" aria-label="@(ar?"نوع المنتج":"Product type")">
+        @if(!master.HasValue){<select name="type" class="form-select w-auto" aria-label="@(ar?"نوع المنتج":"Product type")">
           <option value="">@(ar?"كل الأنواع":"All types")</option>
           <option value="1" selected="@(Model.Type==1)">@(ar?"جاهز":"Ready-made")</option>
           <option value="2" selected="@(Model.Type==2)">@(ar?"تفصيل":"Made-to-measure")</option>
           <option value="3" selected="@(Model.Type==3)">@(ar?"خدمة تعديل":"Alteration service")</option>
-        </select>
+        </select>}
         <select name="active" class="form-select w-auto" aria-label="@(ar?"الحالة":"Status")">
           <option value="">@(ar?"كل الحالات":"All statuses")</option>
           <option value="true" selected="@(Model.Active==true)">@(ar?"نشط":"Active")</option>
@@ -23,7 +25,7 @@
         </select>
         <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
     </form>
-    <div class="d-flex justify-content-between align-items-center"><small class="text-secondary">@(ar?"النتائج في هذه الصفحة":"Results on this page"): @Model.Rows.Count</small><a asp-action="Index" class="btn btn-sm btn-outline-secondary">@(ar?"مسح البحث":"Clear search")</a></div>
+    <div class="d-flex justify-content-between align-items-center"><small class="text-secondary">@(ar?"النتائج في هذه الصفحة":"Results on this page"): @Model.Rows.Count</small><a asp-action="@listAction" class="btn btn-sm btn-outline-secondary">@(ar?"مسح البحث":"Clear search")</a></div>
     @if(Model.Rows.Count==0){<p class="fresh-empty">@(ar?"لا توجد منتجات مطابقة":"No matching products")</p>}
     <div class="table-responsive"><table class="table table-hover">
     <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th>@(ar?"الإجراءات":"Actions")</th></tr></thead>
@@ -31,6 +33,6 @@
         <tr data-product-type="@p.Type" data-product-active="@(p.Active?"true":"false")"><td><a asp-action="Detail" asp-route-id="@p.Id" data-catalogue-code="true">@p.Code</a></td><td>@(ar?p.NameAr:p.Name)</td><td>@p.Category</td>
         <td dir="ltr">@p.Price.ToString("0.000",CultureInfo.InvariantCulture)</td><td><span class="fresh-status @(p.Active?"fresh-status-active":"")">@(p.Active?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</span></td><td><div class="d-flex gap-1 flex-wrap"><a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-sm btn-primary">@(ar?"تعديل":"Edit")</a><a asp-action="Detail" asp-route-id="@p.Id" class="btn btn-sm btn-outline-secondary">@(ar?"الإعداد":"Configure")</a></div></td></tr>
     }</tbody></table></div>
-    @if(Model.Before.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-before="@Model.Before" asp-route-type="@Model.Type" asp-route-active="@Model.Active">@(ar?"التالي":"Next")</a>}
+    @if(Model.Before.HasValue){<a asp-action="@listAction" asp-route-search="@Model.Search" asp-route-before="@Model.Before" asp-route-type="@Model.Type" asp-route-active="@Model.Active">@(ar?"التالي":"Next")</a>}
     <a asp-controller="Auth" asp-action="Workspace">@(ar?"رجوع":"Back")</a>
 </section>

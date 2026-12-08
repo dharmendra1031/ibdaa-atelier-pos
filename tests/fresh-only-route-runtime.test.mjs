@@ -89,7 +89,7 @@ test("Published runtime starts from a relocated folder using only appsettings.js
             assert.equal((await request(retired, post)).status, 404, "POST " + retired);
         }
         for (const path of ["/dashboard", "/users", "/customers", "/products", "/categories",
-            "/pos", "/orders", "/payments", "/cash-register", "/tailors", "/production", "/purchases", "/inventory", "/settings"]) {
+            "/pos", "/orders", "/payments", "/cash-register", "/tailors", "/production", "/products/ready-made", "/products/tailoring", "/settings"]) {
             assert.equal((await request(path)).status, 302, "Protected route " + path);
         }
         assert.equal((await request("/Auth/Login", post)).status, 404);

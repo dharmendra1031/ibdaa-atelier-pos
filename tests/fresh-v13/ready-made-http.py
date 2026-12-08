@@ -36,13 +36,6 @@ channel_form={"customerId":json.loads(customer_body)[0]["id"],"__RequestVerifica
 book_path="/pos/book"
 
 # Isolated synthetic ready-made product activated only after earlier catalogue tests.
-import datetime
-s,body=req(owner,"/purchases");check(s==200,"Ready-made purchase screen")
-supplier=re.search(r'<option value="(\d+)">CI-UI-SUP',body).group(1)
-ready=re.search(r'<option value="(P:\d+)">CI-READY',body).group(1)
-parser=Fields();parser.feed(re.search(r'<form[^>]*data-purchase="receive"[^>]*>(.*?)</form>',body,re.S).group(1));pf=parser.values
-receipt={"key":pf["key"],"__RequestVerificationToken":pf["__RequestVerificationToken"],"supplier":supplier,"invoice":"CI-READY-RECEIPT","date":(datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=3)).date().isoformat(),"confirmed":"true","lines[0].Item":ready,"lines[0].Quantity":"3","lines[0].PurchaseAmount":"9.000"}
-check(req(owner,"/purchases/receive",receipt)[0]==302,"Ready-made receipt")
 s,body=req(cashier,"/pos/booking-products?search=CI-READY");rp=json.loads(body)[0]
 ready_line={"productId":rp["id"],"quantity":2,"sizeId":None,"colourId":None,"quotedPrice":rp["price"],"measurements":[]}
 def confirm_quote(b,form):
@@ -114,14 +107,9 @@ check(s==200 and '/payments?invoice=' in body,"Owner register action missing")
 check(req(tailor,"/orders")[0]==403,"Tailor order register denied")
 print("ORDER REGISTER HTTP PASS: actual invoice, date and empty filters, owner/cashier scope, tailor denial.")
 
-# Material reporting reconciles the already posted lot ledger, not planned usage.
-report="/inventory/usage?code=CI-UI-MAT"
-s,body=req(owner,report)
-check(s==200 and 'data-usage-code="CI-UI-MAT" data-consumed="2.500" data-returned="0.500" data-net="2.000" data-balance="15.249"' in body,"Material usage reconciliation")
-check('data-usage-movement="5"' in body and 'data-usage-movement="6"' in body and '/production/card?id=' in body,"Order-linked movements")
-check('data-usage-code="CI-AQAD"' not in body and 'Customer linen' not in body,"Material filter/customer fabric")
-s,body=req(owner,report+"&from=2000-01-01&to=2000-01-02")
-check(s==200 and 'data-usage-code="CI-UI-MAT" data-consumed="0.000" data-returned="0.000" data-net="0.000" data-balance="15.249"' in body and 'data-usage-empty="true"' in body,"Period filter and current balance")
-check(req(owner,report+"&from=2020-01-02&to=2020-01-01")[0]==400,"Invalid date range")
-check(req(cashier,report)[0]==403 and req(tailor,report)[0]==403,"Owner-only material report")
-print("MATERIAL USAGE REPORT PASS: gross/return/net/stock, order linkage, date and material filters, permission isolation.")
+# Material endpoints are no longer application features.
+for path in ("/materials","/suppliers","/purchases","/inventory","/product-materials","/inventory/usage","/pos/booking-materials?id=1"):
+    check(req(owner,path)[0]==404,"Retired endpoint still reachable: "+path)
+bad=dict(ready_form,requestKey=str(uuid.uuid4()),preview="true",payload=json.dumps([dict(ready_line,materials=[{"materialId":1,"quantity":1}])]))
+check(req(cashier,book_path,bad)[0]==400,"Removed material payload accepted")
+print("RETIRED MATERIAL ROUTES PASS")
