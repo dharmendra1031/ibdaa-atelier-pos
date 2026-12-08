@@ -4,12 +4,5 @@
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
 <p class="text-secondary">@(ar?"تعديل اسم الفئة غير النشطة فقط. النوع والفئة الأصلية لا يتغيران.":"Rename an inactive category. Its type and parent remain unchanged.")</p>
-<form asp-action="EditCategory" method="post" asp-antiforgery="true">
-<input asp-for="CategoryId" type="hidden"/><input asp-for="OriginalName" type="hidden"/><input asp-for="OriginalNameAr" type="hidden"/>
-<div asp-validation-summary="All" class="text-danger"></div>
-<label asp-for="Name">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control mb-2"/>
-<label asp-for="NameAr">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control mb-2"/>
-<button class="btn btn-primary" type="submit">@(ar?"حفظ":"Save")</button>
-<a asp-action="Categories" class="btn btn-outline-secondary">@(ar?"إلغاء":"Cancel")</a>
-</form>
+<partial name="_CategoryForm" model="Model"/>
 </section>

@@ -306,6 +306,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@ar",SqlDbType.NVarChar,100).Value=ar;
             await cmd.ExecuteNonQueryAsync(ct);
             await AuditCreate(conn,tx,actor,form.CategoryId,110,5,"Category.DraftUpdate",JsonSerializer.Serialize(new{Name=name,NameAr=ar}),ct);
+            await SaveCategoryMeasurementsAsync(conn,tx,actor,form.CategoryId,form.Measurements,ct);
             await tx.CommitAsync(ct);
         }
         catch(SqlException ex) when(ex.Number==52381){throw new FreshProductConflictException();}
@@ -329,11 +330,37 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@ar",SqlDbType.NVarChar,100).Value=ar;
             var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
             await AuditCreate(conn,tx,actor,id,111,5,"Category.DraftCreate",JsonSerializer.Serialize(new {Name=name,NameAr=ar,form.ParentId,form.CategoryType}),ct);
+            await SaveCategoryMeasurementsAsync(conn,tx,actor,id,form.Measurements,ct);
             await tx.CommitAsync(ct);
             return id;
         }
         catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
         catch(SqlException ex) when(ex.Number==52320){throw new ArgumentException("Parent category is invalid or has a different type.");}
+    }
+    private static async Task SaveCategoryMeasurementsAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int categoryId,IReadOnlyList<FreshMeasurementCreateForm> fields,CancellationToken ct)
+    {
+        if(fields.Count>200)throw new ArgumentException("Too many measurements.");
+        foreach(var field in fields)
+        {
+            field.ScopeId=categoryId;field.CategoryScope=true;
+            await InsertMeasurementAsync(conn,tx,actor,field,ct);
+        }
+    }
+    public async Task<IReadOnlyList<FreshCatalogueField>> CategoryMeasurementsAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);await Check(conn,tx,actor,ct);
+        var fields=new List<FreshCatalogueField>();
+        await using(var cmd=new SqlCommand("""
+            SELECT TOP(201) MeasurementId,Name,NameAr,Unit,InputType,IsRequired,IsActive
+            FROM dbo.MeasurementDefinitions WHERE CategoryId=@id AND ProductId IS NULL ORDER BY DisplayOrder,MeasurementId;
+            """,conn,tx))
+        {
+            Id(cmd,"@id",id);
+            await using var rd=await cmd.ExecuteReaderAsync(ct);
+            while(await rd.ReadAsync(ct))fields.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.GetByte(4),rd.GetBoolean(5),rd.GetBoolean(6),true));
+        }
+        await tx.CommitAsync(ct);return fields;
     }
     public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct,IReadOnlyList<(byte[] Content,string Extension)>? images=null,string? imageDirectory=null)
     {

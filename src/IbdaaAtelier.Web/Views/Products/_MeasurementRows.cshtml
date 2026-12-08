@@ -1,0 +1,19 @@
+@model IReadOnlyList<IbdaaAtelier.Web.Data.Fresh.FreshMeasurementCreateForm>
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";}
+        <section class="border-top pt-3 mt-3" data-inline-measurements>
+            <h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
+            @if(ViewData["CategoryFields"] is IReadOnlyList<FreshCatalogueField> fields&&fields.Count>0){
+                <div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"القياس":"Existing measurement")</th><th>@(ar?"الوحدة":"Unit")</th><th>@(ar?"نوع الإدخال":"Type")</th><th>@(ar?"مطلوب":"Required")</th></tr></thead><tbody>
+                @foreach(var field in fields){<tr><td>@(ar?field.NameAr:field.Name)</td><td>@(field.Unit??"—")</td><td>@(field.InputType switch{1=>ar?"رقمي":"Numeric",2=>ar?"نص":"Text",_=>ar?"اختيار":"Selection"})</td><td>@(field.Required?(ar?"نعم":"Yes"):(ar?"لا":"No"))</td></tr>}
+                </tbody></table></div>
+            }
+            <div data-rows="Measurements">
+            @for(var n=0;n<Model.Count;n++){
+                <partial name="_MeasurementRow" model="Model[n]" view-data='new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData){{"RowIndex",n}}'/>
+            }
+            </div>
+            <button type="button" data-add-row="Measurements" class="btn btn-outline-primary">+ @(ar?"قياس":"Measurement")</button>
+        </section>
+        <template data-template="Measurements"><partial name="_MeasurementRow" model="@(new FreshMeasurementCreateForm{IsRequired=true})" view-data='new Microsoft.AspNetCore.Mvc.ViewFeatures.ViewDataDictionary(ViewData){{"RowIndex",0}}'/></template>

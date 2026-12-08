@@ -120,6 +120,7 @@ public sealed class ProductsController(FreshProductService products):Controller
             var row=await products.CategoryAsync(actor,id,ct);
             if(row is null)return NotFound();
             if(row.Active||row.Name==FreshProductService.AlterationCategoryName)return Conflict("Only unprotected inactive categories may be renamed.");
+            ViewData["CategoryFields"]=await products.CategoryMeasurementsAsync(actor,id,ct);
             return View(new FreshCategoryEditForm{CategoryId=id,Name=row.Name,NameAr=row.NameAr,OriginalName=row.Name,OriginalNameAr=row.NameAr});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -129,13 +130,20 @@ public sealed class ProductsController(FreshProductService products):Controller
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid)return View(form);
+        if(!ModelState.IsValid)return await CategoryEditFormAsync(actor,form,ct);
         try{await products.EditDraftCategoryAsync(actor,form,ct);return RedirectToAction(nameof(Categories));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Category changed, protected or already active. Reload / الفئة تغيرت أو محمية أو نشطة");}
         catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate category / فئة مكررة");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid category name / اسم الفئة غير صالح");}
-        return View(form);
+        catch(ArgumentException){ModelState.AddModelError("","Invalid category or measurement / بيانات الفئة أو القياس غير صالحة");}
+        catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid category or measurement details");}
+        return await CategoryEditFormAsync(actor,form,ct);
+    }
+    private async Task<IActionResult> CategoryEditFormAsync(FreshAuthIdentity actor,FreshCategoryEditForm form,CancellationToken ct)
+    {
+        if(form.CategoryId<=0)return BadRequest();
+        ViewData["CategoryFields"]=await products.CategoryMeasurementsAsync(actor,form.CategoryId,ct);
+        return View("EditCategory",form);
     }
     [HttpGet("/categories/create")]
     public async Task<IActionResult> CreateCategory(int? parentId,CancellationToken ct,bool alteration=false)
@@ -167,7 +175,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         try{await products.CreateCategoryAsync(actor,form,ct);return RedirectToAction(nameof(Categories));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate category / فئة مكررة");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid category or parent type / الفئة غير صالحة");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid category, parent or measurement / بيانات الفئة أو القياس غير صالحة");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid category details");}
         return View(form);
     }

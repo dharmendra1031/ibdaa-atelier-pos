@@ -4,20 +4,22 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshCategoryRow(int Id,int? ParentId,byte Type,string Name,string NameAr,string? ParentName,bool Active);
 public sealed record FreshCategoryPage(IReadOnlyList<FreshCategoryRow> Rows,int? Before,string Search="");
-public sealed class FreshCategoryCreateForm
+public abstract class FreshCategoryForm
+{
+    [Required,StringLength(100)] public string Name {get;set;}="";
+    [Required,StringLength(100)] public string NameAr {get;set;}="";
+    [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever] public List<FreshMeasurementCreateForm> Measurements {get;set;}=[];
+}
+public sealed class FreshCategoryCreateForm:FreshCategoryForm
 {
     [Range(1,int.MaxValue)] public int? ParentId {get;set;}
     [Range(1,2)] public byte CategoryType {get;set;}=1;
-    [Required,StringLength(100)] public string Name {get;set;}="";
-    [Required,StringLength(100)] public string NameAr {get;set;}="";
 }
-public sealed class FreshCategoryEditForm
+public sealed class FreshCategoryEditForm:FreshCategoryForm
 {
     [Range(1,int.MaxValue)] public int CategoryId {get;set;}
     [Required,StringLength(100)] public string OriginalName {get;set;}="";
     [Required,StringLength(100)] public string OriginalNameAr {get;set;}="";
-    [Required,StringLength(100)] public string Name {get;set;}="";
-    [Required,StringLength(100)] public string NameAr {get;set;}="";
 }
 public sealed class FreshProductCreateForm
 {

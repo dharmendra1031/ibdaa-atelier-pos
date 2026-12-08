@@ -1,5 +1,5 @@
 (() => {
- const product=document.querySelector('[data-product-form]');
+ const product=document.querySelector('[data-product-form],[data-category-form]');
  if(product){
  const type=product.querySelector('#ProductType'),group=product.querySelector('[data-production-duration]'),duration=product.querySelector('#EstimatedMinutes');
  const category=product.querySelector('#CategoryId');
@@ -31,6 +31,7 @@
    }
  };
  const refresh=()=>{
+   if(!type){refreshRows();return;}
    if(category){
      const categoryType=category.selectedOptions[0]?.dataset.categoryType;
      for(const option of type.options){option.disabled=categoryType==='2'?option.value!=='3':option.value==='3';option.hidden=option.disabled;}
@@ -55,7 +56,7 @@
    if(e.target.matches('[data-row-picker]'))row.querySelector('[data-row-hex]').value=e.target.value.toUpperCase();
    if(e.target.matches('[data-row-hex]')&&/^#[0-9a-f]{6}$/i.test(e.target.value))row.querySelector('[data-row-picker]').value=e.target.value;
  });
- category?.addEventListener('change',refresh);type.addEventListener('change',refresh);product.querySelector('#Active')?.addEventListener('change',refresh);refresh();
+ category?.addEventListener('change',refresh);type?.addEventListener('change',refresh);product.querySelector('#Active')?.addEventListener('change',refresh);refresh();
  }
  const measure=document.querySelector('[data-measurement-create]');
  if(measure){

@@ -7,19 +7,5 @@
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
     <p>@(ar?"الفئة غير نشطة عند الإنشاء":"New category will remain inactive")</p>
-    <form asp-action="CreateCategory" method="post" asp-antiforgery="true">
-        <input asp-for="ParentId" type="hidden"/>
-        <div asp-validation-summary="All" class="text-danger"></div>
-        @if(Model.ParentId.HasValue){
-            <p>@(ar?"الفئة الأصلية":"Parent"): @ViewData["ParentName"] (#@Model.ParentId)</p>
-            <input asp-for="CategoryType" type="hidden"/>
-        }else{
-            <label asp-for="CategoryType">@(ar?"النوع":"Type")</label>
-            <select asp-for="CategoryType" class="form-select"><option value="1">@(ar?"منتج":"Product")</option><option value="2">@(ar?"خدمة":"Service")</option></select>
-        }
-        <label asp-for="Name" class="mt-2">@(ar?"الاسم بالإنجليزية":"English name")</label><input asp-for="Name" class="form-control"/>
-        <label asp-for="NameAr" class="mt-2">@(ar?"الاسم بالعربية":"Arabic name")</label><input asp-for="NameAr" class="form-control"/>
-        <button class="btn btn-primary mt-3" type="submit">@(ar?"حفظ":"Save draft")</button>
-        <a asp-action="Categories" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
-    </form>
+    <partial name="_CategoryForm" model="Model"/>
 </section>
