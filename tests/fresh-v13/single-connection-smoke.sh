@@ -12,7 +12,7 @@ cleanup() {
 trap cleanup EXIT
 export IBDAA_SINGLE_TEST_PASSWORD="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(24))')aA1"
 export IBDAA_AUTH_FIXTURE_PASSWORD="$IBDAA_SINGLE_TEST_PASSWORD"
-export IBDAA_SINGLE_SQL_PASSWORD="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(24))')aA1"
+export IBDAA_SINGLE_SQL_PASSWORD="${single_app_password:?Missing CI application account}"
 export IBDAA_SINGLE_CERT_PASSWORD="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(24))')aA1"
 for value in "$IBDAA_SINGLE_TEST_PASSWORD" "$IBDAA_SINGLE_SQL_PASSWORD" "$IBDAA_SINGLE_CERT_PASSWORD"; do
   echo "::add-mask::$value"
@@ -23,10 +23,6 @@ echo "::add-mask::$hash"
 {
   cat concurrent-prefix.sql
   cat <<SQL
-USE master;
-CREATE LOGIN ibdaa_ci_single_app WITH PASSWORD='$IBDAA_SINGLE_SQL_PASSWORD';
-USE IbdaaAtelier_Fresh_Dev;
-CREATE USER ibdaa_ci_single_app FOR LOGIN ibdaa_ci_single_app;
 INSERT dbo.Users(EmployeeCode,UserName,Name,PasswordHash,Role,PermissionMask,GrantablePermissionMask,IsActive)
 VALUES ('CI-SINGLE-O','ci-single-owner',N'CI single owner','$hash',1,268435455,268435455,1);
 SQL

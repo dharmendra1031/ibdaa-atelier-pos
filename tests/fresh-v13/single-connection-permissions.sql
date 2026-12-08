@@ -5,7 +5,8 @@ GO
 DECLARE @principal sysname=N'ibdaa_ci_single_app';
 IF DATABASE_PRINCIPAL_ID(@principal) IS NULL
     THROW 53921, 'Missing disposable application principal', 1;
-ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_ci_single_app;
+IF IS_ROLEMEMBER('ibdaa_runtime_guard', 'ibdaa_ci_single_app') <> 1
+    ALTER ROLE ibdaa_runtime_guard ADD MEMBER ibdaa_ci_single_app;
 
 -- Union the previously tested service-level object and column grants.
 -- Do not copy server roles, database-owner rights or bootstrap/EF reader grants.

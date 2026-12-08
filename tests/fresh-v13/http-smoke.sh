@@ -98,6 +98,15 @@ SQL
 run_file catalogue-config-preflight.sql
 
 
+# Use the same single application account for HTTP and published acceptance.
+# Separate SQL unit-test principals remain in the disposable CI database.
+single_app_password="Ci!$(python3 -c 'import secrets; print(secrets.token_hex(24))')aA1"
+echo "::add-mask::$single_app_password"
+query "CREATE LOGIN ibdaa_ci_single_app WITH PASSWORD='$single_app_password';"
+{ cat concurrent-prefix.sql; echo "CREATE USER ibdaa_ci_single_app FOR LOGIN ibdaa_ci_single_app;"; } > single-app-ci.sql
+run_file single-app-ci.sql
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
+
 # HTTPS loopback only; never a live deployment. Keep cleanup within a subshell.
 (
   set -euo pipefail
@@ -123,18 +132,14 @@ run_file catalogue-config-preflight.sql
   web="$GITHUB_WORKSPACE/src/IbdaaAtelier.Web"
   cd "$web"
   # User smoke built the referenced web project in Release.
-  env ASPNETCORE_ENVIRONMENT=Development DOTNET_ENVIRONMENT=Development \
+  export IBDAA_FRESH_ONLY=1
+  env ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production \
     ASPNETCORE_URLS=https://127.0.0.1:5443 \
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
     ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
-    FreshAuth__Enabled=true \
     FreshAuth__ImageDirectory="$http_work/originals" \
     FreshAuth__NationalIdKey="$national_id_key" \
-    ConnectionStrings__FreshAuth="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_auth;Password=$auth_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
-    ConnectionStrings__FreshUserAdmin="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_useradmin;Password=$admin_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
-    ConnectionStrings__FreshLifecycle="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_lifecycle;Password=$lifecycle_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
-    ConnectionStrings__FreshCustomers="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_customer;Password=$customer_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
-    ConnectionStrings__FreshCatalogue="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_catalogue;Password=$catalogue_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
+    ConnectionStrings__AtelierDb="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_single_app;Password=$single_app_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
     dotnet bin/Release/net10.0/IbdaaAtelier.Web.dll >"$http_work/web.log" 2>&1 &
   web_pid=$!
   ready=0
@@ -441,10 +446,12 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-masters-verify.sql"
 # Keep the same isolated server alive for the additive phase, after the 22/24-table baselines.
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-inventory.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-http.py"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/material-purchase-verify.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/job-cards.sql"
+run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
 python3 "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials-http.py"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/product-materials-verify.sql"
 run_file "$GITHUB_WORKSPACE/tests/fresh-v13/ready-made-fixture.sql"

@@ -95,37 +95,19 @@ if (freshAuthEnabled)
         imageDirectory = Path.GetFullPath(imageDirectory, builder.Environment.ContentRootPath);
     Directory.CreateDirectory(imageDirectory);
     builder.Configuration["FreshAuth:ImageDirectory"] = imageDirectory;
-    // One database connection for the installed application.
-    // The existing isolated SQL regression harness may supply its scoped accounts in Development.
+    // The application uses the same single database setting in every environment.
     var connection = builder.Configuration.GetConnectionString("AtelierDb");
-    string DatabaseConnection(string testName)
-    {
-        if (builder.Environment.IsDevelopment())
-        {
-            var testConnection = builder.Configuration.GetConnectionString(testName);
-            if (!string.IsNullOrWhiteSpace(testConnection))
-                return testConnection;
-        }
-        if (string.IsNullOrWhiteSpace(connection))
-            throw new InvalidOperationException("Configure ConnectionStrings:AtelierDb in appsettings.json.");
-        return connection;
-    }
-    var authConnection = DatabaseConnection("FreshAuth");
-    var lifecycleConnection = DatabaseConnection("FreshLifecycle");
-    var userConnection = DatabaseConnection("FreshUserAdmin");
-    var customerConnection = DatabaseConnection("FreshCustomers");
-    var catalogueConnection = DatabaseConnection("FreshCatalogue");
-    FreshSqlConnection.ValidateSameDatabase(authConnection, lifecycleConnection, userConnection,
-        customerConnection, catalogueConnection);
+    if (string.IsNullOrWhiteSpace(connection))
+        throw new InvalidOperationException("Configure ConnectionStrings:AtelierDb in appsettings.json.");
     var nationalIdKey = builder.Configuration["FreshAuth:NationalIdKey"];
     // Missing historical encryption configuration must not stop unrelated operations.
     // National ID writes remain disabled until the original key is restored.
-    builder.Services.AddSingleton(new FreshAuthenticationService(authConnection));
-    builder.Services.AddSingleton(new FreshAccountLifecycleService(lifecycleConnection));
-    builder.Services.AddSingleton(new FreshUserService(userConnection));
-    builder.Services.AddSingleton(new FreshCustomerService(customerConnection, new FreshNationalIdProtector(nationalIdKey)));
-    builder.Services.AddSingleton(new FreshProductService(catalogueConnection));
-    builder.Services.AddSingleton(new FreshJobCardService(catalogueConnection));
+    builder.Services.AddSingleton(new FreshAuthenticationService(connection));
+    builder.Services.AddSingleton(new FreshAccountLifecycleService(connection));
+    builder.Services.AddSingleton(new FreshUserService(connection));
+    builder.Services.AddSingleton(new FreshCustomerService(connection, new FreshNationalIdProtector(nationalIdKey)));
+    builder.Services.AddSingleton(new FreshProductService(connection));
+    builder.Services.AddSingleton(new FreshJobCardService(connection));
     var authentication = freshOnly
         ? builder.Services.AddAuthentication(FreshHttpSession.Scheme)
         : builder.Services.AddAuthentication();
