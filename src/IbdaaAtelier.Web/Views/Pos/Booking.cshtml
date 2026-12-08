@@ -3,7 +3,7 @@
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
- data-receipt="@(canReceipt?Url.Action("Receipt"):null)" data-collect="@Url.Action("Collect")" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
+ data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-collect="@Url.Action("Collect")" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 <div id="pos-catalogue-mode" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"نوع الكتالوج":"Catalogue type")">
@@ -99,7 +99,7 @@
 </div>
 <div class="d-flex gap-2"><button type="button" id="close-delivery-quote" class="btn btn-outline-primary">@(ar?"رجوع":"Back")</button><button class="btn btn-success flex-fill" id="book-submit" disabled>@(ar?"تأكيد الطلب":"Confirm order")</button></div><button type="button" class="btn btn-outline-primary mt-2" id="checkout-retry" hidden>@(ar?"إعادة محاولة نفس الدفعة":"Retry same payment")</button><p id="quote-result" role="status" class="small mb-0" style="white-space:pre-wrap"></p></dialog>
 </form>
-@if(canReceipt){<a id="booking-receipt" asp-action="Receipt" target="_blank" rel="noopener" class="btn btn-outline-primary mt-2" hidden>@(ar?"فتح الفاتورة":"Open invoice")</a>}
+@if(canReceipt){<a id="booking-receipt" asp-action="ReceiptPdf" asp-route-paper="80mm" target="_blank" rel="noopener" class="btn btn-outline-primary mt-2" hidden>@(ar?"فتح الفاتورة":"Open invoice")</a>}
 <a id="booking-payment" asp-action="Payment" class="btn btn-outline-success mt-2" hidden>@(ar?"تحصيل الدفعة":"Collect payment")</a>
 <div id="booking-result" role="status" class="small mt-1" style="white-space:pre-wrap"></div></div>
 </section></div>

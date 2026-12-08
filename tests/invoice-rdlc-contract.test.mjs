@@ -104,3 +104,12 @@ test("Arabic 80mm is a static RTL copy using the existing renderer and dataset",
     assert.match(mapper, /Invoice80mmAr\.rdlc/);
     assert.match(ci, /Reports\/Invoice80mmAr\.rdlc/);
 });
+
+
+test("POS checkout and fallback invoice link open the existing 80mm PDF endpoint", () => {
+    const booking = read("src/IbdaaAtelier.Web/Views/Pos/Booking.cshtml");
+    assert.ok(booking.includes('data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)"'));
+    assert.match(booking, /id="booking-receipt" asp-action="ReceiptPdf" asp-route-paper="80mm" target="_blank" rel="noopener"/);
+    assert.match(endpoint, /HttpGet\("\/pos\/receipt-pdf"\)/);
+    assert.match(read("src/IbdaaAtelier.Web/wwwroot/js/fresh-booking.js"), /receiptTab\.location\.replace\(url\.href\)/);
+});
