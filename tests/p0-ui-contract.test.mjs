@@ -35,3 +35,15 @@ test("current navigation and authentication are the only UI shell", () => {
     assert.doesNotMatch(layout, /asp-controller="Fresh[^"]*"/);
     assert.doesNotMatch(program, /CurrentControllerFeatureProvider|AddDbContext<AtelierDbContext>/);
 });
+
+
+test("ordinary save and outstanding collection never open feedback dialogs", () => {
+    const feedback=read("wwwroot/js/form-feedback.js");
+    assert.doesNotMatch(feedback,/showModal|createElement\("dialog"\)|AtelierFeedback/);
+    assert.match(feedback,/dataFormFeedback|dataset\.formFeedback/);
+    assert.match(feedback,/location\.assign\(destination\.href\)/);
+    assert.match(feedback,/busy\.has\(form\)/);
+    assert.doesNotMatch(read("wwwroot/js/fresh-payment.js"),/AtelierFeedback/);
+    assert.doesNotMatch(read("wwwroot/js/fresh-booking.js"),/AtelierFeedback/);
+    assert.match(login,/data-native-submit="true"/);
+});

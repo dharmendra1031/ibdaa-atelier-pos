@@ -31,7 +31,7 @@
             <p class="text-secondary mb-4">@(isArabic ? "سجّل الدخول للوصول إلى مساحة العمل المخصصة لك." : "Access your workspace to manage your shop.")</p>
             <form id="loginForm" asp-controller="Auth" asp-action="Login" method="post" asp-antiforgery="true" data-native-submit="true">
                 <input asp-for="ReturnUrl" type="hidden" />
-                <div asp-validation-summary="ModelOnly" class="text-danger small mb-3"></div>
+                <div id="login-error" asp-validation-summary="ModelOnly" class="text-danger small mb-3" role="status"></div>
                 <div class="mb-3">
                     <label asp-for="UserName" class="form-label">@(isArabic ? "اسم المستخدم" : "Username")</label>
                     <input asp-for="UserName" class="form-control" autocomplete="username" autofocus />

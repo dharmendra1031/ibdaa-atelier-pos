@@ -18,31 +18,10 @@ with sync_playwright() as pw:
         assert r is not None and r.status == 200, path
     def section(name):
         return page.get_by_role("heading", name=name, exact=True).locator("..")
-    def confirm_saved():
-        dialog = page.locator("dialog.atelier-feedback")
-        expect(dialog).to_be_visible()
-        expect(dialog).to_have_attribute("data-state", "success", timeout=15000)
-        expect(dialog.get_by_role("heading")).to_have_text("Successfully saved")
-        # Check actual computed colors: theme heading styles must not wash out feedback.
-        assert dialog.evaluate("""element => {
-            const luminance = value => {
-                const channels = value.match(/\\d+/g).slice(0, 3).map(x => {
-                    const v = Number(x) / 255;
-                    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-                });
-                return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
-            };
-            const bg = luminance(getComputedStyle(element).backgroundColor);
-            return ['h2', 'p'].every(selector => {
-                const fg = luminance(getComputedStyle(element.querySelector(selector)).color);
-                return (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05) >= 4.5;
-            });
-        }"""), "Feedback title or message contrast below 4.5:1"
-        dialog.get_by_role("button", name="OK", exact=True).click()
     def save(path):
         page.locator("[data-editor-save]").click()
-        confirm_saved()
         expect(page).to_have_url(re.compile(re.escape(BASE + path) + r"(?:\?.*)?$"))
+        expect(page.locator("dialog[open]")).to_have_count(0)
     def select_field(section_locator, label):
         return section_locator.locator("label").filter(has=page.locator("span.form-label").get_by_text(label, exact=True)).locator("select")
     goto("/login")
@@ -50,7 +29,7 @@ with sync_playwright() as pw:
     page.locator("#UserName").fill("catalogue-owner")
     page.locator("#Password").fill("CI-invalid-password")
     page.locator("#loginForm button[type=submit]").click()
-    expect(page.locator("#loginForm [data-valmsg-summary=true]")).to_contain_text("Invalid username or password.")
+    expect(page.locator("#login-error")).to_contain_text("Invalid username or password.")
     expect(page).to_have_url(BASE + "/login")
     expect(page.locator("#Password")).to_have_value("")
     expect(page.locator("dialog[open]")).to_have_count(0)
@@ -79,8 +58,8 @@ with sync_playwright() as pw:
     for field, value in {"code":"CI-BR-USER","name":"Browser Tailor","nameAr":"خياط المتصفح","mobile":"+96555501345","userName":"ci-browser-tailor","password":os.environ["IBDAA_CATALOGUE_CI_LOGIN"]}.items():
         editor.locator('input[name="'+field+'"]').fill(value)
     editor.get_by_role("button",name="Save employee",exact=True).click()
-    confirm_saved()
     expect(page).to_have_url(BASE+"/users")
+    expect(page.locator("dialog[open]")).to_have_count(0)
     row=page.get_by_role("row").filter(has_text="CI-BR-USER")
     row.get_by_role("link",name="Manage",exact=True).click()
     editor=page.locator('[data-user-editor="true"]')
@@ -88,8 +67,8 @@ with sync_playwright() as pw:
     expect(editor.locator("[data-permission-count]")).to_have_text("2 of 2 selected")
     editor.locator('input[name="name"]').fill("Browser Tailor Edited")
     editor.get_by_role("button",name="Save employee",exact=True).click()
-    confirm_saved()
     expect(page).to_have_url(BASE+"/users")
+    expect(page.locator("dialog[open]")).to_have_count(0)
     expect(page.get_by_role("row").filter(has_text="CI-BR-USER")).to_contain_text("Browser Tailor Edited")
     assert not errors, errors
     print("PASS: User Master browser create/edit, role limits, Select all, Clear all, no implicit delegation")
@@ -255,6 +234,7 @@ with sync_playwright() as pw:
     for stage in (2, 3, 4):
         tailor_tab.locator("form[data-production-update] button").click()
         expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", str(stage))
+        expect(tailor_tab.locator("dialog[open]")).to_have_count(0)
     expect(tailor_tab.locator("form[data-qc]")).to_have_count(0)
     expect(tailor_tab.locator("[data-labour-cost]")).to_have_count(0)
     assert tailor_ctx.request.get(BASE + "/pos", max_redirects=0).status == 403
@@ -262,6 +242,7 @@ with sync_playwright() as pw:
     assert cashier_tab.goto(job_url).status == 200
     cashier_tab.locator("form[data-qc] button[value=true]").click()
     expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "5")
+    expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
     assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
     handover = cashier_tab.locator("form[data-handover]")
     handover.locator("input[name=confirmed]").check()
