@@ -28,6 +28,61 @@ public sealed class CategoryService
         this.connectionString = connectionString;
     }
 
+    // Supply reusable masters and category templates from a consistent database snapshot.
+    public async Task<CatalogueReferences> ReferencesAsync(FreshAuthIdentity actor,CancellationToken ct)
+    {
+        await using var conn=new SqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        await CatalogueSql.AuthorizeAsync(conn,tx,actor,ct);
+        await using var cmd=new SqlCommand("""
+            SELECT CategoryId,Name,NameAr,IsActive FROM dbo.Categories ORDER BY DisplayOrder,CategoryId;
+            SELECT SizeId,Name,NameAr,DisplayOrder FROM dbo.Sizes WHERE IsActive=1 ORDER BY DisplayOrder,SizeId;
+            SELECT ColourId,Name,NameAr,HexCode FROM dbo.Colours WHERE IsActive=1 ORDER BY Name,ColourId;
+            SELECT MeasurementId,MeasurementCode,Name,NameAr,InputType FROM dbo.Measurements WHERE IsActive=1 ORDER BY Name,MeasurementId;
+            SELECT c.CategoryId,m.MeasurementId,m.MeasurementCode,m.Name,m.NameAr,m.InputType,c.Unit,c.MethodPolicy,
+                   c.MinValue,c.MaxValue,c.IsRequired,c.ChoicesJson,c.DisplayOrder
+            FROM dbo.CategoryMeasurements c JOIN dbo.Measurements m ON m.MeasurementId=c.MeasurementId
+            JOIN dbo.Categories cat ON cat.CategoryId=c.CategoryId
+            WHERE c.IsActive=1 AND m.IsActive=1 AND cat.IsActive=1
+            ORDER BY c.CategoryId,c.DisplayOrder,m.MeasurementId;
+            """,conn,tx);
+        var categories=new List<CatalogueCategoryChoice>();
+        var sizes=new List<CatalogueOption>();
+        var colours=new List<CatalogueOption>();
+        var measurements=new List<CatalogueMeasurement>();
+        var defaults=new Dictionary<int,List<CatalogueMeasurement>>();
+        await using(var rd=await cmd.ExecuteReaderAsync(ct))
+        {
+            while(await rd.ReadAsync(ct))
+                categories.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetBoolean(3)));
+            await rd.NextResultAsync(ct);
+            while(await rd.ReadAsync(ct))
+                sizes.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),null,rd.GetInt32(3),true));
+            await rd.NextResultAsync(ct);
+            while(await rd.ReadAsync(ct))
+                colours.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),colours.Count,true));
+            await rd.NextResultAsync(ct);
+            while(await rd.ReadAsync(ct))
+            {
+                byte type=rd.GetByte(4);
+                measurements.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),type,
+                    type==1?"cm":null,0,null,null,false,type==3?"[]":null,measurements.Count,true));
+            }
+            await rd.NextResultAsync(ct);
+            while(await rd.ReadAsync(ct))
+            {
+                int id=rd.GetInt32(0);
+                if(!defaults.TryGetValue(id,out var fields))defaults[id]=fields=[];
+                fields.Add(new(rd.GetInt32(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetByte(5),
+                    rd.IsDBNull(6)?null:rd.GetString(6),rd.GetByte(7),rd.IsDBNull(8)?null:rd.GetDecimal(8),
+                    rd.IsDBNull(9)?null:rd.GetDecimal(9),rd.GetBoolean(10),rd.IsDBNull(11)?null:rd.GetString(11),rd.GetInt32(12),true));
+            }
+        }
+        await tx.CommitAsync(ct);
+        return new(categories,sizes,colours,measurements,defaults);
+    }
+
     public async Task<CatalogueCategoryPage> ListAsync(FreshAuthIdentity actor, string? search, int? before, CancellationToken ct)
     {
         search = search?.Trim() ?? "";

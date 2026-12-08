@@ -75,8 +75,17 @@
             remove(row,list,item);
         }
     }
+    function applyDefaults(){
+        const defaults=refs.categoryDefaults?.[form.categoryId]||[];
+        for(const item of defaults){
+            if(form.measurements.some(x=>x.measurementId===item.measurementId||
+                (x.code||"").toUpperCase()===item.code.toUpperCase()))continue;
+            const copy={...item,displayOrder:form.measurements.length};keyFor(copy);form.measurements.push(copy);
+        }
+    }
     function renderMeasurements(){
         const sec=section(tr(product?"Product measurements":"Default measurements",product?"قياسات المنتج":"القياسات الافتراضية"));
+        if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
         addPicker(sec,form.measurements,"measurementId",refs.measurements,newField,tr("New measurement","قياس جديد"));
         for(const item of form.measurements){
             const row=el("div","border rounded p-2 mb-2");sec.append(row);const g=grid(row);
@@ -130,7 +139,7 @@
     function render(){
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
-            select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])]).required=true;
+            select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{if(!form.id&&form.measurements.length===0)applyDefaults();refresh();}).required=true;
             select(basic,tr("Product type","نوع المنتج"),form,"type",[[1,tr("Ready-made","جاهز")],[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]],()=>{if(form.type===1)form.productionMinutes=null;if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}refresh();});
             input(basic,tr("Product code","رمز المنتج"),form,"code",{...text(30),readOnly:!!form.id});
         }
@@ -163,5 +172,6 @@
         }
         host.querySelector("[data-editor-payload]").value=JSON.stringify(form,(k,v)=>k==="_key"?undefined:v);
     });
+    if(product&&!form.id&&form.measurements.length===0&&form.categoryId)applyDefaults();
     render();host.querySelector("[data-editor-save]").disabled=false;
 })();
