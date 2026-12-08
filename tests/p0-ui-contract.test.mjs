@@ -7,11 +7,11 @@ const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8"
 const project = read("src/IbdaaAtelier.Web/IbdaaAtelier.Web.csproj");
 const program = read("src/IbdaaAtelier.Web/Program.cs");
 const layout = read("src/IbdaaAtelier.Web/Views/Shared/_Layout.cshtml");
-const language = read("src/IbdaaAtelier.Web/Controllers/LanguageController.cs");
+const language = read("src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs");
 const css = read("src/IbdaaAtelier.Web/wwwroot/css/site.css");
 const bootstrap = read("src/IbdaaAtelier.Web/wwwroot/lib/bootstrap/css/bootstrap.min.css");
 const bootstrapRtl = read("src/IbdaaAtelier.Web/wwwroot/lib/bootstrap/css/bootstrap.rtl.min.css");
-const home = read("src/IbdaaAtelier.Web/Views/Home/Index.cshtml");
+const workspace = read("src/IbdaaAtelier.Web/Views/FreshAuth/Workspace.cshtml");
 const catalogue = read("src/IbdaaAtelier.Web/Views/Catalog/Index.cshtml");
 
 test("P0 uses .NET 10 and a compatible pinned SQL Server provider", () => {
@@ -29,16 +29,16 @@ test("Bootstrap 5.3.8 loads locally without a runtime CDN", () => {
     assert.doesNotMatch(layout, /<(?:script|link)\b[^>]*(?:src|href)="https?:\/\/|jquery|highcharts|bootstrap\.bundle/i);
 });
 
-test("English/Arabic switching uses a validated POST and local return URL", () => {
+test("English/Arabic switching uses a validated POST and fixed authorized destination", () => {
     assert.match(layout, /html lang=".*isArabic/);
     assert.match(layout, /dir=".*rtl.*ltr/);
     assert.match(layout, /asp-antiforgery="true"/);
     assert.match(layout, /asp-controller="@\(fresh \? "FreshAuth" : "Language"\)" asp-action="@\(fresh \? "SetLanguage" : "Set"\)"/);
     assert.match(program, /UseRequestLocalization\(localization\)/);
     assert.match(program, /CookieRequestCultureProvider/);
-    assert.match(language, /\[ValidateAntiForgeryToken\]/);
+    assert.match(language, /\[HttpPost,AllowAnonymous,ValidateAntiForgeryToken\]/);
     assert.match(language, /culture is not \("en-US" or "ar-KW"\)/);
-    assert.match(language, /Url\.IsLocalUrl\(returnUrl\)/);
+    assert.match(language, /RedirectToAction\(FreshHttpSession\.Read\(User\) is null\?nameof\(Login\):nameof\(Workspace\)\)/);
     assert.doesNotMatch(layout, /@Html\.AntiForgeryToken\(\)/);
 });
 
@@ -47,7 +47,7 @@ test("The shell has visible, real navigation and no fake billing button", () => 
     assert.match(layout, /partial name="_Navigation"/);
     assert.match(read("src/IbdaaAtelier.Web/Views/Shared/_Navigation.cshtml"), /asp-controller="Products"/);
     assert.match(layout, /href="#mainContent"/);
-    assert.match(home, /not enabled yet/);
+    assert.match(workspace, /data-fresh-dashboard/);
     assert.match(catalogue, /not enabled yet/);
     assert.match(read("src/IbdaaAtelier.Web/Views/Shared/_Navigation.cshtml"), /asp-controller="Pos"/);
     assert.doesNotMatch(layout, /asp-controller="Billing"/);

@@ -7,7 +7,7 @@ const layout = load("src/IbdaaAtelier.Web/Views/Shared/_Layout.cshtml");
 const menu = load("src/IbdaaAtelier.Web/Views/Shared/_Navigation.cshtml");
 const css = load("src/IbdaaAtelier.Web/wwwroot/css/site.css");
 const dashboard = load("src/IbdaaAtelier.Web/Views/Admin/Index.cshtml");
-const home = load("src/IbdaaAtelier.Web/Controllers/HomeController.cs");
+const auth = load("src/IbdaaAtelier.Web/Controllers/FreshAuthController.cs");
 
 test("one shared menu powers desktop sidebar and responsive mobile navigation", () => {
     assert.equal((layout.match(/partial name="_Navigation"/g) || []).length, 2);
@@ -39,6 +39,7 @@ test("dashboard keeps operational KPIs without repeating sidebar navigation", ()
 });
 
 test("authenticated users land on their authorized operational workspace", () => {
-    assert.match(home, /User\.Identity\?\.IsAuthenticated/);
-    assert.match(home, /User\.IsInRole\("Admin"\) \? "Admin" : "Pos"/);
+    assert.match(auth, /FreshHttpSession\.Read\(User\) is not null\) return RedirectToAction\(nameof\(Workspace\)\)/);
+    assert.match(auth, /DashboardAsync\(identity,ct\)/);
+    assert.match(auth, /Authorize\(AuthenticationSchemes=FreshHttpSession\.Scheme\)/);
 });
