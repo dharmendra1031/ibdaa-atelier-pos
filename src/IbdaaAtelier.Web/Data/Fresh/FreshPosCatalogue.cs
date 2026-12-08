@@ -3,7 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
-public sealed record FreshPosProduct(int Id,string Code,string Name,string NameAr,byte Type,decimal Price,int CategoryId=0,string? Category=null,string? CategoryAr=null,int? ImageId=null);
+public sealed record FreshPosProduct(int Id,string Code,string Name,string NameAr,byte Type,decimal Price,int CategoryId=0,string? Category=null,string? CategoryAr=null,int? ImageId=null,bool RequireSize=false,bool RequireColour=false);
 public sealed record FreshPosCategory(int Id,string Name,string NameAr,byte Type);
 public sealed record FreshPosOption(int Id,byte Type,string Name,string NameAr);
 public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,string[] Choices,decimal? Suggested);
@@ -34,7 +34,7 @@ public sealed partial class FreshProductService
         await CheckPos(conn,tx,actor,ct);
         await using var cmd=new SqlCommand("""
             SELECT TOP(36) p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,COALESCE(p.DiscountPrice,p.RegularPrice),p.CategoryId,c.Name,c.NameAr,img.ImageId
-            FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
+            FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
             OUTER APPLY(SELECT TOP(1) ImageId FROM dbo.ProductImages WHERE ProductId=p.ProductId AND IsActive=1 ORDER BY IsPrimary DESC,DisplayOrder,ImageId) img
             WHERE p.IsActive=1 AND c.IsActive=1 AND (@before IS NULL OR p.ProductId<@before) AND (@category IS NULL OR p.CategoryId=@category)
               AND (@mode='all' OR (@mode='products' AND p.ProductType IN(1,2)) OR (@mode='services' AND p.ProductType=3))
@@ -50,7 +50,7 @@ public sealed partial class FreshProductService
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);await CheckPos(conn,tx,actor,ct);
-        await using var cmd=new SqlCommand("SELECT c.CategoryId,c.Name,c.NameAr,c.CategoryType FROM dbo.Categories c WHERE c.IsActive=1 AND EXISTS(SELECT 1 FROM dbo.Products p WHERE p.CategoryId=c.CategoryId AND p.IsActive=1) ORDER BY c.Name,c.CategoryId",conn,tx);
+        await using var cmd=new SqlCommand("SELECT c.CategoryId,c.Name,c.NameAr,CAST(CASE WHEN MIN(CASE WHEN p.ProductType=3 THEN 2 ELSE 1 END)<>MAX(CASE WHEN p.ProductType=3 THEN 2 ELSE 1 END) THEN 3 ELSE MIN(CASE WHEN p.ProductType=3 THEN 2 ELSE 1 END) END AS tinyint) FROM dbo.Categories c JOIN dbo.Products p ON p.CategoryId=c.CategoryId AND p.IsActive=1 WHERE c.IsActive=1 GROUP BY c.CategoryId,c.Name,c.NameAr ORDER BY c.Name,c.CategoryId",conn,tx);
         var rows=new List<FreshPosCategory>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3)));
         await tx.CommitAsync(ct);return rows;
@@ -65,43 +65,59 @@ public sealed partial class FreshProductService
         await using(var rd=await cmd.ExecuteReaderAsync(ct))if(await rd.ReadAsync(ct))image=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
         await tx.CommitAsync(ct);return image;
     }
+    private static string[] ReadChoiceCodes(string json)
+    {
+        using var doc=JsonDocument.Parse(json);
+        return doc.RootElement.EnumerateArray().Select(x=>x.GetProperty("code").GetString()
+            ??throw new InvalidOperationException("Invalid catalogue choice.")).ToArray();
+    }
     public async Task<FreshPosItem?> PosItemAsync(FreshAuthIdentity actor,int id,int? sizeId,CancellationToken ct)
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         await CheckPos(conn,tx,actor,ct);
-        FreshPosProduct product;int category;
+        FreshPosProduct product;
         await using(var cmd=new SqlCommand("""
-            SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,COALESCE(p.DiscountPrice,p.RegularPrice),p.CategoryId,c.Name,c.NameAr
-            FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
+            SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,COALESCE(p.DiscountPrice,p.RegularPrice),p.CategoryId,c.Name,c.NameAr,p.RequireSize,p.RequireColour
+            FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
             WHERE p.ProductId=@id AND p.IsActive=1 AND c.IsActive=1
             """,conn,tx))
         {
             Id(cmd,"@id",id);await using var rd=await cmd.ExecuteReaderAsync(ct);
             if(!await rd.ReadAsync(ct))return null;
-            category=rd.GetInt32(6);product=PosRow(rd) with {CategoryId=category,Category=rd.GetString(7),CategoryAr=rd.GetString(8)};
+            product=PosRow(rd) with {CategoryId=rd.GetInt32(6),Category=rd.GetString(7),CategoryAr=rd.GetString(8),RequireSize=rd.GetBoolean(9),RequireColour=rd.GetBoolean(10)};
         }
         var options=new List<FreshPosOption>();
-        await using(var cmd=new SqlCommand("SELECT TOP(201) OptionId,OptionType,Name,NameAr FROM dbo.ProductOptions WHERE ProductId=@id AND IsActive=1 ORDER BY OptionType,DisplayOrder,OptionId",conn,tx))
+        await using(var cmd=new SqlCommand("""
+            SELECT s.SizeId,CAST(1 AS tinyint),s.Name,s.NameAr,ps.DisplayOrder
+            FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId
+            WHERE ps.ProductId=@id AND ps.IsActive=1 AND s.IsActive=1
+            UNION ALL
+            SELECT c.ColourId,CAST(2 AS tinyint),c.Name,c.NameAr,pc.DisplayOrder
+            FROM dbo.ProductColours pc JOIN dbo.Colours c ON c.ColourId=pc.ColourId
+            WHERE pc.ProductId=@id AND pc.IsActive=1 AND c.IsActive=1
+            ORDER BY 2,5,1;
+            """,conn,tx))
         {
             Id(cmd,"@id",id);await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))options.Add(new(rd.GetInt32(0),rd.GetByte(1),rd.GetString(2),rd.GetString(3)));
         }
-        if(options.Count>200||sizeId.HasValue&&!options.Any(o=>o.Id==sizeId&&o.Type==1))throw new ArgumentException("Invalid option.");
+        if(options.Count(o=>o.Type==1)>200||options.Count(o=>o.Type==2)>200||sizeId.HasValue&&!options.Any(o=>o.Id==sizeId&&o.Type==1))throw new ArgumentException("Invalid option.");
         var fields=new List<FreshPosField>();
         await using(var cmd=new SqlCommand("""
-            SELECT TOP(201) m.MeasurementId,m.Name,m.NameAr,m.InputType,m.Unit,m.MinValue,m.MaxValue,m.IsRequired,m.OptionsJson,v.Value
-            FROM dbo.MeasurementDefinitions m LEFT JOIN dbo.SizeChartValues v ON v.ProductId=@id AND v.SizeOptionId=@size AND v.MeasurementId=m.MeasurementId
-            WHERE m.IsActive=1 AND (m.ProductId=@id OR (m.ProductId IS NULL AND m.CategoryId=@category))
-            ORDER BY m.DisplayOrder,m.MeasurementId
+            SELECT TOP(201) m.MeasurementId,m.Name,m.NameAr,m.InputType,pm.Unit,pm.MinValue,pm.MaxValue,pm.IsRequired,pm.ChoicesJson,v.Value
+            FROM dbo.ProductMeasurements pm JOIN dbo.Measurements m ON m.MeasurementId=pm.MeasurementId
+            LEFT JOIN dbo.SizeChartValues v ON v.ProductId=pm.ProductId AND v.SizeId=@size AND v.MeasurementId=pm.MeasurementId
+            WHERE pm.ProductId=@id AND pm.IsActive=1 AND m.IsActive=1
+            ORDER BY pm.DisplayOrder,m.MeasurementId
             """,conn,tx))
         {
-            Id(cmd,"@id",id);Id(cmd,"@category",category);Id(cmd,"@size",sizeId);
+            Id(cmd,"@id",id);Id(cmd,"@size",sizeId);
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))
                 fields.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3),rd.IsDBNull(4)?null:rd.GetString(4),
                     rd.IsDBNull(5)?null:rd.GetDecimal(5),rd.IsDBNull(6)?null:rd.GetDecimal(6),rd.GetBoolean(7),
-                    rd.IsDBNull(8)?[]:JsonSerializer.Deserialize<string[]>(rd.GetString(8))??[],
+                    rd.IsDBNull(8)?[]:ReadChoiceCodes(rd.GetString(8)),
                     rd.IsDBNull(9)?null:rd.GetDecimal(9)));
         }
         if(fields.Count>200)throw new ArgumentException("Too many fields.");

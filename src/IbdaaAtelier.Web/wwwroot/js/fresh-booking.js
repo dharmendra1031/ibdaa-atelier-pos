@@ -139,7 +139,7 @@
  el('product-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchProducts();}});
  modeButtons.addEventListener('click',e=>{const b=e.target.closest('button[data-mode]');if(!b||busy||completed||uncertain||b.dataset.mode===catalogueMode)return;catalogueMode=b.dataset.mode;category.value='';drawCategories();syncModeButtons();searchProducts();});
  function drawCategories(){const previous=category.value;category.replaceChildren();option(category,'',t('All categories','كل الفئات'));
-  for(const cat of catalogueRows.filter(c=>catalogueMode==='all'||(catalogueMode==='products'?c.type===1:c.type===2)))option(category,cat.id,name(cat));
+  for(const cat of catalogueRows.filter(c=>catalogueMode==='all'||c.type===3||(catalogueMode==='products'?c.type===1:c.type===2)))option(category,cat.id,name(cat));
   category.value=Array.from(category.options).some(o=>o.value===previous)?previous:'';}
  async function initialiseCatalogue(){
    try{catalogueRows=await get(root.dataset.categories,{});drawCategories();syncModeButtons();await searchProducts();
@@ -157,8 +157,8 @@
  function render(){el('item-fields').replaceChildren();if(!item){updateLineTotal();sync();return;}
  el('item-product-name').textContent=name(item.product);el('item-product-price').textContent=Number(item.product.price).toFixed(3)+' KWD';
  const size=document.createElement('select');size.id='line-size';option(size,'',t('No size','بدون مقاس'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===1))option(size,x.id,name(x));}
- size.value=item.sizeId||'';size.onchange=()=>loadItem(size.value,true);const sizeField=field(t('Size','المقاس'),size);sizeField.classList.add('fresh-item-option');sizeField.hidden=item.product.type===3;
- const color=document.createElement('select');color.id='line-colour';option(color,'',t('No colour','بدون لون'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===2))option(color,x.id,name(x));}const colourField=field(t('Colour','اللون'),color);colourField.classList.add('fresh-item-option');colourField.hidden=item.product.type===3;
+ size.required=item.product.requireSize===true;size.value=item.sizeId||'';size.onchange=()=>loadItem(size.value,true);const sizeField=field(t('Size','المقاس'),size);sizeField.classList.add('fresh-item-option');sizeField.hidden=item.product.type===3;
+ const color=document.createElement('select');color.id='line-colour';option(color,'',t('No colour','بدون لون'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===2))option(color,x.id,name(x));}color.required=item.product.requireColour===true;const colourField=field(t('Colour','اللون'),color);colourField.classList.add('fresh-item-option');colourField.hidden=item.product.type===3;
  const q=document.createElement('input');q.type='number';q.id='line-qty';q.min=1;q.max=20;q.step=1;q.value=1;q.required=true;q.oninput=()=>{updateLineTotal();sync();};field(item.product.type===1?t('Quantity','الكمية'):t('Quantity (same measurements)','الكمية بنفس القياسات'),q).classList.add('fresh-item-option');
  if(item.product.type===2&&item.fields.length){
  const category=(item.product.category||'').toLowerCase(),arabicCategory=item.product.categoryAr||'';
