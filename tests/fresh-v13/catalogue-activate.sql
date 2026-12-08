@@ -89,7 +89,7 @@ BEGIN
     AND DurationValid=1 AND MeasurementPresent=1 AND MeasurementValid=1 AND OptionsValid=1 AND ChartValid=1 AND GuideValid=1)
     THROW 52411,'Catalogue configuration invalid',1;
  IF EXISTS(SELECT 1 FROM dbo.ProductImages WHERE ProductId=@product AND
-    ((ImagePath NOT LIKE N'uploads/ibdaa-seed/product-%.webp' AND ImagePath NOT LIKE N'uploads/ibdaa-manual/product-%.webp') OR ImagePath LIKE N'%..%' OR ImagePath LIKE N'%\%'))
+    ((ImagePath NOT LIKE N'uploads/ibdaa-seed/product-%.webp' AND ImagePath NOT LIKE N'uploads/ibdaa-manual/product-%.webp' AND ImagePath NOT LIKE N'uploads/ibdaa-manual/product-%.jpg' AND ImagePath NOT LIKE N'uploads/ibdaa-manual/product-%.png') OR ImagePath LIKE N'%..%' OR ImagePath LIKE N'%\%'))
     THROW 52411,'Unverified image mapping',1;
  DECLARE @ancestors TABLE(CategoryId int PRIMARY KEY);
  ;WITH tree AS (

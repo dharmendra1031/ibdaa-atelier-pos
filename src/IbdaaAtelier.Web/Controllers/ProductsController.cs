@@ -224,12 +224,11 @@ public sealed class ProductsController(FreshProductService products):Controller
             var photos=images?.Where(file=>file.Length>0).ToList()??[];
             if(photos.Sum(file=>file.Length)>25L*1024*1024||photos.Count>200)
                 throw new ArgumentException("Choose up to 200 images with a combined size of at most 25 MB.");
-            var bytes=new List<byte[]>();
+            var bytes=new List<(byte[] Content,string Extension)>();
             foreach(var photo in photos)
             {
                 var (content,extension)=await files.ReadAsync(photo,ct);
-                if(extension!=".webp")throw new ArgumentException("Choose WebP images.");
-                bytes.Add(content);
+                bytes.Add((content,extension));
             }
             var id=await products.CreateProductAsync(actor,form,ct,bytes,configuration["FreshAuth:ImageDirectory"]);
             return RedirectToAction(nameof(Detail),new{id});
@@ -393,12 +392,11 @@ public sealed class ProductsController(FreshProductService products):Controller
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid||id<=0||image is null)return BadRequest("Select a WebP image.");
+        if(!ModelState.IsValid||id<=0||image is null)return BadRequest("Select an image.");
         try
         {
             var (content,extension)=await files.ReadAsync(image,ct);
-            if(extension!=".webp")return BadRequest("Upload WebP only.");
-            await products.UploadDraftImageAsync(actor,id,content,configuration["FreshAuth:ImageDirectory"],ct);
+            await products.UploadDraftImageAsync(actor,id,content,extension,configuration["FreshAuth:ImageDirectory"],ct);
             return RedirectToAction(nameof(Gallery),new{id});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -422,7 +420,7 @@ public sealed class ProductsController(FreshProductService products):Controller
             var file=new FileInfo(path);
             if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
             Response.Headers["X-Content-Type-Options"]="nosniff";
-            return PhysicalFile(path,"image/webp");
+            return PhysicalFile(path,image.ContentType);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }

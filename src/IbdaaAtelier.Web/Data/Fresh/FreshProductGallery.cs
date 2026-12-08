@@ -6,8 +6,9 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshGalleryImage(int Id,string Path,bool Primary,bool Active)
 {
-    public string? LocalName=>Regex.IsMatch(Path,@"\Auploads/(?:ibdaa-seed/product-[0-9]{13}-[a-z0-9]{6}|ibdaa-manual/product-[0-9a-f]{32})\.webp\z")
+    public string? LocalName=>Regex.IsMatch(Path,@"\Auploads/(?:ibdaa-seed/product-[0-9]{13}-[a-z0-9]{6}\.webp|ibdaa-manual/product-[0-9a-f]{32}\.(?:webp|jpg|png))\z")
         ? System.IO.Path.GetFileName(Path):null;
+    public string ContentType=>System.IO.Path.GetExtension(Path) switch{".jpg"=>"image/jpeg",".png"=>"image/png",_=>"image/webp"};
 }
 public sealed record FreshGalleryPage(int ProductId,string Name,string NameAr,IReadOnlyList<FreshGalleryImage> Images,int? NextOffset,bool CanUpload);
 public sealed partial class FreshProductService
@@ -40,19 +41,22 @@ public sealed partial class FreshProductService
         await tx.CommitAsync(ct);
         return new(productId,name,ar,rows.Take(50).ToList(),rows.Count>50?offset+50:null,canUpload);
     }
-    public async Task UploadDraftImageAsync(FreshAuthIdentity actor,int productId,byte[] bytes,string? directory,CancellationToken ct)
+    public async Task UploadDraftImageAsync(FreshAuthIdentity actor,int productId,byte[] bytes,string extension,string? directory,CancellationToken ct)
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await Check(conn,tx,actor,ct);
-        await InsertProductImageAsync(conn,tx,actor,productId,bytes,directory,ct);
+        await InsertProductImageAsync(conn,tx,actor,productId,bytes,extension,directory,ct);
         await tx.CommitAsync(ct);
     }
 
-    private static async Task<string> InsertProductImageAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int productId,byte[] bytes,string? directory,CancellationToken ct)
+    private static async Task<string> InsertProductImageAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int productId,byte[] bytes,string extension,string? directory,CancellationToken ct)
     {
-        if(productId<=0||bytes.Length<20||bytes.Length>5*1024*1024||string.IsNullOrWhiteSpace(directory)||!System.IO.Path.IsPathFullyQualified(directory)||!Directory.Exists(directory))
-            throw new ArgumentException("A configured image directory and WebP of at most 5 MB are required.");
+        if(productId<=0||bytes.Length<20||bytes.Length>5*1024*1024||extension is not (".jpg" or ".png" or ".webp")||string.IsNullOrWhiteSpace(directory)||!System.IO.Path.IsPathFullyQualified(directory)||!Directory.Exists(directory))
+            throw new ArgumentException("A configured image directory and JPEG, PNG or WebP of at most 5 MB are required.");
+        // JPEG and PNG headers are validated by the existing ProductImageFiles reader.
+        if(extension==".webp")
+        {
         if(!bytes.AsSpan(0,4).SequenceEqual("RIFF"u8)||!bytes.AsSpan(8,4).SequenceEqual("WEBP"u8)||
            System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4,4))!=bytes.Length-8)
             throw new ArgumentException("Invalid WebP container.");
@@ -94,7 +98,8 @@ public sealed partial class FreshProductService
             offset=start+(int)length+(int)(length&1);
         }
         if(!raster||offset!=bytes.Length)throw new ArgumentException("Invalid WebP raster container.");
-        var filename="product-"+Guid.NewGuid().ToString("N")+".webp";
+        }
+        var filename="product-"+Guid.NewGuid().ToString("N")+extension;
         var path=System.IO.Path.Combine(directory,filename);
         var relative="uploads/ibdaa-manual/"+filename;
         bool written=false,completed=false;

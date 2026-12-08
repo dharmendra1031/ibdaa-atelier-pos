@@ -50,7 +50,7 @@ BEGIN
  SET ARITHABORT ON;
  SET NUMERIC_ROUNDABORT OFF;
  DECLARE @prefix nvarchar(40)=N'uploads/ibdaa-manual/product-';
- IF @@TRANCOUNT=0 OR @path IS NULL OR LEN(@path)<>LEN(@prefix)+32+5 OR LEFT(@path,LEN(@prefix))<>@prefix OR RIGHT(@path,5)<>N'.webp'
+ IF @@TRANCOUNT=0 OR @path IS NULL OR LEFT(@path,LEN(@prefix))<>@prefix OR SUBSTRING(@path,LEN(@prefix)+33,260) COLLATE Latin1_General_100_BIN2 NOT IN(N'.webp',N'.jpg',N'.png')
     OR SUBSTRING(@path,LEN(@prefix)+1,32) COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9a-f]%'
     THROW 52325,'Invalid draft image',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product AND IsActive=0 AND ProductCode NOT LIKE 'IBD-WEB-%')

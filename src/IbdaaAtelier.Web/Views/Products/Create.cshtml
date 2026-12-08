@@ -69,8 +69,8 @@
             <div class="col-md-4"><label>العربية</label><input name="Options[0].NameAr" class="form-control" required maxlength="100"/></div>
             <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary">×</button></div></div></template>
         <div class="mt-3"><label for="product-image">@(ar?"صور المنتج (اختيارية)":"Product images (optional)")</label>
-        <input id="product-image" name="images" type="file" multiple accept="image/webp,.webp" class="form-control"/>
-        <small class="text-secondary">@(ar?"الصورة الأولى هي الرئيسية. WebP، ٥ ميغابايت لكل صورة، ٢٥ ميغابايت إجمالاً.":"First image is the main photo. WebP, 5 MB each, 25 MB total.")</small></div>
+        <input id="product-image" name="images" type="file" multiple accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="form-control"/>
+        <small class="text-secondary">@(ar?"الصورة الأولى هي الرئيسية. JPG, PNG, WebP، ٥ ميغابايت لكل صورة، ٢٥ ميغابايت إجمالاً.":"First image is the main photo. JPG, PNG, WebP, 5 MB each, 25 MB total.")</small></div>
         <label class="d-block mt-3"><input asp-for="Active"/> @(ar?"متاح للبيع":"Available for sale")</label>
         <button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ":"Save")</button>
         <a asp-action="@(service?"AlterationReview":master==1?"ReadyMade":master==2?"TailoringProducts":"Index")" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>

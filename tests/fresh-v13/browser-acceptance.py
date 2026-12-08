@@ -777,7 +777,15 @@ with sync_playwright() as pw:
     category=page.locator('#CategoryId option[data-category-type="1"]').first.get_attribute("value")
     page.locator("#CategoryId").select_option(category)
     page.locator("#ProductCode").fill("CI-ONE-FORM")
-    page.locator("#product-image").set_input_files([{"name":f"ci-inline-{n}.webp","mimeType":"image/webp","buffer":sample} for n in range(3)])
+    mixed_photos=[{"name":"ci-inline.webp","mimeType":"image/webp","buffer":sample}]
+    for mime,extension in (("image/jpeg","jpeg"),("image/png","png")):
+        encoded=page.evaluate("""mime => {
+            const canvas=document.createElement('canvas');canvas.width=8;canvas.height=8;
+            const ctx=canvas.getContext('2d');ctx.fillStyle='#19488f';ctx.fillRect(0,0,8,8);
+            return canvas.toDataURL(mime).split(',')[1];
+        }""",mime)
+        mixed_photos.append({"name":"ci-inline."+extension,"mimeType":mime,"buffer":base64.b64decode(encoded)})
+    page.locator("#product-image").set_input_files(mixed_photos)
     page.locator("#Name").fill("CI One Form")
     page.locator("#NameAr").fill("منتج تجريبي")
     page.locator("#RegularPrice").fill("10.000")
@@ -797,6 +805,7 @@ with sync_playwright() as pw:
     for photo in inline_image.all():
         photo.evaluate("(img)=>img.decode()")
         assert photo.evaluate("(img)=>img.naturalWidth>0"), "Inline image failed decode"
+    assert {page.request.get(photo.get_attribute("src")).headers.get("content-type","").split(";")[0] for photo in inline_image.all()}=={"image/webp","image/jpeg","image/png"}, "Mixed image content types incorrect"
     goto(pos,"/pos")
     pos.locator("#product-search").fill("CI-ONE-FORM")
     pos.locator("#find-product").click()

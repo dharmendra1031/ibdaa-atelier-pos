@@ -313,7 +313,7 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
         catch(SqlException ex) when(ex.Number==52320){throw new ArgumentException("Parent category is invalid or has a different type.");}
     }
-    public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct,IReadOnlyList<byte[]>? images=null,string? imageDirectory=null)
+    public async Task<int> CreateProductAsync(FreshAuthIdentity actor,FreshProductCreateForm form,CancellationToken ct,IReadOnlyList<(byte[] Content,string Extension)>? images=null,string? imageDirectory=null)
     {
         Validator.ValidateObject(form,new ValidationContext(form),true);
         if(form.Measurements.Count>200||form.Options.Count>200||form.ProductType==1&&form.Measurements.Count>0)throw new ArgumentException("Invalid product configuration.");
@@ -353,7 +353,7 @@ public sealed partial class FreshProductService
             }
             if(images is not null)
                 foreach(var image in images)
-                    imagePaths.Add(await InsertProductImageAsync(conn,tx,actor,id,image,imageDirectory,ct));
+                    imagePaths.Add(await InsertProductImageAsync(conn,tx,actor,id,image.Content,image.Extension,imageDirectory,ct));
             if(form.Active)
             {
                 await using var activate=new SqlCommand("dbo.FreshActivateProduct",conn,tx){CommandType=CommandType.StoredProcedure};

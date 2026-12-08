@@ -77,7 +77,7 @@ public sealed class PosController(FreshProductService products):Controller
             if(image?.LocalName is not string name||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))return NotFound();
             var path=System.IO.Path.Combine(root,name);var file=new FileInfo(path);
             if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
-            Response.Headers["X-Content-Type-Options"]="nosniff";return PhysicalFile(path,"image/webp");
+            Response.Headers["X-Content-Type-Options"]="nosniff";return PhysicalFile(path,image.ContentType);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }

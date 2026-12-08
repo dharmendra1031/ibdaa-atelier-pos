@@ -10,8 +10,8 @@
     @if(Model.CanUpload){
     <form method="post" asp-action="UploadDraftImage" enctype="multipart/form-data" asp-antiforgery="true" class="border rounded p-3 mb-3" data-draft-image-upload="true">
         <input type="hidden" name="id" value="@Model.ProductId"/>
-        <label for="draft-image">@(ar?"صورة المنتج الأصلية (WebP، حتى ٥ ميغابايت)":"Shop-owned product photograph (WebP, up to 5 MB)")</label>
-        <input id="draft-image" name="image" type="file" accept="image/webp,.webp" class="form-control" required/>
+        <label for="draft-image">@(ar?"صورة المنتج الأصلية (JPG, PNG, WebP، حتى ٥ ميغابايت)":"Shop-owned product photograph (JPG, PNG, WebP, up to 5 MB)")</label>
+        <input id="draft-image" name="image" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" class="form-control" required/>
         <p class="small mt-2">@(ar?"تحفظ كمسودة؛ الصورة الأولى رئيسية. راجعها قبل التفعيل.":"Saved inactive; the first image is primary. Visually review before activation.")</p>
         <button class="btn btn-primary">@(ar?"رفع الصورة":"Upload image")</button>
     </form>}
