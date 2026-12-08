@@ -25,8 +25,10 @@ public sealed class FreshProductConflictException:Exception { }
 public sealed partial class FreshProductService
 {
     private readonly string cs;
-    public FreshProductService(string connectionString)
+    public bool MaterialManagementEnabled {get;}
+    public FreshProductService(string connectionString,bool materialManagementEnabled=true)
     {
+        MaterialManagementEnabled=materialManagementEnabled;
         FreshSqlConnection.Validate(connectionString);
         cs=connectionString;
     }

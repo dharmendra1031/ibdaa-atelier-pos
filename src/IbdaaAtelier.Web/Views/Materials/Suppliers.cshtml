@@ -1,5 +1,6 @@
 @model IbdaaAtelier.Web.Data.Fresh.SupplierMasterPage
 @using System.Globalization
+@inject IbdaaAtelier.Web.Data.Fresh.FreshProductService ProductService
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     var m=Model.Selected;
@@ -9,7 +10,7 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<div class="d-flex gap-2 flex-wrap mb-3"><a asp-action="Index">@(ar?"المواد":"Materials")</a><a asp-controller="Purchases" asp-action="Index">@(ar?"المشتريات":"Purchases")</a><a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
+<div class="d-flex gap-2 flex-wrap mb-3">@if(ProductService.MaterialManagementEnabled){<a asp-action="Index">@(ar?"المواد":"Materials")</a>}<a asp-controller="Purchases" asp-action="Index">@(ar?"المشتريات":"Purchases")</a><a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
 <form method="post" asp-action="SaveSupplier" asp-antiforgery="true" class="row g-2" data-master="supplier">
 @if(m is not null){<input type="hidden" name="id" value="@m.Id"/><input type="hidden" name="expected" value="@m.Version"/>}
 <div class="col-md-3"><label>@(ar?"الرمز":"Code")<input name="code" class="form-control" maxlength="30" pattern="[A-Z0-9_-]+" required value="@m?.Code" readonly="@(m is not null)"/></label></div>

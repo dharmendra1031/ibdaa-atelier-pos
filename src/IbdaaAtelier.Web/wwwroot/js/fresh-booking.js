@@ -1,5 +1,6 @@
 (() => {
  const root=document.getElementById('fresh-booking'); if(!root)return;
+ const materialsEnabled=root.dataset.materialsEnabled==='true';
  const ar=root.dataset.ar==='true', t=(en,a)=>ar?a:en, el=id=>document.getElementById(id);
  let editingLine=-1, item=null, materialRows=null, materialFailed=false, cart=[], busy=false, completed=false, uncertain=false, itemLoading=false, loadVersion=0, choices=new Map(), customerFabric='', customerMeters='';
  const result=el('booking-result'), customer=el('customer-list'), products=el('product-list');
@@ -7,7 +8,7 @@
  function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
  async function get(url,args){const r=await fetch(url+'?'+new URLSearchParams(args),{credentials:'same-origin'});if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Request failed; reload or sign in.','تعذر الطلب'));return r.json();}
  function readyRemaining(){if(!item||item.product.type!==1)return null;if(item.readyStockConfigured!==true||item.readyStock===null||item.readyStock===undefined)return 0;return Math.max(0,Math.floor(Number(item.readyStock)-cart.reduce((sum,line,i)=>sum+(i!==editingLine&&line.productId===item.product.id?line.quantity:0),0)));}
- function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;el('order-channel').disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(item.product.type!==1&&materialRows===null)||(item.product.type===1&&Number(el('line-qty')?.value)>readyRemaining());}
+ function sync(){const locked=busy||completed||uncertain;el('new-pos-customer').disabled=locked;el('customer-search').disabled=locked;el('find-customer').disabled=locked;el('open-order-details').disabled=locked;el('order-channel').disabled=locked;el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(materialsEnabled&&item.product.type!==1&&materialRows===null)||(item.product.type===1&&Number(el('line-qty')?.value)>readyRemaining());}
  function drawCart(focusLast=false){
   const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop;body.replaceChildren();
   const total=cart.reduce((sum,line)=>sum+Math.round(line.quotedPrice*1000)*line.quantity,0);
@@ -150,7 +151,7 @@
  function field(label,control,parent=el('item-fields')){const wrap=document.createElement('div');const l=document.createElement('label');l.className='d-block';l.textContent=label;control.className=control.tagName==='SELECT'?'form-select':'form-control';l.append(control);wrap.append(l);parent.append(wrap);return wrap;}
  function updateLineTotal(){const qty=Number(el('line-qty')?.value);el('item-line-total').textContent=item&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(Number(item.product.price)*1000)*qty/1000).toFixed(3)+' KWD':'—';}
  function renderMaterials(){
- const box=el('material-preview');box.replaceChildren();if(!item||item.product.type===1)return;
+ const box=el('material-preview');box.replaceChildren();if(!materialsEnabled||!item||item.product.type===1)return;
  const p=document.createElement('p');p.className='small mb-1';
  if(materialRows===null){p.textContent=materialFailed?t('Material availability unavailable. Select product again.','تعذر عرض توفر المواد'):t('Loading materials…','جار تحميل المواد');box.append(p);sync();return;}
  const heading=document.createElement('h3');heading.className='h6 mb-1';heading.textContent=t('Shop materials','مواد المحل');box.append(heading);
@@ -196,7 +197,7 @@
  if(common){const values=new Set(methods.filter(m=>m.dataset.commonMethod==='true').map(m=>m.value||'none'));common.value=values.size===1?[...values][0]:'mixed';}
  if(summary)summary.textContent=t('Individual methods','طرق القياس الفردية')+' ('+methods.filter(m=>m.value).length+'/'+methods.length+' '+t('recorded','مسجلة')+')';
  }
- function render(){el('item-fields').replaceChildren();el('material-preview').hidden=!item||item.product.type===1;if(!item){updateLineTotal();renderMaterials();sync();return;}
+ function render(){el('item-fields').replaceChildren();el('material-preview').hidden=!materialsEnabled||!item||item.product.type===1;if(!item){updateLineTotal();renderMaterials();sync();return;}
  el('item-product-name').textContent=name(item.product);el('item-product-price').textContent=Number(item.product.price).toFixed(3)+' KWD';
  const size=document.createElement('select');size.id='line-size';option(size,'',t('No size','بدون مقاس'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===1))option(size,x.id,name(x));}
  size.value=item.sizeId||'';size.onchange=()=>loadItem(size.value,true);const sizeField=field(t('Size','المقاس'),size);sizeField.classList.add('fresh-item-option');sizeField.hidden=item.product.type===3;
@@ -258,7 +259,7 @@
   if(!id)return;const args={id};if(size)args.sizeId=size;
   const next=await get(root.dataset.item,args);if(version!==loadVersion||!itemDialog.open)return;
   let rows=previous?materialRows:null;
-  if(next.product.type!==1&&rows===null){rows=await get(root.dataset.materials,{id:next.product.id});if(version!==loadVersion||!itemDialog.open)return;}
+  if(materialsEnabled&&next.product.type!==1&&rows===null){rows=await get(root.dataset.materials,{id:next.product.id});if(version!==loadVersion||!itemDialog.open)return;}
   item=next;materialRows=rows;materialFailed=false;render();
   for(const [key,value] of values){const control=el(key);if(control){control.value=value;if(key.startsWith('measurement-'))control.dataset.edited='true';}}
   if(methodsOpen&&el('individual-methods'))el('individual-methods').open=true;
@@ -291,7 +292,7 @@
  el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading)return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value),materials=[];
  if(item.product.type===1&&(qty>readyRemaining()||!Number.isInteger(qty)||qty<1)){message(t('Not enough ready-made stock for this order.','لا يكفي المخزون الجاهز لهذا الطلب.'));return;}
- if(item.product.type!==1){if(!materialRows)return;
+ if(materialsEnabled&&item.product.type!==1){if(!materialRows)return;
  for(const row of materialRows){const n=Number(choices.has(row.id)?choices.get(row.id):Math.round(Number(row.quantityPerPiece)*1000)*qty/1000);
  if(!Number.isFinite(n)||n<0||Math.abs(n*1000-Math.round(n*1000))>0.000001||(row.unit!==1&&!Number.isInteger(n))){message(t('Invalid material quantity.','كمية مواد غير صالحة'));return;}if(n>0)materials.push({materialId:row.id,customerFabric:null,quantity:n});}
  if(customerFabric.trim()||customerMeters){const n=Number(customerMeters);if(!customerFabric.trim()||!Number.isFinite(n)||n<=0||Math.abs(n*1000-Math.round(n*1000))>0.000001){message(t('Enter customer fabric description and metres.','أدخل وصف القماش وطوله'));return;}materials.push({materialId:null,customerFabric:customerFabric.trim(),quantity:n});}

@@ -1,5 +1,6 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshJobPage
 @using System.Globalization
+@inject IbdaaAtelier.Web.Data.Fresh.FreshProductService ProductService
 @{
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";var r=Model.Rows.Single();
  ViewData["Title"]=ar?"بطاقة العمل":"Tailor job card";
@@ -45,11 +46,13 @@
 <h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
 <table class="table table-sm"><tbody>@foreach(var m in Model.Measurements){<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td><td>@(m.Numeric.HasValue?IbdaaAtelier.Web.Data.Fresh.FreshMeasurementMethod.Label(m.Method,ar):"—")</td></tr>}</tbody></table>
 @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
+@if(ProductService.MaterialManagementEnabled||Model.Materials.Count>0){
 <h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
 <table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المصدر":"Source")</th><th>@(ar?"الكمية المخططة":"Planned quantity")</th><th>@(ar?"الاستهلاك الفعلي":"Actual shop usage")</th></tr></thead>
 <tbody>@foreach(var m in Model.Materials){<tr data-job-material="@(m.Code??"customer")"><td>@m.Code @(ar?m.NameAr??m.Name:m.Name) @(ar?m.ColourAr??m.Colour:m.Colour)</td><td>@(m.CustomerSupplied?(ar?"العميل":"Customer"):(ar?"المحل":"Shop"))</td><td dir="ltr">@m.Quantity.ToString("0.000",CultureInfo.InvariantCulture) @Unit(m.Unit)</td><td dir="ltr" data-actual="@(m.Code??"customer")">@(m.CustomerSupplied?"—":m.ActualQuantity.ToString("0.000",CultureInfo.InvariantCulture))</td></tr>}</tbody></table>
 @if(Model.Materials.Count==0){<p>@(ar?"لا توجد مواد مخططة مسجلة":"No recorded material plan.")</p>}
-@if(ViewData["CanConsume"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=3 and <=5){
+}
+@if(ProductService.MaterialManagementEnabled&&ViewData["CanConsume"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=3 and <=5){
 <h2 class="h5 d-print-none">@(ar?"تسجيل الاستهلاك الفعلي":"Record actual material consumption")</h2>
 <p class="d-print-none">@(ar?"يخصم المخزون فقط عند تأكيد الاستهلاك.":"Stock is reduced only when actual consumption is explicitly confirmed.")</p>
 @foreach(var m in Model.Materials.Where(x=>!x.CustomerSupplied)){
@@ -86,7 +89,7 @@ if(returnedLots.Count>0){
 <button class="btn btn-outline-primary mt-2">@(ar?"إرجاع للمخزون":"Return to stock")</button>
 </form></details>
 }}}
-@if(Model.RecordedMaterialCost is decimal materialCost){
+@if(ProductService.MaterialManagementEnabled&&Model.RecordedMaterialCost is decimal materialCost){
 <section class="border rounded p-3 mt-3 d-print-none" data-owner-cost="true">
 <h2 class="h5">@(ar?"تكلفة المواد الفعلية المسجلة":"Recorded actual material cost")</h2>
 <p class="text-secondary">@(ar?"تكلفة الاستهلاك المسجل حسب دفعة الشراء، ولا تشمل الأجور أو التكاليف غير المسجلة.":"Based on recorded usage and original purchase lots. Excludes labour and unrecorded costs; not final manufacturing cost or profit.")</p>
@@ -126,6 +129,6 @@ if(returnedLots.Count>0){
 <p class="text-secondary">@(ar?"الهامش مبدئي؛ لا يشمل المصروفات العامة أو المبالغ المستردة أو التكاليف غير المسجلة.":"Provisional direct margin only, excluding overheads, refunds and unrecorded costs. Labour must be recorded for each item. No payroll or payment posting.")</p>
 }
 </section>}
-<p class="text-secondary">@(ar?"قماش العميل لا يخصم من مخزون المحل.":"Customer fabric is not deducted from shop inventory.")</p>
+@if(ProductService.MaterialManagementEnabled){<p class="text-secondary">@(ar?"قماش العميل لا يخصم من مخزون المحل.":"Customer fabric is not deducted from shop inventory.")</p>}
 </section>
 <script src="~/js/fresh-job-card.js" asp-append-version="true"></script>

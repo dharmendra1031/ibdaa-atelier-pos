@@ -67,7 +67,7 @@ else{
 <h2 class="h5 mb-3">@(ar?"العمليات اليومية":"Daily operations")</h2>
 <div class="fresh-dashboard-grid">
 @if(FreshProductService.CanBook(Model)){
-<a class="fresh-module-card" asp-controller="Pos" asp-action="Booking"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"طلب جديد":"New order")</strong><small>@(ar?"المنتجات والقياسات والمواد":"Products, measurements and materials")</small></a>}
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Booking"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"طلب جديد":"New order")</strong><small>@(ar?"المنتجات والقياسات":"Products and measurements")</small></a>}
 @if(FreshProductService.CanViewOrderRegister(Model)){
 <a class="fresh-module-card" asp-controller="Pos" asp-action="Orders"><span class="fresh-module-icon" aria-hidden="true">◎</span><strong>@(ar?"الطلبات والمدفوعات":"Orders & payments")</strong><small>@(ar?"تحصيل الرصيد والتسليم":"Collect balances and handover")</small></a>}
 @if(FreshJobCardService.CanRead(Model)){

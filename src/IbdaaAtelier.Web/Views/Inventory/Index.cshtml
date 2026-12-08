@@ -1,5 +1,6 @@
 @model IbdaaAtelier.Web.Data.Fresh.InventoryPage
 @using System.Globalization
+@inject IbdaaAtelier.Web.Data.Fresh.FreshProductService ProductService
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     ViewData["Title"]=ar?"المخزون والجرد":"Inventory and stock count";
@@ -11,7 +12,7 @@
 <h1 class="h3">@ViewData["Title"]</h1>
 <p><a asp-controller="Purchases" asp-action="Index">@(ar?"المشتريات":"Purchases")</a> · <a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></p>
 <div class="fresh-kpi-grid mb-3"><div class="fresh-kpi"><small>@(ar?"الأصناف المعروضة":"Listed items")</small><strong>@Model.Totals.Count()</strong></div><div class="fresh-kpi"><small>@(ar?"مخزون منخفض":"Listed low-stock items")</small><strong>@Model.Totals.Count(r=>r.Active&&r.Threshold.HasValue&&r.Balance<=r.Threshold.Value)</strong></div></div>
-<div class="d-flex flex-wrap gap-2 mb-3"><a asp-action="Usage" class="btn btn-primary">@(ar?"تقرير استهلاك المواد":"Material usage report")</a><a class="btn btn-outline-primary" href="#stock-balances">@(ar?"الأرصدة":"Balances")</a><a class="btn btn-outline-primary" href="#stock-lots">@(ar?"الدفعات والجرد":"Lots & counts")</a><a class="btn btn-outline-primary" href="#stock-movements">@(ar?"الحركات":"Movements")</a></div>
+<div class="d-flex flex-wrap gap-2 mb-3">@if(ProductService.MaterialManagementEnabled){<a asp-action="Usage" class="btn btn-primary">@(ar?"تقرير استهلاك المواد":"Material usage report")</a>}<a class="btn btn-outline-primary" href="#stock-balances">@(ar?"الأرصدة":"Balances")</a><a class="btn btn-outline-primary" href="#stock-lots">@(ar?"الدفعات والجرد":"Lots & counts")</a><a class="btn btn-outline-primary" href="#stock-movements">@(ar?"الحركات":"Movements")</a></div>
 <label for="stock-search">@(ar?"بحث في الأصناف المعروضة":"Search listed stock")</label><input id="stock-search" type="search" class="form-control mb-2" data-filter-rows="tr[data-stock-code],tr[data-inventory-lot]"/>
 <h2 id="stock-balances" class="h5">@(ar?"رصيد المخزون":"Stock balances")</h2>
 <div class="table-responsive"><table class="table table-sm">

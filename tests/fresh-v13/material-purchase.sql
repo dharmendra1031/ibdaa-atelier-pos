@@ -49,7 +49,7 @@ BEGIN
 END;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshPurchaseReceive
- @actor int,@version int,@key uniqueidentifier,@supplier int,@agent int=NULL,@invoice nvarchar(100),@date date,@payload nvarchar(max),@draft bit=0,@draftId bigint=NULL,@expected binary(8)=NULL
+ @actor int,@version int,@key uniqueidentifier,@supplier int,@agent int=NULL,@invoice nvarchar(100),@date date,@payload nvarchar(max),@draft bit=0,@draftId bigint=NULL,@expected binary(8)=NULL,@readyOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -65,6 +65,7 @@ BEGIN
  END;
  IF @draftId IS NOT NULL
  BEGIN
+   IF @readyOnly=1 AND EXISTS(SELECT 1 FROM dbo.MaterialPurchaseLines WITH(HOLDLOCK) WHERE PurchaseId=@draftId AND MaterialId IS NOT NULL) THROW 53201,'Material draft is paused',1;
    IF @purchase IS NULL OR @purchase<>@draftId OR @oldActor<>@actor THROW 53203,'Draft not found',1;
    -- A lost response after posting an unchanged draft is safe to retry.
    IF @draft=0 AND @status=1 AND @oldHash=@fingerprint BEGIN SELECT @purchase,CAST(1 AS bit);RETURN; END;
@@ -84,6 +85,7 @@ BEGIN
  FROM OPENJSON(@payload) j CROSS APPLY OPENJSON(j.[value]) WITH(materialId int,productId int,quantity decimal(38,10),purchaseAmount decimal(38,10),agentFee decimal(38,10),shipping decimal(38,10),transport decimal(38,10),otherExpense decimal(38,10)) x;
  IF (SELECT COUNT(*) FROM @rows) NOT BETWEEN 1 AND 50 OR EXISTS(SELECT 1 FROM @rows WHERE (m IS NULL AND p IS NULL) OR (m IS NOT NULL AND p IS NOT NULL) OR q IS NULL OR q<=0 OR cost IS NULL OR fee IS NULL OR ship IS NULL OR transport IS NULL OR other IS NULL OR cost<0 OR fee<0 OR ship<0 OR transport<0 OR other<0 OR q>999999999999999.999 OR cost+fee+ship+transport+other>999999999999999.999 OR q<>ROUND(q,3) OR cost<>ROUND(cost,3) OR fee<>ROUND(fee,3) OR ship<>ROUND(ship,3) OR transport<>ROUND(transport,3) OR other<>ROUND(other,3)) THROW 53201,'Invalid purchase lines',1;
  IF EXISTS(SELECT 1 FROM @rows r LEFT JOIN dbo.Materials m ON m.MaterialId=r.m LEFT JOIN dbo.Products p ON p.ProductId=r.p WHERE (r.m IS NOT NULL AND (m.MaterialId IS NULL OR m.IsActive=0 OR (m.StockUnit<>1 AND r.q<>FLOOR(r.q)))) OR (r.p IS NOT NULL AND (p.ProductId IS NULL OR p.ProductType<>1 OR p.IsActive=0 OR r.q<>FLOOR(r.q)))) THROW 53201,'Invalid item or unit',1;
+ IF @readyOnly=1 AND EXISTS(SELECT 1 FROM @rows WHERE m IS NOT NULL) THROW 53201,'Only ready-made receipts allowed',1;
  -- Owner enters each line's actual expense allocation in KWD; no inferred distribution.
  IF @draftId IS NULL
  BEGIN
@@ -111,7 +113,7 @@ BEGIN
 END;
 GO
 CREATE OR ALTER PROCEDURE dbo.FreshPurchaseReturn
- @actor int,@version int,@key uniqueidentifier,@line bigint,@qty decimal(18,3),@reason nvarchar(300)
+ @actor int,@version int,@key uniqueidentifier,@line bigint,@qty decimal(18,3),@reason nvarchar(300),@readyOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -119,7 +121,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53202,'Owner cost permission required',1;
  DECLARE @unit tinyint,@available decimal(38,3),@oldLine bigint,@oldQty decimal(18,3),@oldReason nvarchar(300),@oldActor int,@oldType tinyint;
  -- All future lot consumers must use this same purchase-line lock before posting.
- SELECT @unit=StockUnit FROM dbo.MaterialPurchaseLines WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseLineId=@line;
+ SELECT @unit=StockUnit FROM dbo.MaterialPurchaseLines WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseLineId=@line AND (@readyOnly=0 OR ProductId IS NOT NULL);
  IF @unit IS NULL OR (@unit<>1 AND @qty<>FLOOR(@qty)) THROW 53201,'Invalid lot or quantity',1;
  SELECT @oldLine=PurchaseLineId,@oldQty=QuantityDelta,@oldReason=Reason,@oldActor=CreatedBy,@oldType=MovementType FROM dbo.MaterialStockMovements WITH(UPDLOCK,HOLDLOCK) WHERE ReturnKey=@key;
  IF @oldLine IS NOT NULL
@@ -133,24 +135,24 @@ BEGIN
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks) VALUES(@actor,133,4,@line,N'Material.PurchaseReturned');
 END;
 GO
-CREATE OR ALTER PROCEDURE dbo.FreshPurchasePage @actor int,@version int,@draftId bigint=NULL
+CREATE OR ALTER PROCEDURE dbo.FreshPurchasePage @actor int,@version int,@draftId bigint=NULL,@readyOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON;
  IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53202,'Owner cost permission required',1;
- IF @draftId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.MaterialPurchases WHERE PurchaseId=@draftId AND Status=0 AND CreatedBy=@actor) THROW 53201,'Draft unavailable',1;
+ IF @draftId IS NOT NULL AND (NOT EXISTS(SELECT 1 FROM dbo.MaterialPurchases WHERE PurchaseId=@draftId AND Status=0 AND CreatedBy=@actor) OR (@readyOnly=1 AND EXISTS(SELECT 1 FROM dbo.MaterialPurchaseLines WHERE PurchaseId=@draftId AND MaterialId IS NOT NULL))) THROW 53201,'Draft unavailable',1;
  SELECT SupplierId,SupplierCode,Name,CountryCode,PartyType FROM dbo.MaterialSuppliers WHERE IsActive=1 ORDER BY SupplierCode;
- SELECT CONCAT('M:',MaterialId),MaterialCode,Name,StockUnit,Colour FROM dbo.Materials WHERE IsActive=1
+ SELECT CONCAT('M:',MaterialId),MaterialCode,Name,StockUnit,Colour FROM dbo.Materials WHERE IsActive=1 AND @readyOnly=0
  UNION ALL SELECT CONCAT('P:',ProductId),ProductCode,Name,CAST(2 AS tinyint),CAST(NULL AS nvarchar(100)) FROM dbo.Products WHERE IsActive=1 AND ProductType=1 ORDER BY 2;
  SELECT TOP(100) h.PurchaseId,h.SupplierInvoice,h.PurchaseDate,h.SupplierName,h.SourceCountry,CONVERT(decimal(38,3),SUM(l.PurchaseAmount+l.AgentFee+l.Shipping+l.Transport+l.OtherExpense))
- FROM dbo.MaterialPurchases h JOIN dbo.MaterialPurchaseLines l ON l.PurchaseId=h.PurchaseId WHERE h.Status=1 GROUP BY h.PurchaseId,h.SupplierInvoice,h.PurchaseDate,h.SupplierName,h.SourceCountry ORDER BY h.PurchaseId DESC;
+ FROM dbo.MaterialPurchases h JOIN dbo.MaterialPurchaseLines l ON l.PurchaseId=h.PurchaseId WHERE h.Status=1 AND (@readyOnly=0 OR NOT EXISTS(SELECT 1 FROM dbo.MaterialPurchaseLines raw WHERE raw.PurchaseId=h.PurchaseId AND raw.MaterialId IS NOT NULL)) GROUP BY h.PurchaseId,h.SupplierInvoice,h.PurchaseDate,h.SupplierName,h.SourceCountry ORDER BY h.PurchaseId DESC;
  SELECT TOP(200) l.PurchaseLineId,h.SupplierInvoice,l.ItemCode,l.ItemName,l.StockUnit,l.Quantity,CONVERT(decimal(18,3),a.Balance),
   CONVERT(decimal(18,3),l.PurchaseAmount+l.AgentFee+l.Shipping+l.Transport+l.OtherExpense),
   CONVERT(decimal(28,9),(l.PurchaseAmount+l.AgentFee+l.Shipping+l.Transport+l.OtherExpense)/NULLIF(l.Quantity,0))
  FROM dbo.MaterialPurchaseLines l JOIN dbo.MaterialPurchases h ON h.PurchaseId=l.PurchaseId
  CROSS APPLY(SELECT SUM(QuantityDelta) AS Balance FROM dbo.MaterialStockMovements WHERE PurchaseLineId=l.PurchaseLineId) a
- WHERE h.Status=1 ORDER BY l.PurchaseLineId DESC;
- SELECT TOP(100) PurchaseId,SupplierInvoice,SupplierName,PurchaseDate FROM dbo.MaterialPurchases WHERE Status=0 AND CreatedBy=@actor ORDER BY PurchaseId DESC;
+ WHERE h.Status=1 AND (@readyOnly=0 OR l.ProductId IS NOT NULL) ORDER BY l.PurchaseLineId DESC;
+ SELECT TOP(100) PurchaseId,SupplierInvoice,SupplierName,PurchaseDate FROM dbo.MaterialPurchases WHERE Status=0 AND CreatedBy=@actor AND (@readyOnly=0 OR NOT EXISTS(SELECT 1 FROM dbo.MaterialPurchaseLines raw WHERE raw.PurchaseId=MaterialPurchases.PurchaseId AND raw.MaterialId IS NOT NULL)) ORDER BY PurchaseId DESC;
  SELECT PurchaseId,RequestKey,CONVERT(binary(8),RowVersion),SupplierId,AgentId,SupplierInvoice,PurchaseDate FROM dbo.MaterialPurchases WHERE PurchaseId=@draftId AND Status=0 AND CreatedBy=@actor;
  SELECT CASE WHEN MaterialId IS NOT NULL THEN CONCAT('M:',MaterialId) ELSE CONCAT('P:',ProductId) END,Quantity,PurchaseAmount,AgentFee,Shipping,Transport,OtherExpense FROM dbo.MaterialPurchaseLines WHERE PurchaseId=@draftId ORDER BY [LineNo];
 END;
@@ -186,7 +188,7 @@ GO
 GRANT EXECUTE ON dbo.FreshSupplierComparison TO ibdaa_ci_catalogue;
 
 GO
-CREATE OR ALTER PROCEDURE dbo.FreshCancelPurchaseDraft @actor int,@version int,@id bigint,@expected binary(8)
+CREATE OR ALTER PROCEDURE dbo.FreshCancelPurchaseDraft @actor int,@version int,@id bigint,@expected binary(8),@readyOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON;SET XACT_ABORT ON;SET ANSI_PADDING ON;SET ANSI_WARNINGS ON;SET CONCAT_NULL_YIELDS_NULL ON;SET ARITHABORT ON;SET NUMERIC_ROUNDABORT OFF;
@@ -194,6 +196,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53202,'Owner cost permission required',1;
  DECLARE @status tinyint,@rv binary(8);
  SELECT @status=Status,@rv=RowVersion FROM dbo.MaterialPurchases WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id AND CreatedBy=@actor;
+ IF @readyOnly=1 AND EXISTS(SELECT 1 FROM dbo.MaterialPurchaseLines WITH(HOLDLOCK) WHERE PurchaseId=@id AND MaterialId IS NOT NULL) THROW 53201,'Material draft is paused',1;
  IF @status=2 RETURN;
  IF @status IS NULL OR @status<>0 OR @rv<>@expected THROW 53203,'Draft changed; reload',1;
  UPDATE dbo.MaterialPurchases SET Status=2 WHERE PurchaseId=@id;

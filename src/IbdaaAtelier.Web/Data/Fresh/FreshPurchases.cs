@@ -34,6 +34,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshPurchasePage",conn,tx){CommandType=CommandType.StoredProcedure};
+            if(!MaterialManagementEnabled)cmd.Parameters.Add("@readyOnly",SqlDbType.Bit).Value=true;
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);MasterParam(cmd,"@draftId",SqlDbType.BigInt,8,draftId);
             var drafts=new List<PurchaseDraftSummary>();PurchaseDraft? draft=null;
             var sources=new List<PurchaseSource>();var items=new List<PurchaseItem>();var headers=new List<PurchaseHeader>();var lots=new List<PurchaseLot>();
@@ -95,6 +96,7 @@ public sealed partial class FreshProductService
             var item=row.Item??"";
             if(item.Length<3||item[1]!=':'||item[0] is not ('M' or 'P')||!int.TryParse(item.AsSpan(2),out int id)||id<=0||row.Quantity is null or <=0||row.PurchaseAmount is null)
                 throw new ArgumentException("Select an item, quantity and line purchase amount.");
+            if(!MaterialManagementEnabled&&item[0]=='M')throw new ArgumentException("Only ready-made products may be received while material management is disabled.");
             decimal q=row.Quantity.Value,cost=row.PurchaseAmount.Value,fee=row.AgentFee??0,ship=row.Shipping??0,transport=row.Transport??0,other=row.OtherExpense??0;
             if(new[]{q,cost,fee,ship,transport,other}.Any(v=>!ValidMoney(v))||!ValidMoney(cost+fee+ship+transport+other))throw new ArgumentException("Use nonnegative KWD amounts and valid quantities (three decimals).");
             lines.Add(new{materialId=item[0]=='M'?(int?)id:null,productId=item[0]=='P'?(int?)id:null,quantity=q,purchaseAmount=cost,agentFee=fee,shipping=ship,transport,otherExpense=other});
@@ -105,6 +107,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshPurchaseReceive",conn,tx){CommandType=CommandType.StoredProcedure};
+            if(!MaterialManagementEnabled)cmd.Parameters.Add("@readyOnly",SqlDbType.Bit).Value=true;
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@supplier",supplier);Id(cmd,"@agent",agent);
             MasterParam(cmd,"@key",SqlDbType.UniqueIdentifier,16,key);MasterParam(cmd,"@invoice",SqlDbType.NVarChar,100,invoice);
             MasterParam(cmd,"@date",SqlDbType.Date,3,date.ToDateTime(TimeOnly.MinValue));
@@ -129,6 +132,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCancelPurchaseDraft",conn,tx){CommandType=CommandType.StoredProcedure};
+            if(!MaterialManagementEnabled)cmd.Parameters.Add("@readyOnly",SqlDbType.Bit).Value=true;
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             MasterParam(cmd,"@id",SqlDbType.BigInt,8,id);MasterParam(cmd,"@expected",SqlDbType.Binary,8,Convert.FromHexString(expected));
             await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
@@ -148,6 +152,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshPurchaseReturn",conn,tx){CommandType=CommandType.StoredProcedure};
+            if(!MaterialManagementEnabled)cmd.Parameters.Add("@readyOnly",SqlDbType.Bit).Value=true;
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             MasterParam(cmd,"@key",SqlDbType.UniqueIdentifier,16,key);MasterParam(cmd,"@line",SqlDbType.BigInt,8,line);
             MasterDecimal(cmd,"@qty",qty);MasterParam(cmd,"@reason",SqlDbType.NVarChar,300,reason);

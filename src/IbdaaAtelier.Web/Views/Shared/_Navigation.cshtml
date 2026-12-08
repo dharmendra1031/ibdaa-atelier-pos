@@ -1,5 +1,6 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshAuthIdentity
 @using IbdaaAtelier.Web.Data.Fresh
+@inject FreshProductService ProductService
 @using System.Globalization
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
@@ -9,6 +10,7 @@
     string T(string en,string arabic)=>ar?arabic:en;
     var catalogue=FreshProductService.CanManage(Model);
     var materials=FreshProductService.CanManageMaterials(Model);
+    var materialEnabled=ProductService.MaterialManagementEnabled;
     var purchases=FreshProductService.CanManagePurchases(Model);
     var tailors=FreshProductService.CanManageTailors(Model);
     var customers=FreshCustomerService.CanRead(Model);
@@ -51,11 +53,11 @@
 <summary class="workspace-nav-link">@T("Stock","المخزون")</summary>
 <div class="task-nav-children">
 @if(purchases){<a class="workspace-nav-link @Active("Purchases")" data-module="purchases" asp-controller="Purchases" asp-action="Index">@T("Purchases","المشتريات")</a><a class="workspace-nav-link @Active("Inventory","Index")" data-module="inventory" asp-controller="Inventory" asp-action="Index">@T("Inventory","المخزون")</a>}
-@if(materials){<a class="workspace-nav-link @Active("Materials","Index")" data-module="materials" asp-controller="Materials" asp-action="Index">@T("Materials","المواد")</a><a class="workspace-nav-link @Active("Materials","Suppliers")" data-module="suppliers" asp-controller="Materials" asp-action="Suppliers">@T("Suppliers","الموردون")</a><a class="workspace-nav-link @Active("ProductMaterials")" data-module="mapping" asp-controller="ProductMaterials" asp-action="Index">@T("Required Materials","المواد المطلوبة")</a>}
+@if(materialEnabled&&materials){<a class="workspace-nav-link @Active("Materials","Index")" data-module="materials" asp-controller="Materials" asp-action="Index">@T("Materials","المواد")</a>} @if(materials){<a class="workspace-nav-link @Active("Materials","Suppliers")" data-module="suppliers" asp-controller="Materials" asp-action="Suppliers">@T("Suppliers","الموردون")</a>} @if(materialEnabled&&materials){<a class="workspace-nav-link @Active("ProductMaterials")" data-module="mapping" asp-controller="ProductMaterials" asp-action="Index">@T("Required Materials","المواد المطلوبة")</a>}
 </div>
 </details>
 }
-@if(purchases){
+@if(materialEnabled&&purchases){
 <details class="workspace-nav-group task-nav-group" data-nav-group="reports" open="@(current=="Inventory"&&action=="Usage")">
 <summary class="workspace-nav-link">@T("Reports","التقارير")</summary>
 <div class="task-nav-children">

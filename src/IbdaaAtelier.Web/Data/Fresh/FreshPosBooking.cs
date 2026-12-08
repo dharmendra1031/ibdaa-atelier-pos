@@ -52,6 +52,7 @@ public sealed partial class FreshProductService
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
             l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
             throw new ArgumentException("Invalid cart.");
+        if(!MaterialManagementEnabled&&lines.Any(l=>l.Materials is {Length:>0}))throw new ArgumentException("Material management is disabled.");
         foreach(var line in lines)
         {
             if(line.Materials is not { } materials)continue;

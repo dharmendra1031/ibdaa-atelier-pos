@@ -113,7 +113,9 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
   [[ "$container" == ibdaa-fresh-ci-* ]]
   http_work=$(mktemp -d)
   web_pid=""
+  simple_pid=""
   cleanup_http() {
+    if [[ -n "$simple_pid" ]]; then kill "$simple_pid" 2>/dev/null || true; wait "$simple_pid" 2>/dev/null || true; fi
     if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; wait "$web_pid" 2>/dev/null || true; fi
     rm -rf "$http_work"
   }
@@ -133,6 +135,7 @@ run_file "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-permissions.sql"
   cd "$web"
   # User smoke built the referenced web project in Release.
   env ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production \
+    Features__MaterialManagement=true \
     ASPNETCORE_URLS=https://127.0.0.1:5443 \
     ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
     ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
@@ -514,6 +517,30 @@ PRINT 'PRODUCT DEACTIVATION SQL PASS: restricted principal, inactive product, pr
 SQL
 } > product-deactivate-preflight.sql
 run_file product-deactivate-preflight.sql
+# Verify the default operational scope separately from the legacy material-enabled tests.
+cd "$web"
+  env ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production \
+    Features__MaterialManagement=false \
+    ASPNETCORE_URLS=https://127.0.0.1:5444 \
+    ASPNETCORE_Kestrel__Certificates__Default__Path="$http_work/dev.pfx" \
+    ASPNETCORE_Kestrel__Certificates__Default__Password="$cert_password" \
+    FreshAuth__ImageDirectory="$http_work/originals" \
+    FreshAuth__NationalIdKey="$national_id_key" \
+    ConnectionStrings__AtelierDb="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_single_app;Password=$single_app_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" \
+    dotnet bin/Release/net10.0/IbdaaAtelier.Web.dll >"$http_work/simple.log" 2>&1 &
+  simple_pid=$!
+  simple_ready=0
+  for _ in $(seq 1 40); do
+    if curl -kfsS https://127.0.0.1:5444/login >/dev/null; then simple_ready=1; break; fi
+    if ! kill -0 "$simple_pid" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  [[ "$simple_ready" == 1 ]]
+  python3 "$GITHUB_WORKSPACE/tests/fresh-v13/material-paused-http.py"
+  kill "$simple_pid" 2>/dev/null || true
+  wait "$simple_pid" 2>/dev/null || true
+  simple_pid=""
+cd "$http_origin"
 if [[ -n "${IBDAA_BROWSER_OUTPUT:-}" ]]; then
   if ! python3 "$GITHUB_WORKSPACE/tests/fresh-v13/browser-acceptance.py"; then
     # Emit only exception type and numeric SQL error, not request headers or secrets.

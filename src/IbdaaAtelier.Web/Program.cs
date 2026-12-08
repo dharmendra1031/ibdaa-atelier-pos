@@ -29,7 +29,8 @@ builder.Services.AddSingleton(new FreshAuthenticationService(connection));
 builder.Services.AddSingleton(new FreshAccountLifecycleService(connection));
 builder.Services.AddSingleton(new FreshUserService(connection));
 builder.Services.AddSingleton(new FreshCustomerService(connection, new FreshNationalIdProtector(nationalIdKey)));
-builder.Services.AddSingleton(new FreshProductService(connection));
+var materialManagementEnabled=builder.Configuration.GetValue<bool>("Features:MaterialManagement");
+builder.Services.AddSingleton(new FreshProductService(connection,materialManagementEnabled));
 builder.Services.AddSingleton(new FreshJobCardService(connection));
 builder.Services.AddAuthentication(FreshHttpSession.Scheme)
     .AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);
@@ -95,6 +96,21 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+// Keep ready-made inventory operational while raw-material operations are paused.
+app.Use(async (context,next)=>
+{
+    var controller=context.Request.RouteValues["controller"]?.ToString();
+    var action=context.Request.RouteValues["action"]?.ToString();
+    if(!materialManagementEnabled && ((controller=="Materials"&&action is ("Index" or "SaveMaterial"))
+        ||controller=="ProductMaterials"||(controller=="Pos"&&action=="BookingMaterials")
+        ||(controller=="Inventory"&&action=="Usage")||(controller=="Purchases"&&action=="SupplierComparison")
+        ||(controller=="JobCards"&&action=="Consume")))
+    {
+        context.Response.StatusCode=StatusCodes.Status404NotFound;
+        return;
+    }
+    await next(context);
+});
 
 app.MapControllers();
 app.Run();

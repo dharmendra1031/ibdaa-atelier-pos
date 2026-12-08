@@ -1,5 +1,6 @@
 @model IbdaaAtelier.Web.Data.Fresh.PurchasePage
 @using System.Globalization
+@inject IbdaaAtelier.Web.Data.Fresh.FreshProductService ProductService
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     ViewData["Title"]=ar?"المشتريات والمخزون":"Purchase and stock receipts";
@@ -9,8 +10,8 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<div class="d-flex gap-2 flex-wrap mb-3"><a asp-action="SupplierComparison">@(ar?"مقارنة الموردين":"Supplier comparison")</a><a asp-controller="Inventory" asp-action="Index">@(ar?"المخزون والجرد":"Inventory and stock count")</a><a asp-controller="Materials" asp-action="Index">@(ar?"المواد":"Materials")</a><a asp-controller="Materials" asp-action="Suppliers">@(ar?"الموردون":"Suppliers")</a><a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
-<p>@(ar?"أدخل كل قطعة قماش في سطر مستقل. أدخل تكاليف كل سطر بالدينار الكويتي بعد توزيع المصاريف يدوياً.":"Enter each physical fabric piece on its own line. Enter actual line totals and explicitly allocated expenses in KWD.")</p>
+<div class="d-flex gap-2 flex-wrap mb-3">@if(ProductService.MaterialManagementEnabled){<a asp-action="SupplierComparison">@(ar?"مقارنة الموردين":"Supplier comparison")</a>}<a asp-controller="Inventory" asp-action="Index">@(ar?"المخزون والجرد":"Inventory and stock count")</a>@if(ProductService.MaterialManagementEnabled){<a asp-controller="Materials" asp-action="Index">@(ar?"المواد":"Materials")</a>}<a asp-controller="Materials" asp-action="Suppliers">@(ar?"الموردون":"Suppliers")</a><a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a></div>
+<p>@(ProductService.MaterialManagementEnabled?(ar?"أدخل كل قطعة قماش في سطر مستقل. أدخل تكاليف كل سطر بالدينار الكويتي بعد توزيع المصاريف يدوياً.":"Enter each physical fabric piece on its own line. Enter actual line totals and explicitly allocated expenses in KWD."):(ar?"استلام الملابس الجاهزة فقط.":"Receive ready-made garments only."))</p>
 <form method="post" asp-action="Receive" asp-antiforgery="true" data-purchase="receive">
 <input type="hidden" name="key" value="@(draft?.Key??Guid.NewGuid())"/>
 @if(draft is not null){<input type="hidden" name="draftId" value="@draft.Id"/><input type="hidden" name="expected" value="@draft.Version"/>}
