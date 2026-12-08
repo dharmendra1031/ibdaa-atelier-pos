@@ -8,6 +8,13 @@
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
     @if(chooseProduct){<p class="text-secondary">@(ar?"اختر الفئة ثم أدخل بيانات المنتج":"Choose a category to enter product details.")</p>}else{<a asp-action="CreateCategory" class="btn btn-primary align-self-start mb-3">@(ar?"فئة جديدة":"New category")</a>}
+    <form method="get" asp-action="Categories" class="d-flex flex-wrap gap-2 mb-3">
+        <input type="hidden" name="chooseProduct" value="@(chooseProduct?"true":"false")"/>
+        <input name="search" value="@Model.Search" maxlength="100" class="form-control" aria-label="@(ar?"بحث الفئات":"Search categories")" placeholder="@(ar?"اسم الفئة":"Category name")"/>
+        <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
+        <a asp-action="Categories" asp-route-chooseProduct="@chooseProduct" class="btn btn-outline-secondary">@(ar?"مسح":"Clear")</a>
+    </form>
+    @if(Model.Rows.Count==0){<p class="text-secondary">@(ar?"لا توجد فئات مطابقة":"No matching categories")</p>}
     <div class="table-responsive"><table class="table">
     <thead><tr><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الفئة الأصلية":"Parent")</th><th>@(ar?"النوع":"Type")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
     <tbody>@foreach(var row in Model.Rows){
@@ -16,6 +23,6 @@
         <td>@if(!chooseProduct&&!row.Active){<a asp-action="AddMeasurement" asp-route-id="@row.Id" asp-route-categoryScope="true" class="btn btn-sm btn-outline-secondary">@(ar?"قياس جديد":"Add measurement")</a>} @if(!chooseProduct){<a asp-action="CreateCategory" asp-route-parentId="@row.Id" class="btn btn-sm btn-outline-secondary">@(ar?"فئة فرعية":"Add child")</a>}
         <a asp-action="Create" asp-route-categoryId="@row.Id" class="btn btn-sm btn-outline-primary">@(chooseProduct?(ar?"اختيار":"Select"):(ar?"منتج جديد":"New product"))</a></td></tr>
     }</tbody></table></div>
-    @if(Model.Before.HasValue){<a asp-action="Categories" asp-route-before="@Model.Before" asp-route-chooseProduct="@chooseProduct">@(ar?"التالي":"Next")</a>}
+    @if(Model.Before.HasValue){<a asp-action="Categories" asp-route-before="@Model.Before" asp-route-chooseProduct="@chooseProduct" asp-route-search="@Model.Search">@(ar?"التالي":"Next")</a>}
     <a asp-action="Index">@(ar?"المنتجات":"Products")</a>
 </section>

@@ -3,7 +3,7 @@ using System.ComponentModel.DataAnnotations;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshCategoryRow(int Id,int? ParentId,byte Type,string Name,string NameAr,string? ParentName,bool Active);
-public sealed record FreshCategoryPage(IReadOnlyList<FreshCategoryRow> Rows,int? Before);
+public sealed record FreshCategoryPage(IReadOnlyList<FreshCategoryRow> Rows,int? Before,string Search="");
 public sealed class FreshCategoryCreateForm
 {
     [Range(1,int.MaxValue)] public int? ParentId {get;set;}

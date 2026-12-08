@@ -6,7 +6,7 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshProductRow(int Id,string Code,string Name,string NameAr,string Category,byte Type,decimal Price,decimal? Discount,bool Active);
-public sealed record FreshProductPage(string Search,IReadOnlyList<FreshProductRow> Rows,int? Before);
+public sealed record FreshProductPage(string Search,IReadOnlyList<FreshProductRow> Rows,int? Before,byte? Type=null,bool? Active=null);
 public sealed record FreshCatalogueField(int Id,string Name,string NameAr,string? Unit,byte InputType,bool Required,bool Active,bool CategoryScope);
 public sealed record FreshCatalogueOption(byte Type,string Name,string NameAr,bool Active);
 public sealed class FreshProductEditForm
@@ -46,10 +46,10 @@ public sealed partial class FreshProductService
     private static FreshProductRow Row(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),
         rd.GetString(4),rd.GetByte(5),rd.GetDecimal(6),rd.IsDBNull(7)?null:rd.GetDecimal(7),rd.GetBoolean(8));
     private static void Id(SqlCommand cmd,string name,int? id)=>cmd.Parameters.Add(name,SqlDbType.Int).Value=(object?)id??DBNull.Value;
-    public async Task<FreshProductPage> SearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct)
+    public async Task<FreshProductPage> SearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct,byte? type=null,bool? active=null)
     {
         search=search?.Trim()??"";
-        if(search.Length>100||before is <=0)throw new ArgumentException("Invalid search.");
+        if(search.Length>100||before is <=0||type is <1 or >3)throw new ArgumentException("Invalid search.");
         var pattern=search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
         await using var conn=new SqlConnection(cs);
         await conn.OpenAsync(ct);
@@ -59,16 +59,19 @@ public sealed partial class FreshProductService
             SELECT TOP(26) p.ProductId,p.ProductCode,p.Name,p.NameAr,c.Name,p.ProductType,p.RegularPrice,p.DiscountPrice,p.IsActive
             FROM dbo.Products p JOIN dbo.Categories c ON p.CategoryId=c.CategoryId AND p.CategoryType=c.CategoryType
             WHERE (@before IS NULL OR p.ProductId<@before) AND
+                (@type IS NULL OR p.ProductType=@type) AND (@active IS NULL OR p.IsActive=@active) AND
                 (p.ProductCode LIKE @pattern ESCAPE '~' OR p.Name LIKE @pattern ESCAPE '~' OR p.NameAr LIKE @pattern ESCAPE '~')
             ORDER BY p.ProductId DESC;
             """,conn,tx);
         Id(cmd,"@before",before);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,201).Value=pattern;
+        cmd.Parameters.Add("@type",SqlDbType.TinyInt).Value=(object?)type??DBNull.Value;
+        cmd.Parameters.Add("@active",SqlDbType.Bit).Value=(object?)active??DBNull.Value;
         var rows=new List<FreshProductRow>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))
             while(await rd.ReadAsync(ct))rows.Add(Row(rd));
         await tx.CommitAsync(ct);
         var page=rows.Take(25).ToList();
-        return new(search,page,rows.Count>25?page[^1].Id:null);
+        return new(search,page,rows.Count>25?page[^1].Id:null,type,active);
     }
     public async Task<FreshProductDetail?> DetailAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
     {
@@ -168,8 +171,11 @@ public sealed partial class FreshProductService
 
     private static FreshCategoryRow CategoryRow(SqlDataReader rd)=>new(rd.GetInt32(0),rd.IsDBNull(1)?null:rd.GetInt32(1),rd.GetByte(2),
         rd.GetString(3),rd.GetString(4),rd.IsDBNull(5)?null:rd.GetString(5),rd.GetBoolean(6));
-    public async Task<FreshCategoryPage> CategoriesAsync(FreshAuthIdentity actor,int? before,CancellationToken ct)
+    public async Task<FreshCategoryPage> CategoriesAsync(FreshAuthIdentity actor,int? before,CancellationToken ct,string? search=null)
     {
+        search=search?.Trim()??"";
+        if(search.Length>100||before is <=0)throw new ArgumentException("Invalid search.");
+        var pattern="%"+search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
         await using var conn=new SqlConnection(cs);
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
@@ -177,15 +183,16 @@ public sealed partial class FreshProductService
         await using var cmd=new SqlCommand("""
             SELECT TOP(26) c.CategoryId,c.ParentCategoryId,c.CategoryType,c.Name,c.NameAr,p.Name,c.IsActive
             FROM dbo.Categories c LEFT JOIN dbo.Categories p ON p.CategoryId=c.ParentCategoryId
-            WHERE @before IS NULL OR c.CategoryId<@before ORDER BY c.CategoryId DESC;
+            WHERE (@before IS NULL OR c.CategoryId<@before) AND
+                (c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~') ORDER BY c.CategoryId DESC;
             """,conn,tx);
-        Id(cmd,"@before",before);
+        Id(cmd,"@before",before);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,202).Value=pattern;
         var rows=new List<FreshCategoryRow>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))
             while(await rd.ReadAsync(ct))rows.Add(CategoryRow(rd));
         await tx.CommitAsync(ct);
         var page=rows.Take(25).ToList();
-        return new(page,rows.Count>25?page[^1].Id:null);
+        return new(page,rows.Count>25?page[^1].Id:null,search);
     }
     public async Task<FreshCategoryRow?> CategoryAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
     {

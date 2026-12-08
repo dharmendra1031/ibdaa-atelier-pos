@@ -9,12 +9,12 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class ProductsController(FreshProductService products):Controller
 {
     [HttpGet("/products")]
-    public async Task<IActionResult> Index(string? search,int? before,CancellationToken ct)
+    public async Task<IActionResult> Index(string? search,int? before,CancellationToken ct,byte? type=null,bool? active=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        try{return View(await products.SearchAsync(actor,search,before,ct));}
+        try{return View(await products.SearchAsync(actor,search,before,ct,type,active));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
@@ -87,13 +87,13 @@ public sealed class ProductsController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/categories")]
-    public async Task<IActionResult> Categories(int? before,CancellationToken ct,bool chooseProduct=false)
+    public async Task<IActionResult> Categories(int? before,CancellationToken ct,bool chooseProduct=false,string? search=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid||before is <=0)return BadRequest();
+        if(!ModelState.IsValid||before is <=0||search?.Length>100)return BadRequest();
         ViewData["ChooseProduct"]=chooseProduct;
-        try{return View(await products.CategoriesAsync(actor,before,ct));}
+        try{return View(await products.CategoriesAsync(actor,before,ct,search));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/categories/create")]
