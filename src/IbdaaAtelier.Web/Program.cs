@@ -84,14 +84,23 @@ app.UseStaticFiles(new StaticFileOptions
     OnPrepareResponse = context =>
         context.Context.Response.Headers["X-Content-Type-Options"] = "nosniff"
 });
+// Keep the public entry URL and existing login bookmark; all other retired routes are absent.
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path;
+    if ((HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method)) &&
+        (path == "/" || path == "/Auth/Login" || path == "/Auth/Login/"))
+    {
+        context.Response.Redirect(context.Request.PathBase + "/FreshAuth/Login");
+        return;
+    }
+    await next(context);
+});
 app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-foreach (var path in new[] { "/", "/Auth/Login" })
-    app.MapMethods(path, new[] { "GET", "HEAD" }, (HttpContext context) =>
-        Results.Redirect(context.Request.PathBase + "/FreshAuth/Login"));
 app.MapControllers();
 app.Run();
 
