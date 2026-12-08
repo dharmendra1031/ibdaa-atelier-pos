@@ -28,7 +28,7 @@ var cashier=await Login("ci-auth-cashier");
 var tailor=await Login("ci-auth-tailor");
 var id=await users.CreateUserAsync(owner,"CI-NEW-C","ci-new-cashier","CI new cashier",password,FreshRole.Cashier);
 var initial=await Login("ci-new-cashier");
-Require(initial.UserId==id && initial.Permissions==0 && initial.AuthVersion==1,"New staff defaults");
+Require(initial.UserId==id && initial.Permissions==FreshAuthorization.CashierDefault && initial.Grantable==0 && initial.AuthVersion==1,"New staff defaults");
 await Denied(()=>users.CreateUserAsync(admin,"CI-DENIED","ci-denied","CI denied",password,FreshRole.Cashier));
 await Denied(()=>users.CreateUserAsync(owner,"CI-DENIED","ci-denied","CI denied",password,FreshRole.Owner));
 await Denied(()=>users.CreateUserAsync(owner,"CI-DENIED","ci-denied","CI denied",password,FreshRole.Manager));
@@ -37,7 +37,14 @@ await Denied(()=>users.ChangePermissionsAsync(admin,owner.UserId,FreshPermission
 await Denied(()=>users.ChangePermissionsAsync(owner,owner.UserId,FreshPermission.All,0));
 await Denied(()=>users.ChangePermissionsAsync(owner,tailor.UserId,FreshPermission.ViewPricesPayments,0));
 await Denied(()=>users.ChangePermissionsAsync(admin,id,FreshPermission.CollectPayment,0));
-Require(await users.ChangePermissionsAsync(admin,id,FreshPermission.CreateOrder,0),"Admin scoped grant");
+Require(FreshProductService.CanBook(initial) && FreshProductService.CanCollect(initial) &&
+    FreshCustomerService.CanCreate(initial) && FreshProductService.CanPrintReceipt(initial) &&
+    FreshProductService.CanManageRegister(initial),"New cashier cannot bill immediately");
+Require(!FreshAuthorization.Can(initial,FreshPermission.ViewAllOrders) &&
+    !FreshAuthorization.Can(initial,FreshPermission.ManageUsers) &&
+    !FreshAuthorization.Can(initial,FreshPermission.ApproveRefund),"Cashier privilege escalation");
+await Denied(()=>users.ChangePermissionsAsync(admin,id,FreshPermission.CreateOrder,0));
+Require(await users.ChangePermissionsAsync(owner,id,FreshPermission.CreateOrder,0),"Owner narrows default grant");
 Require(!await auth.ValidateSessionAsync(initial),"Stale new staff session accepted");
 var updated=await Login("ci-new-cashier");
 Require(updated.AuthVersion==2 && updated.Permissions==FreshPermission.CreateOrder,"Grant/version mismatch");
@@ -55,7 +62,7 @@ foreach(var statement in new[]{"SELECT PasswordHash FROM dbo.Users","UPDATE dbo.
     try{await cmd.ExecuteNonQueryAsync();throw new InvalidOperationException("Forbidden SQL accepted");}
     catch(SqlException ex) when(ex.Number is 229 or 230){}
 }
-Console.WriteLine("USER MASTER SMOKE PASS: zero-permission staff, scoped delegation, eight-plus unauthorized mutations rejected, atomic session version, no-op stability, five SQL denials.");
+Console.WriteLine("USER MASTER SMOKE PASS: cashier billing defaults, scoped delegation, eight-plus unauthorized mutations rejected, atomic session version, no-op stability, five SQL denials.");
 
 // Account lifecycle: isolated credential, real SQL transaction and session validation.
 var lifecycle=new FreshAccountLifecycleService(Env("IBDAA_LIFECYCLE_CONNECTION"));

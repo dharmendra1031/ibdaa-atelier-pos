@@ -83,7 +83,7 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanOpenStaff(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0||id is <=0)return BadRequest();
-        try{ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct));}
+        try{ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["CanCreateCashier"]=FreshUserService.CanCreateStaff(actor,FreshRole.Cashier);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 
@@ -91,7 +91,7 @@ public sealed class FreshAuthController(FreshAuthenticationService auth,FreshAcc
     public async Task<IActionResult> CreateStaff(string? code,string? userName,string? name,string? password,FreshRole role,[FromServices] FreshUserService users,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshUserService.CanManageStaff(actor))return StatusCode(403);
+        if(actor is null||!FreshUserService.CanCreateStaff(actor,role))return StatusCode(403);
         if(!ModelState.IsValid||string.IsNullOrWhiteSpace(code)||string.IsNullOrWhiteSpace(userName)||string.IsNullOrWhiteSpace(name)||string.IsNullOrWhiteSpace(password))return BadRequest("Invalid employee fields.");
         try{var id=await users.CreateUserAsync(actor,code,userName,name,password,role,ct);return RedirectToAction(nameof(Staff),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}

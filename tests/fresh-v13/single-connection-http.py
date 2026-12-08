@@ -21,7 +21,7 @@ class Token(HTMLParser):
 opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
     urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 def request(path, data=None):
-    encoded = urllib.parse.urlencode(data).encode() if data is not None else None
+    encoded = urllib.parse.urlencode(data,doseq=True).encode() if data is not None else None
     try:
         response = opener.open(BASE + path, data=encoded, timeout=30)
     except urllib.error.HTTPError as error:
@@ -74,6 +74,39 @@ def form_token(path):
     parser.feed(body)
     assert parser.value, "Missing antiforgery token"
     return parser.value
+
+# Owner delegates only the standard cashier permissions to a new Admin.
+pw = os.environ["IBDAA_SINGLE_TEST_PASSWORD"]
+staff = "/FreshAuth/Staff"
+create = "/FreshAuth/CreateStaff"
+def create_staff(code, name, role):
+    status, headers, _ = request(create, {"code": code, "userName": name, "name": name,
+        "password": pw, "role": role, "__RequestVerificationToken": form_token(staff)})
+    assert status == 302 and headers.get("Location","").startswith(staff+"?id="), "Staff creation failed"
+    return headers["Location"]
+def switch_login(name):
+    global opener
+    opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+        urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+    status, headers, _ = request("/FreshAuth/Login", {"UserName": name, "Password": pw,
+        "__RequestVerificationToken": form_token("/FreshAuth/Login")})
+    assert status == 302 and headers.get("Location") == "/FreshAuth/Workspace", "New staff login failed"
+
+admin_detail = create_staff("CI-SINGLE-A","ci-single-admin",2)
+admin_id = int(urllib.parse.parse_qs(urllib.parse.urlsplit(admin_detail).query)["id"][0])
+default_bits = [2,4,8,16,32,128,256,1024,2048,4096]
+status, _, _ = request("/FreshAuth/SaveStaffPermissions", {"id": admin_id, "expectedVersion": 1,
+    "permissions": default_bits+[1048576,2097152], "grantable": default_bits,
+    "__RequestVerificationToken": form_token(admin_detail)})
+assert status == 302, "Owner delegation failed"
+switch_login("ci-single-admin")
+assert request(create, {"code":"CI-SINGLE-X","userName":"ci-single-denied","name":"denied",
+    "password":pw,"role":2,"__RequestVerificationToken":form_token(staff)})[0] == 403
+create_staff("CI-SINGLE-C","ci-single-cashier",4)
+switch_login("ci-single-cashier")
+assert request(staff)[0] == 403, "Cashier entered staff management"
+assert request("/FreshAuth/Pos/Register")[0] == 200, "New cashier register denied"
+print("PASS: scoped Admin creates new cashier; cashier logs in with billing rights and no manual grant.")
 
 customers = get_json("/FreshAuth/Pos/BookingCustomers?search=96598760001")
 products = get_json("/FreshAuth/Pos/BookingProducts?search=CI-READY")

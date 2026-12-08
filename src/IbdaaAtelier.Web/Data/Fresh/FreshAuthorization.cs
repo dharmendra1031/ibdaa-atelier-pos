@@ -26,6 +26,14 @@ public static class FreshAuthorization
     // Owner is the root permission authority; role and transaction guards still apply.
     public const FreshPermission ProposedOwnerMask=FreshPermission.All;
     public const FreshPermission CashierCeiling=(FreshPermission)40959L;
+    // Standard billing, own cash register and shop QC/handover; no all-order,
+    // financial-report, administrative, refund or permission-delegation grants.
+    public const FreshPermission CashierDefault=FreshPermission.ViewPricesPayments |
+        FreshPermission.ViewCustomerContact | FreshPermission.CreateOrder |
+        FreshPermission.EditUnconfirmedOrder | FreshPermission.CollectPayment |
+        FreshPermission.PerformQC | FreshPermission.ShopHandover |
+        FreshPermission.PrintCustomerReceipt | FreshPermission.ViewOwnRegister |
+        FreshPermission.ManageOwnRegister;
     public const FreshPermission TailorCeiling=(FreshPermission)24576L;
     // Conservative until owner approves expanded Admin financial scope. Manager remains disabled.
     public static FreshPermission Ceiling(FreshRole role) => role switch

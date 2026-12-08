@@ -105,6 +105,10 @@ public sealed class FreshUserService
         (actor.Role is FreshRole.Owner or FreshRole.Admin) &&
         FreshAuthorization.Can(actor,FreshPermission.ManageUsers) &&
         FreshAuthorization.Can(actor,FreshPermission.DelegatePermissions);
+    public static bool CanCreateStaff(FreshAuthIdentity actor,FreshRole role)=>
+        CanManageStaff(actor) && role is (FreshRole.Admin or FreshRole.Cashier or FreshRole.Tailor) ||
+        actor.Role==FreshRole.Admin && role==FreshRole.Cashier && CanDelegateStaff(actor) &&
+        (actor.Grantable & FreshAuthorization.CashierDefault)==FreshAuthorization.CashierDefault;
     public static bool CanOpenStaff(FreshAuthIdentity actor)=>CanManageStaff(actor)||CanDelegateStaff(actor);
 
     public async Task<FreshStaffPage> StaffAsync(FreshAuthIdentity session,int? before,int? selected,CancellationToken ct)
@@ -150,11 +154,11 @@ public sealed class FreshUserService
         await using var conn=await Open(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         var actor=await Load(conn,tx,session.UserId,ct);
-        if(actor!=session || actor.Role!=FreshRole.Owner || !FreshAuthorization.Can(actor,FreshPermission.ManageUsers))
+        if(actor!=session || !CanCreateStaff(actor,role))
             throw new UnauthorizedAccessException();
-        // All new staff start with zero permissions. No implicit role-based grant.
-        var id=await Insert(conn,tx,code,userName,name,hash,role,FreshPermission.None,FreshPermission.None,ct);
-        await Audit(conn,tx,actor.UserId,id,103,JsonSerializer.Serialize(new {Role=(byte)role,Permissions=0}),ct);
+        var permissions=role==FreshRole.Cashier?FreshAuthorization.CashierDefault:FreshPermission.None;
+        var id=await Insert(conn,tx,code,userName,name,hash,role,permissions,FreshPermission.None,ct);
+        await Audit(conn,tx,actor.UserId,id,103,JsonSerializer.Serialize(new {Role=(byte)role,Permissions=(long)permissions}),ct);
         await tx.CommitAsync(ct);
         return id;
     }
