@@ -10,7 +10,7 @@
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
     @if(ViewData["AlterationProposal"] is true){<div class="alert alert-info" data-alteration-draft="true">@(ar?"السعر مقترح وليس معتمداً. أدخل مدة العمل المتفق عليها قبل حفظ المسودة.":"Proposed price, not approved. Enter the agreed production duration before saving this inactive draft.")</div><p><a asp-action="AlterationReview">@(ar?"قائمة الخدمات":"Back to service review")</a></p>}
-    <form data-product-create="true" asp-action="Create" method="post" asp-antiforgery="true">
+    <form data-product-create="true" asp-action="Create" method="post" enctype="multipart/form-data" asp-antiforgery="true">
 
         <div asp-validation-summary="All" class="text-danger"></div>
         <div class="row g-3">
@@ -68,6 +68,9 @@
             <div class="col-md-4"><label>English</label><input name="Options[0].Name" class="form-control" required maxlength="100"/></div>
             <div class="col-md-4"><label>العربية</label><input name="Options[0].NameAr" class="form-control" required maxlength="100"/></div>
             <div class="col-auto"><button type="button" data-remove-row class="btn btn-outline-secondary">×</button></div></div></template>
+        <div class="mt-3"><label for="product-image">@(ar?"صورة المنتج (اختيارية)":"Product image (optional)")</label>
+        <input id="product-image" name="image" type="file" accept="image/webp,.webp" class="form-control"/>
+        <small class="text-secondary">WebP · 5 MB max</small></div>
         <label class="d-block mt-3"><input asp-for="Active"/> @(ar?"متاح للبيع":"Available for sale")</label>
         <button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ":"Save")</button>
         <a asp-action="@(service?"AlterationReview":master==1?"ReadyMade":master==2?"TailoringProducts":"Index")" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>

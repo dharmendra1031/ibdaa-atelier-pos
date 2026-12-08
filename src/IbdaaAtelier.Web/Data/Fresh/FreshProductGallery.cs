@@ -42,6 +42,15 @@ public sealed partial class FreshProductService
     }
     public async Task UploadDraftImageAsync(FreshAuthIdentity actor,int productId,byte[] bytes,string? directory,CancellationToken ct)
     {
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await Check(conn,tx,actor,ct);
+        await InsertProductImageAsync(conn,tx,actor,productId,bytes,directory,ct);
+        await tx.CommitAsync(ct);
+    }
+
+    private static async Task<string> InsertProductImageAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int productId,byte[] bytes,string? directory,CancellationToken ct)
+    {
         if(productId<=0||bytes.Length<20||bytes.Length>5*1024*1024||string.IsNullOrWhiteSpace(directory)||!System.IO.Path.IsPathFullyQualified(directory)||!Directory.Exists(directory))
             throw new ArgumentException("A configured image directory and WebP of at most 5 MB are required.");
         if(!bytes.AsSpan(0,4).SequenceEqual("RIFF"u8)||!bytes.AsSpan(8,4).SequenceEqual("WEBP"u8)||
@@ -88,10 +97,7 @@ public sealed partial class FreshProductService
         var filename="product-"+Guid.NewGuid().ToString("N")+".webp";
         var path=System.IO.Path.Combine(directory,filename);
         var relative="uploads/ibdaa-manual/"+filename;
-        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
-        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
-        await Check(conn,tx,actor,ct);
-        bool written=false,commitAttempted=false;
+        bool written=false,completed=false;
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshAddDraftImage",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -102,11 +108,10 @@ public sealed partial class FreshProductService
                 written=true;await output.WriteAsync(bytes,ct);await output.FlushAsync(ct);
             }
             await AuditCreate(conn,tx,actor,productId,110,4,"Product.DraftImageAdded",System.Text.Json.JsonSerializer.Serialize(new{imageId,relative}),ct);
-            // Do not remove a file when the outcome of commit is uncertain.
-            commitAttempted=true;await tx.CommitAsync(ct);
+            completed=true;return path;
         }
         catch(SqlException ex) when(ex.Number==52325){throw new ArgumentException("Image uploads are restricted to new inactive drafts.");}
-        finally{if(written&&!commitAttempted)File.Delete(path);}
+        finally{if(written&&!completed)File.Delete(path);}
     }
     public async Task<FreshGalleryImage?> GalleryImageAsync(FreshAuthIdentity actor,int productId,int imageId,CancellationToken ct)
     {

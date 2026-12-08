@@ -199,8 +199,8 @@ public sealed class ProductsController(FreshProductService products):Controller
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
-    [HttpPost("/products/create"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(FreshProductCreateForm form,CancellationToken ct,byte? masterType=null)
+    [HttpPost("/products/create"),ValidateAntiForgeryToken,RequestSizeLimit(6*1024*1024)]
+    public async Task<IActionResult> Create(FreshProductCreateForm form,[FromServices] IConfiguration configuration,[FromServices] IbdaaAtelier.Web.Services.ProductImageFiles files,CancellationToken ct,byte? masterType=null,IFormFile? image=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
@@ -221,12 +221,20 @@ public sealed class ProductsController(FreshProductService products):Controller
         if(!ModelState.IsValid)return View(form);
         try
         {
-            var id=await products.CreateProductAsync(actor,form,ct);
+            byte[]? bytes=null;
+            if(image is not null&&image.Length>0)
+            {
+                var (content,extension)=await files.ReadAsync(image,ct);
+                if(extension!=".webp")throw new ArgumentException("Choose a WebP image.");
+                bytes=content;
+            }
+            var id=await products.CreateProductAsync(actor,form,ct,bytes,configuration["FreshAuth:ImageDirectory"]);
             return RedirectToAction(nameof(Detail),new{id});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate product code or configuration / رمز المنتج أو الإعداد مكرر");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid product details, price, measurements or production duration / تحقق من بيانات المنتج والسعر والقياسات والمدة");}
+        catch(ArgumentException ex){ModelState.AddModelError("","Invalid product details / بيانات المنتج غير صالحة: "+ex.Message);}
+        catch(IOException){ModelState.AddModelError("","Image storage is unavailable / تخزين الصور غير متاح");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);
     }
