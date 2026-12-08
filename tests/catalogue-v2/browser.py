@@ -171,5 +171,91 @@ with sync_playwright() as pw:
     assert not errors, errors
     print("PASS: browser category create/edit, product create/edit, reusable options, category defaults, size chart, PNG upload and decoded preview")
     print("PASS: real POS product popup, size chart reload, image decode and invalid imported choice error")
+    # Use separate authenticated browser sessions and real saved V2 data.
+    def role_session(username):
+        session = browser.new_context(ignore_https_errors=True, viewport={"width": 1440, "height": 1000})
+        tab = session.new_page()
+        tab.on("pageerror", lambda e: errors.append(str(e)))
+        assert tab.goto(BASE + "/login").status == 200
+        token = tab.locator("#loginForm input[name=__RequestVerificationToken]").input_value()
+        result = session.request.post(BASE + "/login", form={
+            "UserName": username, "Password": os.environ["IBDAA_CATALOGUE_CI_LOGIN"],
+            "__RequestVerificationToken": token}, max_redirects=0)
+        assert result.status == 302, "Authentication failed: " + username
+        return session, tab
+
+    owner_ctx = ctx
+    cashier_ctx, cashier_tab = role_session("ci-cashier")
+    assert cashier_tab.goto(BASE + "/pos").status == 200
+    cashier_tab.locator("#customer-search").fill("+96555501235")
+    cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
+    expect(cashier_tab.locator("#selected-customer-name")).to_have_text("CI KW")
+    cashier_tab.locator("#product-search").fill("CI-ALTER")
+    cashier_tab.locator(".fresh-product-tile").filter(has_text="CI-ALTER").click()
+    expect(cashier_tab.locator("#add-line")).to_be_enabled()
+    cashier_tab.locator("#add-line").click()
+    expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
+    expect(cashier_tab.locator("#cart-delivery-date")).to_have_text(re.compile(r"^\d{4}-\d{2}-\d{2}$"), timeout=15000)
+    cashier_tab.locator("#preview-delivery").click()
+    expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
+    cashier_tab.locator("#checkout-method").select_option("2")
+    expected_total = cashier_tab.locator("#cart-total").inner_text()
+    expect(cashier_tab.locator("#checkout-amount")).to_have_value(expected_total)
+    expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000")
+    cashier_tab.locator("#checkout-reference").fill("CI-BROWSER-KNET")
+    # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
+    with cashier_ctx.expect_event("request", predicate=lambda r: "/pos/receipt-pdf?" in r.url, timeout=30000) as pdf_request:
+        with cashier_tab.expect_response(lambda r: "/payments/collect" in r.url, timeout=30000) as payment_response:
+            with cashier_tab.expect_response(lambda r: "/pos/book" in r.url and "confirmedQuote" in (r.request.post_data or ""), timeout=30000) as booking_response:
+                cashier_tab.locator("#book-submit").click()
+    assert booking_response.value.status == 200 and payment_response.value.status == 200
+    booking_data = booking_response.value.json()
+    assert payment_response.value.json()["outstanding"] == 0
+    invoice = booking_data["invoiceNumber"]
+    assert invoice.startswith("IBD-S-")
+    from urllib.parse import urlparse, parse_qs
+    pdf_query = parse_qs(urlparse(pdf_request.value.url).query)
+    assert pdf_query["paper"] == ["80mm"] and pdf_query["id"] == [str(booking_data["id"])]
+    assert pdf_request.value.frame.page != cashier_tab, "Invoice must open in a separate tab"
+    feedback = cashier_tab.locator("dialog.atelier-feedback")
+    expect(feedback).to_have_attribute("data-state", "success", timeout=15000)
+    feedback.get_by_role("button", name="OK", exact=True).click()
+    expect(cashier_tab).to_have_url(BASE + "/pos")
+    expect(cashier_tab.locator("#cart-lines tr")).to_have_count(0)
+    print("PASS: real Cashier POS order, automatic payment amount, saved payment, separate invoice request and unchanged POS route")
+
+    tailor_ctx, tailor_tab = role_session("ci-tailor-edited")
+    assert tailor_tab.goto(BASE + "/production").status == 200
+    row = tailor_tab.locator("tr[data-job-invoice]").filter(has_text=invoice)
+    expect(row).to_have_count(1)
+    row.get_by_role("link", name="Job card", exact=True).click()
+    job_url = tailor_tab.url
+    expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "1")
+    for stage in (2, 3, 4):
+        tailor_tab.locator("form[data-production-update] button").click()
+        expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", str(stage))
+    expect(tailor_tab.locator("form[data-qc]")).to_have_count(0)
+    expect(tailor_tab.locator("[data-labour-cost]")).to_have_count(0)
+    assert tailor_ctx.request.get(BASE + "/pos", max_redirects=0).status == 403
+    assert tailor_ctx.request.get(BASE + "/customers", max_redirects=0).status == 403
+    assert cashier_tab.goto(job_url).status == 200
+    cashier_tab.locator("form[data-qc] button[value=true]").click()
+    expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "5")
+    assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
+    handover = cashier_tab.locator("form[data-handover]")
+    handover.locator("input[name=confirmed]").check()
+    handover.locator("button").click()
+    expect(cashier_tab.locator("[data-order-status]")).to_have_attribute("data-order-status", "6")
+    print("PASS: assigned Tailor browser stages, Cashier QC and physical handover recording")
+
+    admin_ctx, admin_tab = role_session("ci-admin")
+    # This fixture intentionally has its delegated privileges revoked by the SQL test.
+    for restricted_path in ("/products", "/users", "/pos", "/customers"):
+        assert admin_ctx.request.get(BASE + restricted_path, max_redirects=0).status == 403, restricted_path
+    print("PASS: revoked Admin browser session cannot open restricted modules")
+    assert not errors, errors
+    admin_ctx.close()
+    tailor_ctx.close()
+    cashier_ctx.close()
     ctx.close()
     browser.close()
