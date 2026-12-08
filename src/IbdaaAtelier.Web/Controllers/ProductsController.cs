@@ -71,7 +71,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         try{await products.UpdateProductAsync(actor,form,ct);return fromAlterations?RedirectToAction(nameof(AlterationReview)):RedirectToAction(nameof(Detail),new{id=form.ProductId});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Product changed or unavailable. Reload / أعد تحميل الصفحة");}
-        catch(ArgumentException){ModelState.AddModelError("","Invalid names or prices / الاسم أو السعر غير صالح");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid names, prices or production time. Only unused inactive drafts can change duration / تحقق من الاسم والسعر والمدة؛ تعديل المدة للمسودات غير المستخدمة فقط");}
         catch(System.ComponentModel.DataAnnotations.ValidationException){ModelState.AddModelError("","Invalid product details");}
         return View(form);
     }
@@ -95,6 +95,34 @@ public sealed class ProductsController(FreshProductService products):Controller
         ViewData["ChooseProduct"]=chooseProduct;
         try{return View(await products.CategoriesAsync(actor,before,ct,search));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpGet("/categories/edit")]
+    public async Task<IActionResult> EditCategory(int id,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var row=await products.CategoryAsync(actor,id,ct);
+            if(row is null)return NotFound();
+            if(row.Active||row.Name==FreshProductService.AlterationCategoryName)return Conflict("Only unprotected inactive categories may be renamed.");
+            return View(new FreshCategoryEditForm{CategoryId=id,Name=row.Name,NameAr=row.NameAr,OriginalName=row.Name,OriginalNameAr=row.NameAr});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    [HttpPost("/categories/edit"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> EditCategory(FreshCategoryEditForm form,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
+        if(!ModelState.IsValid)return View(form);
+        try{await products.EditDraftCategoryAsync(actor,form,ct);return RedirectToAction(nameof(Categories));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshProductConflictException){Response.StatusCode=409;ModelState.AddModelError("","Category changed, protected or already active. Reload / الفئة تغيرت أو محمية أو نشطة");}
+        catch(FreshCatalogueDuplicateException){ModelState.AddModelError("","Duplicate category / فئة مكررة");}
+        catch(ArgumentException){ModelState.AddModelError("","Invalid category name / اسم الفئة غير صالح");}
+        return View(form);
     }
     [HttpGet("/categories/create")]
     public async Task<IActionResult> CreateCategory(int? parentId,CancellationToken ct,bool alteration=false)

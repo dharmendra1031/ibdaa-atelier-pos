@@ -11,6 +11,14 @@ public sealed class FreshCategoryCreateForm
     [Required,StringLength(100)] public string Name {get;set;}="";
     [Required,StringLength(100)] public string NameAr {get;set;}="";
 }
+public sealed class FreshCategoryEditForm
+{
+    [Range(1,int.MaxValue)] public int CategoryId {get;set;}
+    [Required,StringLength(100)] public string OriginalName {get;set;}="";
+    [Required,StringLength(100)] public string OriginalNameAr {get;set;}="";
+    [Required,StringLength(100)] public string Name {get;set;}="";
+    [Required,StringLength(100)] public string NameAr {get;set;}="";
+}
 public sealed class FreshProductCreateForm
 {
     [Range(1,int.MaxValue)] public int CategoryId {get;set;}

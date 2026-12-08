@@ -17,6 +17,8 @@ public sealed class FreshProductEditForm
     [Required,StringLength(150)] public string NameAr {get;set;}="";
     [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal RegularPrice {get;set;}
     [Range(typeof(decimal),"0.001","999999999999999.999")] public decimal? DiscountPrice {get;set;}
+    public bool ChangeDuration {get;set;}
+    [Range(1,32767)] public short? EstimatedMinutes {get;set;}
 }
 public sealed record FreshProductDetail(FreshProductRow Product,FreshProductEditForm Form,IReadOnlyList<FreshCatalogueOption> Options,IReadOnlyList<FreshCatalogueField> Fields,int ImageCount,int ChartCount,string? Guide);
 public sealed class FreshProductConflictException:Exception { }
@@ -82,7 +84,7 @@ public sealed partial class FreshProductService
         FreshProductRow row;FreshProductEditForm form;int category;string? guide;
         await using(var cmd=new SqlCommand("""
             SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,c.Name,p.ProductType,p.RegularPrice,p.DiscountPrice,p.IsActive,
-                p.RowVersion,p.CategoryId,g.Name
+                p.RowVersion,p.CategoryId,g.Name,p.EstimatedMinutes
             FROM dbo.Products p JOIN dbo.Categories c ON p.CategoryId=c.CategoryId AND p.CategoryType=c.CategoryType
             LEFT JOIN dbo.SizeGuides g ON g.SizeGuideId=p.SizeGuideId WHERE p.ProductId=@id;
             """,conn,tx))
@@ -91,7 +93,7 @@ public sealed partial class FreshProductService
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             if(!await rd.ReadAsync(ct))return null;
             row=Row(rd);category=rd.GetInt32(10);guide=rd.IsDBNull(11)?null:rd.GetString(11);
-            form=new(){ProductId=id,Name=row.Name,NameAr=row.NameAr,RegularPrice=row.Price,DiscountPrice=row.Discount,Version=Convert.ToBase64String((byte[])rd.GetValue(9))};
+            form=new(){ProductId=id,Name=row.Name,NameAr=row.NameAr,RegularPrice=row.Price,DiscountPrice=row.Discount,Version=Convert.ToBase64String((byte[])rd.GetValue(9)),ChangeDuration=!row.Active&&row.Type is 2 or 3,EstimatedMinutes=rd.IsDBNull(12)?null:rd.GetInt16(12)};
         }
         var options=new List<FreshCatalogueOption>();var fields=new List<FreshCatalogueField>();
         await using(var cmd=new SqlCommand("""
@@ -140,13 +142,16 @@ public sealed partial class FreshProductService
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await Check(conn,tx,actor,ct);
-        bool active;
-        await using(var state=new SqlCommand("SELECT IsActive FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@id AND RowVersion=@version",conn,tx))
+        bool active;byte type;short? oldMinutes;
+        await using(var state=new SqlCommand("SELECT IsActive,ProductType,EstimatedMinutes FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@id AND RowVersion=@version",conn,tx))
         {
             Id(state,"@id",form.ProductId);state.Parameters.Add("@version",SqlDbType.Binary,8).Value=version;
-            if(await state.ExecuteScalarAsync(ct) is not bool current)throw new FreshProductConflictException();
-            active=current;
+            await using var reader=await state.ExecuteReaderAsync(ct);
+            if(!await reader.ReadAsync(ct))throw new FreshProductConflictException();
+            active=reader.GetBoolean(0);type=reader.GetByte(1);oldMinutes=reader.IsDBNull(2)?null:reader.GetInt16(2);
         }
+        var changeDuration=form.ChangeDuration&&form.EstimatedMinutes!=oldMinutes;
+        if(changeDuration&&(active||type==1))throw new ArgumentException("Only inactive tailoring or alteration drafts can change duration.");
         await using var cmd=new SqlCommand("""
             UPDATE dbo.Products SET Name=@name,NameAr=@ar,RegularPrice=@price,DiscountPrice=@discount
             WHERE ProductId=@id AND RowVersion=@version;
@@ -158,13 +163,25 @@ public sealed partial class FreshProductService
         var price=cmd.Parameters.Add("@price",SqlDbType.Decimal);price.Precision=18;price.Scale=3;price.Value=form.RegularPrice;
         var sale=cmd.Parameters.Add("@discount",SqlDbType.Decimal);sale.Precision=18;sale.Scale=3;sale.Value=(object?)form.DiscountPrice??DBNull.Value;
         if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new FreshProductConflictException();
+        if(changeDuration)
+        {
+            try
+            {
+                await using var duration=new SqlCommand("dbo.FreshEditDraftDuration",conn,tx){CommandType=CommandType.StoredProcedure};
+                Id(duration,"@actor",actor.UserId);Id(duration,"@authVersion",actor.AuthVersion);Id(duration,"@product",form.ProductId);
+                duration.Parameters.Add("@minutes",SqlDbType.SmallInt).Value=(object?)form.EstimatedMinutes??DBNull.Value;
+                await duration.ExecuteNonQueryAsync(ct);
+            }
+            catch(SqlException ex) when(ex.Number==52380){throw new ArgumentException("Production time can only be changed for a draft with no booked orders.");}
+            catch(SqlException ex) when(ex.Number==52382){throw new UnauthorizedAccessException();}
+        }
         await using var audit=new SqlCommand("""
             INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
             VALUES(@actor,110,4,@id,@remark,@changes);
             """,conn,tx);
         Id(audit,"@actor",actor.UserId);audit.Parameters.Add("@id",SqlDbType.BigInt).Value=form.ProductId;
         audit.Parameters.Add("@remark",SqlDbType.NVarChar,200).Value=active?"Product.ActiveUpdate":"Product.DraftUpdate";
-        audit.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=JsonSerializer.Serialize(new {Name=name,NameAr=nameAr,form.RegularPrice,form.DiscountPrice,Active=active});
+        audit.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=JsonSerializer.Serialize(new {Name=name,NameAr=nameAr,form.RegularPrice,form.DiscountPrice,Active=active,EstimatedMinutes=changeDuration?form.EstimatedMinutes:oldMinutes});
         await audit.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);return true;
     }
@@ -234,6 +251,29 @@ public sealed partial class FreshProductService
         cmd.Parameters.Add("@remarks",SqlDbType.NVarChar,100).Value=remark;
         cmd.Parameters.Add("@changes",SqlDbType.NVarChar,4000).Value=json;
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+    public async Task EditDraftCategoryAsync(FreshAuthIdentity actor,FreshCategoryEditForm form,CancellationToken ct)
+    {
+        Validator.ValidateObject(form,new ValidationContext(form),true);
+        var name=RequiredName(form.Name);var ar=RequiredName(form.NameAr);
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await Check(conn,tx,actor,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshEditDraftCategory",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@authVersion",actor.AuthVersion);Id(cmd,"@category",form.CategoryId);
+            cmd.Parameters.Add("@oldName",SqlDbType.NVarChar,100).Value=form.OriginalName;
+            cmd.Parameters.Add("@oldAr",SqlDbType.NVarChar,100).Value=form.OriginalNameAr;
+            cmd.Parameters.Add("@name",SqlDbType.NVarChar,100).Value=name;
+            cmd.Parameters.Add("@ar",SqlDbType.NVarChar,100).Value=ar;
+            await cmd.ExecuteNonQueryAsync(ct);
+            await AuditCreate(conn,tx,actor,form.CategoryId,110,5,"Category.DraftUpdate",JsonSerializer.Serialize(new{Name=name,NameAr=ar}),ct);
+            await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==52381){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==52382){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 2601 or 2627){throw new FreshCatalogueDuplicateException();}
     }
     public async Task<int> CreateCategoryAsync(FreshAuthIdentity actor,FreshCategoryCreateForm form,CancellationToken ct)
     {
