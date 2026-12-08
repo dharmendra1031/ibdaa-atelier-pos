@@ -306,3 +306,73 @@ await Reject<FreshCustomerConflictException>(()=>customerService.UpdateAsync(act
 Check((await customerService.GetEditAsync(actor,bookingCustomer,ct))!.Mobile=="+971509876543","V2 customer country change normalized new mobile");
 Check((await pos.ReceiptAsync(actor,booking.Id,ct))!.Mobile=="+96555509999","Old invoice retains original customer mobile");
 Console.WriteLine("V2 GCC CUSTOMER ACCEPTANCE PASS");
+
+// Existing sales channels, payment and shipment workflows on the same fresh V2 database.
+var todayKuwait=DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
+var homeKey=Guid.NewGuid();
+var homeQuote=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],alterationCart,ct,channel:2,fulfillment:2,
+    area:"CI area",block:"1",street:"CI street",house:"1234",preview:true);
+Check(homeQuote.DeliveryDate==todayKuwait.AddDays(10)&&homeQuote.ShippingCharge==0m,"V2 Kuwait ten working days and free home shipping fixture");
+var homeOrder=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],alterationCart,ct,channel:2,fulfillment:2,
+    area:"CI area",block:"1",street:"CI street",house:"1234",confirmedQuote:homeQuote.Quote);
+Check(homeOrder.InvoiceNumber.StartsWith("IBD-H-"),"V2 home visit booking");
+var cashKey=Guid.NewGuid();
+await Reject<ArgumentException>(()=>pos.CollectAsync(cashier,cashKey,homeOrder.Id,2m,1,5m,null,ct),"Cash payment requires own open register");
+var openKey=Guid.NewGuid();
+await pos.RegisterAsync(cashier,1,openKey,null,25m,ct);
+await pos.RegisterAsync(cashier,1,openKey,null,25m,ct);
+var register=(await pos.RegisterAsync(cashier,0,null,null,null,ct))!;
+Check(register.Opening==25m&&register.Expected==25m&&register.ClosedUtc is null,"V2 cash register open and retry");
+await Reject<FreshBookingConflictException>(()=>pos.RegisterAsync(cashier,1,Guid.NewGuid(),null,25m,ct),"Duplicate open register rejected");
+await Reject<FreshBookingConflictException>(()=>pos.RegisterAsync(actor,2,Guid.NewGuid(),register.Id,25m,ct),"Cannot close another employee's register");
+var partial=await pos.CollectAsync(cashier,cashKey,homeOrder.Id,2m,1,5m,null,ct);
+Check(partial.Outstanding==homeOrder.GrandTotal-2m,"V2 partial cash payment");
+Check((await pos.CollectAsync(cashier,cashKey,homeOrder.Id,2m,1,5m,null,ct)).Replayed,"V2 cash payment retry");
+await Reject<ArgumentException>(()=>pos.CollectAsync(cashier,Guid.NewGuid(),homeOrder.Id,homeOrder.GrandTotal,3,null,"CI-OVERPAY",ct),"Overpayment rejected");
+var card=await pos.CollectAsync(cashier,Guid.NewGuid(),homeOrder.Id,partial.Outstanding,3,null,"CI-HOME-CARD",ct);
+Check(card.Outstanding==0m,"V2 remaining card payment");
+var homeReceipt=(await pos.ReceiptAsync(cashier,homeOrder.Id,ct))!;
+Check(homeReceipt.SalesChannel=="Home Visit"&&homeReceipt.VisitArea=="CI area"&&homeReceipt.Received==homeOrder.GrandTotal
+    &&homeReceipt.Payments.Single(p=>p.Method==1).Change==3m,"V2 home receipt and cash change");
+Check((await pos.RegisterAsync(cashier,0,null,null,null,ct))!.Expected==27m,"V2 cash reconciliation excludes card");
+var closeKey=Guid.NewGuid();
+await pos.RegisterAsync(cashier,2,closeKey,register.Id,26m,ct);
+await pos.RegisterAsync(cashier,2,closeKey,register.Id,26m,ct);
+var closed=(await pos.RegisterAsync(cashier,0,null,null,null,ct))!;
+Check(closed.ClosedUtc is not null&&closed.Expected==27m&&closed.Counted==26m,"V2 register close retains shortage and retry is safe");
+await Reject<UnauthorizedAccessException>(()=>pos.RegisterAsync(currentTailor,0,null,null,null,ct),"Tailor cannot view register");
+
+var webKey=Guid.NewGuid();
+var webQuote=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,
+    websiteRef:"CI-WEB-1",savedAddress:true,preview:true);
+Check(webQuote.DeliveryDate==todayKuwait.AddDays(14)&&webQuote.ShippingCharge==5m,"V2 GCC fourteen working days and configured shipping charge");
+var webOrder=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,
+    websiteRef:"CI-WEB-1",savedAddress:true,confirmedQuote:webQuote.Quote);
+Check(webOrder.InvoiceNumber.StartsWith("IBD-W-"),"V2 website order booking");
+await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],alterationCart,ct,
+    channel:3,fulfillment:2,websiteRef:"CI-WEB-1",savedAddress:true,preview:true),"Duplicate website reference rejected");
+var shipKey=Guid.NewGuid();
+await Reject<FreshBookingConflictException>(()=>pos.RecordShipmentAsync(actor,webOrder.Id,shipKey,"CI-CARRIER-1","CI-TRACK-1",1m,1,3m,ct),"Unpaid unfinished order cannot ship");
+await pos.CollectAsync(actor,Guid.NewGuid(),webOrder.Id,webOrder.GrandTotal,2,null,"CI-WEB-KNET",ct);
+await Reject<FreshBookingConflictException>(()=>pos.RecordShipmentAsync(actor,webOrder.Id,shipKey,"CI-CARRIER-1","CI-TRACK-1",1m,1,3m,ct),"Paid unfinished order cannot ship");
+var webJob=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==webOrder.InvoiceNumber);
+foreach(byte stage in new byte[]{2,3,4})
+{
+    await jobs.UpdateAsync(currentTailor,webJob.Id,webJob.Version,stage,ct);
+    webJob=(await jobs.ReadAsync(currentTailor,webJob.Id,null,ct)).Rows.Single();
+}
+await jobs.QualityCheckAsync(actor,webJob.Id,webJob.Version,true,null,ct);
+var shipPage=(await pos.ShipmentAsync(actor,webOrder.Id,ct))!;
+Check(shipPage.Country=="SA"&&shipPage.AllReady&&shipPage.Outstanding==0m&&shipPage.ShippingCharge==5m,"V2 paid QC-approved GCC shipment page");
+await pos.RecordShipmentAsync(actor,webOrder.Id,shipKey,"CI-CARRIER-1","CI-TRACK-1",1m,1,3m,ct);
+await pos.RecordShipmentAsync(actor,webOrder.Id,shipKey,"CI-CARRIER-1","CI-TRACK-1",1m,1,3m,ct);
+shipPage=(await pos.ShipmentAsync(actor,webOrder.Id,ct))!;
+Check(shipPage.Tracking=="CI-TRACK-1"&&shipPage.Status==3&&shipPage.OrderStatus==4,"V2 carrier details recorded and duplicate retry safe");
+await pos.SetShipmentStatusAsync(actor,webOrder.Id,shipPage.Version,4,"CI in transit",ct);
+shipPage=(await pos.ShipmentAsync(actor,webOrder.Id,ct))!;
+Check(shipPage.Status==4&&shipPage.OrderStatus==5,"V2 shipment in transit");
+await pos.SetShipmentStatusAsync(actor,webOrder.Id,shipPage.Version,6,"CI delivered",ct);
+shipPage=(await pos.ShipmentAsync(actor,webOrder.Id,ct))!;
+Check(shipPage.Status==6&&shipPage.OrderStatus==6,"V2 GCC delivered");
+await Reject<FreshBookingConflictException>(()=>pos.SetShipmentStatusAsync(actor,webOrder.Id,shipPage.Version,4,"CI invalid reopen",ct),"Delivered shipment cannot reopen");
+Console.WriteLine("V2 SALES CHANNEL REGISTER AND SHIPMENT ACCEPTANCE PASS");
