@@ -14,6 +14,7 @@
         ("Reports & audit","التقارير والتدقيق",new[]{15,16,17,26}),
         ("Administration","الإدارة",new[]{18,19,20,21})
     };
+    var search=ViewData["StaffSearch"] as string??"";
     var tailorMode=ViewData["TailorMode"] is true;
     var canDelegate=ViewData["CanDelegate"] is true;
     var canManageAccounts=ViewData["CanManageAccounts"] is true;
@@ -42,16 +43,21 @@
 @if(!canManageAccounts){
 <p data-staff-scope="delegated" class="small">@(ar?"يمكنك تعديل صلاحيات الموظفين ضمن التفويض الذي منحه المالك فقط.":"Manage only active Cashier and Tailor accounts whose existing permissions are within your delegated scope.")</p>
 }
-<section class="card staff-panel"><h2 class="h5 mb-3">@(ar?"قائمة الموظفين":"Employee list")</h2><label class="form-label" for="staff-search">@(ar?"بحث في الموظفين المعروضين":"Search listed staff")</label><input id="staff-search" type="search" class="form-control mb-2" data-filter-rows="tr[data-user]"/>
+<section class="card staff-panel"><h2 class="h5 mb-3">@(ar?"قائمة الموظفين":"Employee list")</h2><form method="get" asp-action="Staff" class="d-flex flex-wrap gap-2 mb-3" role="search">
+<input type="hidden" name="tailor" value="@(tailorMode?"true":"false")"/>
+<input id="staff-search" name="search" type="search" class="form-control flex-grow-1" style="max-width:420px" value="@search" maxlength="100" placeholder="@(ar?"الاسم أو الرمز أو اسم المستخدم أو الهاتف":"Name, code, username or mobile")" aria-label="@(ar?"بحث الموظفين":"Search employees")"/>
+<button class="btn btn-primary">@(ar?"بحث":"Search")</button>
+<a asp-action="Staff" asp-route-tailor="@tailorMode" class="btn btn-outline-secondary">@(ar?"مسح":"Clear")</a>
+</form>
 <div class="table-responsive"><table class="table table-hover align-middle staff-table">
-<thead><tr><th>@(ar?"اسم المستخدم":"Username")</th><th>@(ar?"الدور":"Role")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
-<tbody>@foreach(var row in Model.Rows){<tr data-user="@row.UserName"><td>@row.UserName</td><td>@RoleName(row.Role)</td><td><span class="staff-status @(row.Active?"staff-status-active":"")">@(row.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="Staff" asp-route-id="@row.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
+<thead><tr><th>@(ar?"الموظف":"Employee")</th><th>@(ar?"اسم المستخدم":"Username")</th><th>@(ar?"الدور":"Role")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
+<tbody>@foreach(var row in Model.Rows){<tr data-user="@row.UserName"><td><strong>@(ar&&!string.IsNullOrWhiteSpace(row.NameAr)?row.NameAr:row.Name)</strong><small class="d-block text-secondary">@row.EmployeeCode</small></td><td>@row.UserName</td><td>@RoleName(row.Role)</td><td><span class="staff-status @(row.Active?"staff-status-active":"")">@(row.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="Staff" asp-route-id="@row.Id" asp-route-search="@search" asp-route-tailor="@tailorMode">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
 </table></div>
-@if(Model.NextBefore.HasValue){<a asp-action="Staff" asp-route-before="@Model.NextBefore">@(ar?"المزيد":"Next page")</a>}
+@if(Model.NextBefore.HasValue){<a asp-action="Staff" asp-route-before="@Model.NextBefore" asp-route-search="@search" asp-route-tailor="@tailorMode">@(ar?"المزيد":"Next page")</a>}
 </section>
 @if(Model.Selected is {} target){
 <section class="card staff-panel" id="staff-access">
-<header class="staff-heading"><div><h2 class="h5 mb-1">@target.UserName</h2><span class="text-secondary">@RoleName(target.Role)</span></div><span class="staff-status @(target.Active?"staff-status-active":"")">@(target.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></header>
+<header class="staff-heading"><div><h2 class="h5 mb-1">@(ar&&!string.IsNullOrWhiteSpace(target.NameAr)?target.NameAr:target.Name)</h2><div class="small text-secondary">@target.UserName · @target.EmployeeCode</div><span class="text-secondary">@RoleName(target.Role)</span></div><span class="staff-status @(target.Active?"staff-status-active":"")">@(target.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></header>
 @if(target.Role==FreshRole.Tailor && (target.Permissions & FreshAuthorization.TailorCeiling)!=FreshAuthorization.TailorCeiling){<p class="alert alert-warning" data-tailor-permission-warning="true">@(ar?"امنح صلاحية عرض وتحديث الأعمال قبل تعيين طلبات جديدة لهذا الخياط.":"Grant both assigned-job permissions before this tailor can receive new bookings.")</p>}
 @if(target.Role==FreshRole.Tailor&&target.Active&&ViewData["CanManageTailors"] is true){<p><a asp-controller="Tailors" asp-action="Index" asp-route-id="@target.Id" data-configure-tailor="true" class="btn btn-outline-primary">@(ar?"إعداد مهارات وتقويم الخياط":"Configure tailor skills and calendar")</a></p>}
 @if(target.Active&&canDelegate){
@@ -102,5 +108,4 @@
 }
 <a asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>
 </section>
-<script src="~/js/fresh-list-filter.js" asp-append-version="true"></script>
 <script src="~/js/staff-permissions.js" asp-append-version="true" defer></script>

@@ -77,12 +77,12 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
     }
 
     [HttpGet("/users")]
-    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct,bool tailor=false)
+    public async Task<IActionResult> Staff(int? before,int? id,[FromServices] FreshUserService users,CancellationToken ct,bool tailor=false,string? search=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanOpenStaff(actor))return StatusCode(403);
-        if(!ModelState.IsValid||before is <=0||id is <=0)return BadRequest();
-        try{ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["CanCreateCashier"]=FreshUserService.CanCreateStaff(actor,FreshRole.Cashier);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct));}
+        if(!ModelState.IsValid||before is <=0||id is <=0||search?.Length>100)return BadRequest();
+        try{ViewData["StaffSearch"]=search?.Trim();ViewData["TailorMode"]=tailor&&FreshUserService.CanManageStaff(actor);ViewData["CanManageTailors"]=FreshProductService.CanManageTailors(actor);ViewData["CanDelegate"]=FreshUserService.CanDelegateStaff(actor);ViewData["CanManageAccounts"]=FreshUserService.CanManageStaff(actor);ViewData["CanCreateCashier"]=FreshUserService.CanCreateStaff(actor,FreshRole.Cashier);ViewData["EditableMask"]=actor.Role==FreshRole.Owner?FreshPermission.All:actor.Grantable;return View(await users.StaffAsync(actor,before,id,ct,search));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 

@@ -6,7 +6,7 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 // Restricted user administration shared by smoke tests and the authorized staff UI.
-public sealed record FreshStaffRow(int Id,string UserName,FreshRole Role,FreshPermission Permissions,FreshPermission Grantable,int Version,bool Active);
+public sealed record FreshStaffRow(int Id,string UserName,FreshRole Role,FreshPermission Permissions,FreshPermission Grantable,int Version,bool Active,string EmployeeCode="",string Name="",string? NameAr=null,string? Mobile=null);
 public sealed record FreshStaffPage(IReadOnlyList<FreshStaffRow> Rows,int? NextBefore,FreshStaffRow? Selected);
 public sealed class FreshStaffConflictException(string message="Employee changed; reload.") : Exception(message) { }
 
@@ -111,21 +111,25 @@ public sealed class FreshUserService
         (actor.Grantable & FreshAuthorization.CashierDefault)==FreshAuthorization.CashierDefault;
     public static bool CanOpenStaff(FreshAuthIdentity actor)=>CanManageStaff(actor)||CanDelegateStaff(actor);
 
-    public async Task<FreshStaffPage> StaffAsync(FreshAuthIdentity session,int? before,int? selected,CancellationToken ct)
+    public async Task<FreshStaffPage> StaffAsync(FreshAuthIdentity session,int? before,int? selected,CancellationToken ct,string? search=null)
     {
         if(bootstrap||!CanOpenStaff(session))throw new UnauthorizedAccessException();
+        search=search?.Trim()??"";
+        if(search.Length>100)throw new ArgumentException("Invalid employee search.");
+        var pattern="%"+search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
         await using var conn=await Open(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         if(await Load(conn,tx,session.UserId,ct)!=session)throw new UnauthorizedAccessException();
-        const string columns="UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive";
-        static FreshStaffRow Read(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),(FreshRole)rd.GetByte(2),(FreshPermission)rd.GetInt64(3),(FreshPermission)rd.GetInt64(4),rd.GetInt32(5),rd.GetBoolean(6));
+        const string columns="UserId,UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,EmployeeCode,Name,NameAr,Mobile";
+        static FreshStaffRow Read(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),(FreshRole)rd.GetByte(2),(FreshPermission)rd.GetInt64(3),(FreshPermission)rd.GetInt64(4),rd.GetInt32(5),rd.GetBoolean(6),rd.GetString(7),rd.GetString(8),rd.IsDBNull(9)?null:rd.GetString(9),rd.IsDBNull(10)?null:rd.GetString(10));
         const string scope="Role IN(2,4,5) AND (@owner=1 OR (Role IN(4,5) AND IsActive=1 AND ((PermissionMask | GrantablePermissionMask) & ~@grant)=0))";
         var rows=new List<FreshStaffRow>();
-        await using(var cmd=new SqlCommand($"SELECT TOP(51) {columns} FROM dbo.Users WHERE {scope} AND (@before IS NULL OR UserId<@before) ORDER BY UserId DESC",conn,tx))
+        await using(var cmd=new SqlCommand($"SELECT TOP(51) {columns} FROM dbo.Users WHERE {scope} AND (@before IS NULL OR UserId<@before) AND (UserName LIKE @pattern ESCAPE '~' OR Name LIKE @pattern ESCAPE '~' OR NameAr LIKE @pattern ESCAPE '~' OR EmployeeCode LIKE @pattern ESCAPE '~' OR Mobile LIKE @pattern ESCAPE '~') ORDER BY UserId DESC",conn,tx))
         {
             cmd.Parameters.Add("@owner",SqlDbType.Bit).Value=session.Role==FreshRole.Owner;
             cmd.Parameters.Add("@grant",SqlDbType.BigInt).Value=(long)session.Grantable;
             cmd.Parameters.Add("@before",SqlDbType.Int).Value=(object?)before??DBNull.Value;
+            cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,202).Value=pattern;
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))rows.Add(Read(rd));
         }
