@@ -89,7 +89,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         return await ProductWorkspaceAsync(actor,form.ProductId,true,fromAlterations,form,ct);
     }
 
-    private async Task<IActionResult> ProductWorkspaceAsync(FreshAuthIdentity actor,int id,bool editing,bool fromAlterations,FreshProductEditForm? submitted,CancellationToken ct,int photoOffset=0)
+    private async Task<IActionResult> ProductWorkspaceAsync(FreshAuthIdentity actor,int id,bool editing,bool fromAlterations,FreshProductEditForm? submitted,CancellationToken ct,int photoOffset=0,int? chartSizeId=null,bool chartRequested=false)
     {
         if(id<=0)return BadRequest();
         try
@@ -99,6 +99,7 @@ public sealed class ProductsController(FreshProductService products):Controller
             ViewData["EditingProduct"]=editing;
             ViewData["FromAlterations"]=fromAlterations&&detail.Product.Type==3;
             ViewData["ProductGallery"]=await products.GalleryAsync(actor,id,photoOffset,ct);
+            if(detail.Product.Type==2||chartRequested)ViewData["ProductChart"]=await products.ChartAsync(actor,id,chartSizeId,ct);
             return View("Detail",submitted is null?detail:detail with {Form=submitted});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -331,7 +332,7 @@ public sealed class ProductsController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManage(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
-        try{var page=await products.ChartAsync(actor,id,sizeId,ct);return page is null?NotFound():View(page);}
+        try{return await ProductWorkspaceAsync(actor,id,false,false,null,ct,chartSizeId:sizeId,chartRequested:true);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest("Invalid size or chart scope.");}
     }

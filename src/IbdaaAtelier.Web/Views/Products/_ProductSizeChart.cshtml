@@ -2,16 +2,15 @@
 @using System.Globalization
 @{
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-    ViewData["Title"]=ar?"جدول المقاسات":"Size chart";
     string Num(decimal? n)=>n?.ToString("0.00",CultureInfo.InvariantCulture)??"";
 }
-<section class="card p-3">
-    <h1 class="h3">@ViewData["Title"] — @(ar?Model.NameAr:Model.Name)</h1>
+<div class="border-top pt-3 mt-3" id="product-size-chart" data-product-chart="true">
+    <h2 class="h5">@(ar?"جدول المقاسات":"Size chart")</h2>
     <p>@(Model.Active?(ar?"للقراءة فقط":"Read only"):(ar?"مسودة — أدخل القيم بوحدة القياس المعروضة":"Draft — enter values in the displayed unit"))</p>
     @if(Model.Sizes.Count==0){<p>@(ar?"أضف مقاساً أولاً":"Add a size first")</p>}
     <div class="d-flex flex-wrap gap-2 mb-3">
         @foreach(var size in Model.Sizes){
-            <a data-size-id="@size.Id" asp-action="SizeChart" asp-route-id="@Model.ProductId" asp-route-sizeId="@size.Id" class="btn @(size.Id==Model.SizeId?"btn-primary":"btn-outline-secondary")">@(ar?size.NameAr:size.Name)</a>
+            <a data-size-id="@size.Id" asp-action="SizeChart" asp-route-id="@Model.ProductId" asp-route-sizeId="@size.Id" asp-fragment="product-size-chart" class="btn @(size.Id==Model.SizeId?"btn-primary":"btn-outline-secondary")">@(ar?size.NameAr:size.Name)</a>
         }
     </div>
     @if(Model.SizeId.HasValue){
@@ -26,11 +25,10 @@
                     <input type="hidden" name="MeasurementId" value="@field.Id"/>
                     <input type="hidden" name="ExpectedValue" value="@Num(field.Value)"/>
                     <input name="Value" type="number" step="0.01" min="0.01" max="9999999.99" required value="@Num(field.Value)" aria-label="@(ar?field.NameAr:field.Name)" class="form-control" dir="ltr"/>
-                    <button class="btn btn-outline-primary" type="submit">@(ar?"حفظ":"Save")</button>
+                    <button class="btn btn-outline-primary" type="submit">@(ar?"حفظ القيمة":"Save value")</button>
                 </form>
             }</td></tr>
         }</tbody></table></div>
         @if(Model.Fields.Count==0){<p>@(ar?"لا توجد قياسات رقمية":"No numeric measurements")</p>}
     }
-    <a asp-action="Detail" asp-route-id="@Model.ProductId">@(ar?"تفاصيل المنتج":"Product details")</a>
-</section>
+</div><!-- product-chart-end -->

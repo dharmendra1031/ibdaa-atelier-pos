@@ -503,9 +503,11 @@ print("CATALOGUE CONFIG HTTP PASS: numeric/category field, text/selection produc
 # Size chart writes: only numeric fields in the selected product/category and actual size.
 chart_path="/products/size-chart?id="+made_id
 s,_,body=req(owner_browser,chart_path)
-check(s==200 and "CI XL" in body and "CI_CHEST" in body and "CI Blue" not in body and "CI_NOTES" not in body and "CI_STYLE" not in body,"Chart scope mismatch")
-size_ids=re.findall(r'data-size-id="(\d+)"',body)
-measure_ids=re.findall(r'data-measure-id="(\d+)"',body)
+check(s==200 and 'data-product-workspace="true"' in body,"Chart must use the common product workspace")
+chart_body=body.split('data-product-chart="true"',1)[1].split('<!-- product-chart-end -->',1)[0]
+check("CI XL" in chart_body and "CI_CHEST" in chart_body and "CI Blue" not in chart_body and "CI_NOTES" not in chart_body and "CI_STYLE" not in chart_body,"Chart scope mismatch")
+size_ids=re.findall(r'data-size-id="(\d+)"',chart_body)
+measure_ids=re.findall(r'data-measure-id="(\d+)"',chart_body)
 check(len(size_ids)==1 and len(measure_ids)==1,"Chart fixture mapping mismatch")
 chart_form={"ProductId":made_id,"SizeId":size_ids[0],"MeasurementId":measure_ids[0],"ExpectedValue":"","Value":"102.25","__RequestVerificationToken":token(body)}
 for bad in ("0","181","29","100.001"):

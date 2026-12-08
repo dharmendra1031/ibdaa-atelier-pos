@@ -5,6 +5,7 @@
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     var editing=ViewData["EditingProduct"] is true;
     var gallery=ViewData["ProductGallery"] as FreshGalleryPage;
+    var chart=ViewData["ProductChart"] as FreshChartPage;
     var back=Model.Product.Type==1?"ReadyMade":Model.Product.Type==2?"TailoringProducts":"AlterationReview";
     string T(string en,string arabic)=>ar?arabic:en;
     ViewData["Title"]=editing?T("Edit product","تعديل المنتج"):T("Product details","تفاصيل المنتج");
@@ -72,9 +73,9 @@
                 </tbody></table></div>}
             </div>
         }
-        @if(Model.Product.Type==2){
-            <div class="border-top pt-3 mt-3 d-flex flex-wrap align-items-center gap-2"><h2 class="h5 mb-0">@T("Size chart","جدول المقاسات")</h2><span class="text-secondary">@Model.ChartCount @T("values","قيم")</span><a asp-action="SizeChart" asp-route-id="@Model.Product.Id" class="btn btn-sm btn-outline-primary">@T("Size chart","جدول المقاسات")</a></div>
-            @if(!string.IsNullOrWhiteSpace(Model.Guide)){<p class="mt-2">@Model.Guide</p>}
-        }
+    }
+    @if(chart is not null){
+        <partial name="_ProductSizeChart" model="chart"/>
+        @if(!string.IsNullOrWhiteSpace(Model.Guide)){<p class="mt-2">@Model.Guide</p>}
     }
 </section>
