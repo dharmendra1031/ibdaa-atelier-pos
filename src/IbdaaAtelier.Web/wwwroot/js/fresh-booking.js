@@ -160,18 +160,8 @@
  size.required=item.product.requireSize===true;size.value=item.sizeId||'';size.onchange=()=>loadItem(size.value,true);const sizeField=field(t('Size','المقاس'),size);sizeField.classList.add('fresh-item-option');sizeField.hidden=item.product.type===3;
  const color=document.createElement('select');color.id='line-colour';option(color,'',t('No colour','بدون لون'));if(item.product.type!==3){for(const x of item.options.filter(o=>o.type===2))option(color,x.id,name(x));}color.required=item.product.requireColour===true;const colourField=field(t('Colour','اللون'),color);colourField.classList.add('fresh-item-option');colourField.hidden=item.product.type===3;
  const q=document.createElement('input');q.type='number';q.id='line-qty';q.min=1;q.max=20;q.step=1;q.value=1;q.required=true;q.oninput=()=>{updateLineTotal();sync();};field(item.product.type===1?t('Quantity','الكمية'):t('Quantity (same measurements)','الكمية بنفس القياسات'),q).classList.add('fresh-item-option');
- if(item.product.type===2&&item.fields.length){
- const category=(item.product.category||'').toLowerCase(),arabicCategory=item.product.categoryAr||'';
- const guide=document.createElement('p');guide.className='fresh-measurement-guide small border rounded p-2 mb-0';guide.dataset.measurementReference='true';
- if(category.includes('moroccan')||arabicCategory.includes('مغربي'))guide.textContent=t('Moroccan reference: record chest, waist and hip as flat garment widths in centimeters. Verify the configured measurement unit; do not enter body circumference.','مرجع مغربي: سجّل عرض الصدر والخصر والورك للثوب مفروداً بالسنتيمتر. تحقق من الوحدة ولا تدخل محيط الجسم.');
- else if(category.includes('dishdasha')||arabicCategory.includes('دشداشة'))guide.textContent=t('Kuwaiti Dishdasha: confirm measurement unit and method before cutting; record the configured neck, stitching, pocket, kali, chest strip and button details where applicable.','الدشداشة الكويتية: تحقق من الوحدة والطريقة قبل القص؛ وسجّل تفاصيل الرقبة والخياطة والجيوب والكالي وشريط الصدر والأزرار حسب الحقول.');
- else guide.textContent=t('Confirm the garment measurement method and units with the customer. Use the configured product measurements.','تحقق من طريقة القياس ووحداته مع العميل واستخدم قياسات المنتج المحددة.');
- el('item-fields').append(guide);
- }
- const numeric=item.fields.filter(m=>m.type===1);
- const moroccan=item.product.type===2&&((item.product.category||'').toLowerCase().includes('moroccan')||(item.product.categoryAr||'').includes('مغربي'));
- // The Moroccan SRS identifies chest/waist/hip as a group, not every length.
- const commonFields=numeric.filter(m=>!moroccan||/\b(chest|waist|hip|hips)\b/i.test(m.name||'')||/صدر|خصر|ورك/.test(m.nameAr||''));
+ const numeric=item.fields.filter(m=>m.type===1&&m.methodPolicy!==0);
+ const commonFields=numeric.filter(m=>m.methodPolicy===3);
  const methodDetails=document.createElement('details');methodDetails.id='individual-methods';methodDetails.className='fresh-individual-methods';
  const methodSummary=document.createElement('summary');methodSummary.id='method-summary';methodDetails.append(methodSummary);
  const methodGrid=document.createElement('div');methodGrid.className='fresh-method-grid';methodDetails.append(methodGrid);
@@ -179,16 +169,18 @@
  if(commonFields.length){
  const common=document.createElement('select');common.id='common-method';
  option(common,'none',t('Not recorded','غير مسجلة'));option(common,'1',t('Body measurement','قياس الجسم'));option(common,'2',t('Flat garment measurement','قياس الثوب مفروداً'));option(common,'mixed',t('Mixed methods','طرق مختلفة'));common.options[3].disabled=true;
- const group=field(moroccan?t('Chest / waist / hip method','طريقة قياس الصدر والخصر والورك'):t('Common numeric measurement method','طريقة القياسات الرقمية المشتركة'),common);
+ const group=field(t('Common numeric measurement method','طريقة القياسات الرقمية المشتركة'),common);
  group.classList.add('fresh-common-method');
  const hint=document.createElement('small');hint.className='text-secondary d-block';hint.textContent=t('Sets the method only; entered values are not converted.','يحدد الطريقة فقط؛ لا يتم تحويل القيم المدخلة.');group.append(hint);
  common.onchange=()=>{for(const m of commonFields){const control=el('method-'+m.id);if(control)control.value=common.value==='none'?'':common.value;}refreshMethodSummary();};
  }
- for(const m of item.fields){const group=document.createElement('div');group.className='fresh-measurement-field';const notes=m.type===2&&/notes?|ملاحظات/i.test(m.name+' '+m.nameAr);if(notes)group.classList.add('fresh-item-notes');el('item-fields').append(group);const input=document.createElement(m.type===3?'select':notes?'textarea':'input');if(notes)input.rows=2;input.id='measurement-'+m.id;input.required=m.required;if(m.type===1){input.type='number';input.step='0.01';input.min=m.min??0;if(m.max!==null)input.max=m.max;input.value=m.suggested??'';}else if(m.type===3){option(input,'','—');for(const c of m.choices)option(input,c,c);}else input.maxLength=500;field(name(m)+' '+(m.unit||'')+(m.required?' *':''),input,group);
- if(m.type===1){const method=document.createElement('select');method.id='method-'+m.id;method.dataset.measurementMethod=String(m.id);
+ for(const m of item.fields){const group=document.createElement('div');group.className='fresh-measurement-field';const notes=m.type===2&&/notes?|ملاحظات/i.test(m.name+' '+m.nameAr);if(notes)group.classList.add('fresh-item-notes');el('item-fields').append(group);const input=document.createElement(m.type===3?'select':notes?'textarea':'input');if(notes)input.rows=2;input.id='measurement-'+m.id;input.required=m.required;if(m.type===1){input.type='number';input.step='0.01';input.min=m.min??0;if(m.max!==null)input.max=m.max;input.value=m.suggested??'';}else if(m.type===3){option(input,'','—');for(const c of m.choices)option(input,c.code,name(c));}else input.maxLength=500;field(name(m)+' '+(m.unit||'')+(m.required?' *':''),input,group);
+ if(m.type===1&&m.methodPolicy!==0){const method=document.createElement('select');method.id='method-'+m.id;method.dataset.measurementMethod=String(m.id);
  option(method,'',t('Not recorded / not applicable','غير مسجلة / لا تنطبق'));
  option(method,'1',t('Body measurement','قياس الجسم'));option(method,'2',t('Flat garment measurement','قياس الثوب مفروداً'));
   method.dataset.commonMethod=String(commonFields.some(f=>f.id===m.id));
+ if(m.methodPolicy===1||m.methodPolicy===2){method.value=String(m.methodPolicy);method.disabled=true;}
+ else method.required=m.required;
  method.onchange=refreshMethodSummary;
  field(name(m),method,methodGrid).classList.add('fresh-field-method');}
  }if(numeric.length)el('item-fields').append(methodDetails);refreshMethodSummary();updateLineTotal();sync();}
@@ -202,7 +194,7 @@
  if(itemLoading)return;
  const version=++loadVersion,id=products.value,previous=keep?item:null;
  const values=new Map(),methodsOpen=Boolean(previous&&el('individual-methods')?.open);
- if(previous){for(const m of previous.fields){const input=el('measurement-'+m.id);if(input&&(input.value!==String(m.suggested??'')||input.dataset.edited==='true'))values.set(input.id,input.value);const method=el('method-'+m.id);if(method)values.set(method.id,method.value);}for(const key of ['line-qty','line-colour']){const control=el(key);if(control)values.set(key,control.value);}}
+ if(previous){for(const m of previous.fields){const input=el('measurement-'+m.id);if(input&&(input.value!==String(m.suggested??'')||input.dataset.edited==='true'))values.set(input.id,input.value);const method=el('method-'+m.id);if(method&&!method.disabled)values.set(method.id,method.value);}for(const key of ['line-qty','line-colour']){const control=el(key);if(control)values.set(key,control.value);}}
  // Keep the current form intact until the replacement has loaded successfully.
  if(!previous){item=null;render();}
  const controls=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#item-fields textarea')).filter(x=>!x.disabled);
@@ -235,7 +227,7 @@
   if(Number(line.quotedPrice)!==Number(item.product.price))el('item-error').textContent=t('Price changed from ','تغير السعر من ')+Number(line.quotedPrice).toFixed(3)+' → '+Number(item.product.price).toFixed(3)+' KWD. '+t('Review before updating.','راجع السعر قبل التحديث.');
   el('line-qty').value=String(line.quantity);el('line-colour').value=line.colourId||'';
   const saved=new Map(line.measurements.map(m=>[m.id,m]));
-  for(const m of item.fields){const v=saved.get(m.id);const control=el('measurement-'+m.id);control.value=v?.value??'';control.dataset.edited='true';const method=el('method-'+m.id);if(method)method.value=v?.method??'';}
+  for(const m of item.fields){const v=saved.get(m.id);const control=el('measurement-'+m.id);control.value=v?.value??'';control.dataset.edited='true';const method=el('method-'+m.id);if(method&&!method.disabled)method.value=v?.method??'';}
 
 
   refreshMethodSummary();updateLineTotal();sync();
@@ -245,6 +237,7 @@
  el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading)return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value);
  if(!Number.isInteger(qty)||qty<1||qty>20){message(t('Enter a quantity from 1 to 20.','أدخل كمية من ١ إلى ٢٠'));return;}
+ if(item.fields.some(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value)){message(t('Select measurement method','اختر طريقة القياس'));return;}
  const measurements=item.fields.map(m=>{const value=el('measurement-'+m.id).value.trim(),method=m.type===1?el('method-'+m.id)?.value:'';
  return {id:m.id,value,...(method?{method:Number(method)}:{})};}).filter(m=>m.value);
  if(editingLine>=0&&Number(cart[editingLine].quotedPrice)!==Number(item.product.price)&&!window.confirm(t('Accept the changed item price?','هل توافق على سعر البند الجديد؟')))return;

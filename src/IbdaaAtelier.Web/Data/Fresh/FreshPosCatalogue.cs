@@ -6,7 +6,8 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshPosProduct(int Id,string Code,string Name,string NameAr,byte Type,decimal Price,int CategoryId=0,string? Category=null,string? CategoryAr=null,int? ImageId=null,bool RequireSize=false,bool RequireColour=false);
 public sealed record FreshPosCategory(int Id,string Name,string NameAr,byte Type);
 public sealed record FreshPosOption(int Id,byte Type,string Name,string NameAr);
-public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,string[] Choices,decimal? Suggested);
+public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,FreshPosChoice[] Choices,decimal? Suggested,byte MethodPolicy);
+public sealed record FreshPosChoice(string Code,string Name,string NameAr);
 public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId);
 public sealed partial class FreshProductService
 {
@@ -65,11 +66,10 @@ public sealed partial class FreshProductService
         await using(var rd=await cmd.ExecuteReaderAsync(ct))if(await rd.ReadAsync(ct))image=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
         await tx.CommitAsync(ct);return image;
     }
-    private static string[] ReadChoiceCodes(string json)
+    private static FreshPosChoice[] ReadChoices(string json)
     {
         using var doc=JsonDocument.Parse(json);
-        return doc.RootElement.EnumerateArray().Select(x=>x.GetProperty("code").GetString()
-            ??throw new InvalidOperationException("Invalid catalogue choice.")).ToArray();
+        return doc.RootElement.EnumerateArray().Select(x=>new FreshPosChoice(x.GetProperty("code").GetString()!,x.GetProperty("name").GetString()!,x.GetProperty("nameAr").GetString()!)).ToArray();
     }
     public async Task<FreshPosItem?> PosItemAsync(FreshAuthIdentity actor,int id,int? sizeId,CancellationToken ct)
     {
@@ -105,7 +105,7 @@ public sealed partial class FreshProductService
         if(options.Count(o=>o.Type==1)>200||options.Count(o=>o.Type==2)>200||sizeId.HasValue&&!options.Any(o=>o.Id==sizeId&&o.Type==1))throw new ArgumentException("Invalid option.");
         var fields=new List<FreshPosField>();
         await using(var cmd=new SqlCommand("""
-            SELECT TOP(201) m.MeasurementId,m.Name,m.NameAr,m.InputType,pm.Unit,pm.MinValue,pm.MaxValue,pm.IsRequired,pm.ChoicesJson,v.Value
+            SELECT TOP(201) m.MeasurementId,m.Name,m.NameAr,m.InputType,pm.Unit,pm.MinValue,pm.MaxValue,pm.IsRequired,pm.ChoicesJson,v.Value,pm.MethodPolicy
             FROM dbo.ProductMeasurements pm JOIN dbo.Measurements m ON m.MeasurementId=pm.MeasurementId
             LEFT JOIN dbo.SizeChartValues v ON v.ProductId=pm.ProductId AND v.SizeId=@size AND v.MeasurementId=pm.MeasurementId
             WHERE pm.ProductId=@id AND pm.IsActive=1 AND m.IsActive=1
@@ -117,8 +117,8 @@ public sealed partial class FreshProductService
             while(await rd.ReadAsync(ct))
                 fields.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3),rd.IsDBNull(4)?null:rd.GetString(4),
                     rd.IsDBNull(5)?null:rd.GetDecimal(5),rd.IsDBNull(6)?null:rd.GetDecimal(6),rd.GetBoolean(7),
-                    rd.IsDBNull(8)?[]:ReadChoiceCodes(rd.GetString(8)),
-                    rd.IsDBNull(9)?null:rd.GetDecimal(9)));
+                    rd.IsDBNull(8)?[]:ReadChoices(rd.GetString(8)),
+                    rd.IsDBNull(9)?null:rd.GetDecimal(9),rd.GetByte(10)));
         }
         if(fields.Count>200)throw new ArgumentException("Too many fields.");
         await tx.CommitAsync(ct);return new(product,options,fields,sizeId);

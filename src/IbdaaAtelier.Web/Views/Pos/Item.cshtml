@@ -25,7 +25,7 @@
 <label for="m-@m.Id">@(ar?m.NameAr:m.Name) @m.Unit @(m.Required?"*":"")</label>
 @if(m.Type==1){<input id="m-@m.Id" class="form-control" type="number" step="0.01" min="@Num(m.Min)" max="@Num(m.Max)" value="@Num(m.Suggested)" required="@m.Required" dir="ltr"/>}
 else if(m.Type==2){<input id="m-@m.Id" class="form-control" maxlength="500" required="@m.Required"/>}
-else{<select id="m-@m.Id" class="form-select" required="@m.Required"><option value="">—</option>@foreach(var choice in m.Choices){<option>@choice</option>}</select>}
+else{<select id="m-@m.Id" class="form-select" required="@m.Required"><option value="">—</option>@foreach(var choice in m.Choices){<option value="@choice.Code">@(ar?choice.NameAr:choice.Name)</option>}</select>}
 </div>}
 </div>
 <p class="alert alert-info mt-3">@(ar?"هذه معاينة فقط. افتح الطلب الجديد لإدخال القياسات النهائية والحفظ.":"This is a preview. Open a new order to enter final measurements and book the order.")</p>

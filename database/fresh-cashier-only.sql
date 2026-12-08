@@ -1,7 +1,5 @@
--- IBDAA fresh schema: replace billing device assignments with authenticated users.
--- Run in the existing IBDAA fresh database, after a backup and while billing is stopped.
--- Preserves order, cash session, financial transaction and background job rows.
--- This script is transactional; it does not reset or reseed the database.
+-- Application V2 operational procedures; install only against the fresh V2 schema.
+-- No legacy table migration or compatibility layer.
 SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
@@ -11,43 +9,16 @@ SET ARITHABORT ON;
 SET NUMERIC_ROUNDABORT OFF;
 SET XACT_ABORT ON;
 SET NOCOUNT ON;
-
-IF OBJECT_ID(N'dbo.Orders',N'U') IS NULL OR OBJECT_ID(N'dbo.CashRegisterSessions',N'U') IS NULL
-   OR OBJECT_ID(N'dbo.BackgroundJobs',N'U') IS NULL OR COL_LENGTH(N'dbo.Orders',N'CashierId') IS NULL
-   OR COL_LENGTH(N'dbo.CashRegisterSessions',N'OpenedByUserId') IS NULL
+IF COL_LENGTH(N'dbo.Products',N'ProductionMinutes') IS NULL
+   OR OBJECT_ID(N'dbo.ProductMeasurements',N'U') IS NULL
+   OR OBJECT_ID(N'dbo.ProductSizes',N'U') IS NULL
+   OR OBJECT_ID(N'dbo.ProductColours',N'U') IS NULL
+   OR OBJECT_ID(N'dbo.Orders',N'U') IS NULL
+   OR OBJECT_ID(N'dbo.CashRegisterSessions',N'U') IS NULL
    OR COL_LENGTH(N'dbo.Users',N'AuthVersion') IS NULL
-    THROW 54000,'Select the IBDAA fresh application database.',1;
+    THROW 54000,'Select the V2 application database.',1;
 BEGIN TRY
  BEGIN TRANSACTION;
- IF OBJECT_ID(N'dbo.PosTerminals',N'U') IS NOT NULL
- BEGIN
-   IF EXISTS(SELECT OpenedByUserId FROM dbo.CashRegisterSessions WITH(UPDLOCK,HOLDLOCK)
-             WHERE ClosedAtUtc IS NULL GROUP BY OpenedByUserId HAVING COUNT(*)>1)
-      THROW 54001,'A cashier has multiple open cash registers; reconcile them before upgrade.',1;
-   IF EXISTS(SELECT 1 FROM sys.foreign_keys
-      WHERE referenced_object_id=OBJECT_ID(N'dbo.PosTerminals')
-      AND parent_object_id NOT IN(OBJECT_ID(N'dbo.Orders'),OBJECT_ID(N'dbo.CashRegisterSessions'),OBJECT_ID(N'dbo.BackgroundJobs')))
-      THROW 54002,'Unexpected billing-device relationship; migration stopped.',1;
-   DECLARE @drop nvarchar(max)=N'';
-   SELECT @drop=@drop+N'ALTER TABLE '+QUOTENAME(OBJECT_SCHEMA_NAME(parent_object_id))+N'.'+
-     QUOTENAME(OBJECT_NAME(parent_object_id))+N' DROP CONSTRAINT '+QUOTENAME(name)+N';'
-   FROM sys.foreign_keys WHERE referenced_object_id=OBJECT_ID(N'dbo.PosTerminals');
-   EXEC sys.sp_executesql @drop;
-   DROP INDEX IF EXISTS UX_Register_Open ON dbo.CashRegisterSessions;
-   DROP INDEX IF EXISTS IX_Jobs_Print ON dbo.BackgroundJobs;
-   ALTER TABLE dbo.BackgroundJobs DROP CONSTRAINT CK_Jobs_Type;
-   ALTER TABLE dbo.Orders DROP COLUMN TerminalId;
-   ALTER TABLE dbo.CashRegisterSessions DROP COLUMN TerminalId;
-   ALTER TABLE dbo.BackgroundJobs DROP COLUMN TerminalId;
-   ALTER TABLE dbo.BackgroundJobs WITH CHECK ADD CONSTRAINT CK_Jobs_Type CHECK (
-      (JobType=1 AND OrderItemId IS NULL) OR (JobType=2 AND OrderItemId IS NOT NULL) OR JobType=3);
-   CREATE UNIQUE INDEX UX_Register_Open ON dbo.CashRegisterSessions(OpenedByUserId) WHERE ClosedAtUtc IS NULL;
-   DROP TABLE dbo.PosTerminals;
- END;
- IF COL_LENGTH(N'dbo.Orders',N'TerminalId') IS NOT NULL
-    OR COL_LENGTH(N'dbo.CashRegisterSessions',N'TerminalId') IS NOT NULL
-    OR COL_LENGTH(N'dbo.BackgroundJobs',N'TerminalId') IS NOT NULL
-    THROW 54003,'Unexpected remaining device columns.',1;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
  @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL
 AS
@@ -108,11 +79,13 @@ BEGIN
  CROSS APPLY OPENJSON(j.[value]) WITH(productId int,quantity int,sizeId int,colourId int,quotedPrice decimal(18,3),measurements nvarchar(max) AS JSON) x;
  IF (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
  THROW 52501,''Invalid cart'',1;
- IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId AND c.CategoryType=p.CategoryType
+ IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
  WHERE p.ProductId IS NULL OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
  OR (p.ProductType=3 AND (l.sizeId IS NOT NULL OR l.colourId IS NOT NULL))
- OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.sizeId AND OptionType=1 AND IsActive=1))
- OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductOptions WHERE ProductId=l.product AND OptionId=l.colourId AND OptionType=2 AND IsActive=1)))
+ OR (p.RequireSize=1 AND l.sizeId IS NULL)
+  OR (p.RequireColour=1 AND l.colourId IS NULL)
+  OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId WHERE ps.ProductId=l.product AND ps.SizeId=l.sizeId AND ps.IsActive=1 AND s.IsActive=1))
+ OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductColours pc JOIN dbo.Colours c ON c.ColourId=pc.ColourId WHERE pc.ProductId=l.product AND pc.ColourId=l.colourId AND pc.IsActive=1 AND c.IsActive=1)))
  THROW 52501,''Product or price changed; reload cart'',1;
  DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
  IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],''$.id'')) IS NULL OR JSON_VALUE(j.[value],''$.value'') IS NULL OR LEN(JSON_VALUE(j.[value],''$.value''))>500)
@@ -123,12 +96,14 @@ BEGIN
  THROW 52501,''Invalid measurement method'',1;
  INSERT @values SELECT l.n,CONVERT(int,JSON_VALUE(j.[value],''$.id'')),LTRIM(RTRIM(JSON_VALUE(j.[value],''$.value''))),TRY_CONVERT(tinyint,JSON_VALUE(j.[value],''$.method'')) FROM @lines l CROSS APPLY OPENJSON(l.measurements) j;
  IF EXISTS(SELECT 1 FROM @values v JOIN @lines l ON l.n=v.n JOIN dbo.Products p ON p.ProductId=l.product
- LEFT JOIN dbo.MeasurementDefinitions m ON m.MeasurementId=v.id AND m.IsActive=1 AND (m.ProductId=p.ProductId OR (m.ProductId IS NULL AND m.CategoryId=p.CategoryId))
- WHERE m.MeasurementId IS NULL OR v.val=N'''' OR (v.method IS NOT NULL AND (m.InputType<>1 OR v.method NOT IN(1,2))) OR
+ LEFT JOIN dbo.ProductMeasurements m ON m.MeasurementId=v.id AND m.ProductId=p.ProductId AND m.IsActive=1
+  LEFT JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId AND md.IsActive=1
+ WHERE md.MeasurementId IS NULL OR v.val=N'''' OR (v.method IS NOT NULL AND (m.InputType<>1 OR v.method NOT IN(1,2))) OR
+  (m.InputType=1 AND ((m.MethodPolicy=0 AND v.method IS NOT NULL) OR (m.MethodPolicy IN(1,2) AND ISNULL(v.method,0)<>m.MethodPolicy) OR (m.MethodPolicy=3 AND v.method IS NULL))) OR
  (m.InputType=1 AND (TRY_CONVERT(decimal(9,2),v.val) IS NULL OR TRY_CONVERT(decimal(38,10),v.val) IS NULL OR TRY_CONVERT(decimal(38,10),v.val)<>TRY_CONVERT(decimal(9,2),v.val) OR TRY_CONVERT(decimal(9,2),v.val)<0 OR TRY_CONVERT(decimal(9,2),v.val)<m.MinValue OR TRY_CONVERT(decimal(9,2),v.val)>m.MaxValue))
- OR (m.InputType=3 AND NOT EXISTS(SELECT 1 FROM OPENJSON(m.OptionsJson) WHERE [type]=1 AND [value] COLLATE Latin1_General_100_BIN2=v.val COLLATE Latin1_General_100_BIN2)))
+ OR (m.InputType=3 AND NOT EXISTS(SELECT 1 FROM OPENJSON(m.ChoicesJson) WITH(code nvarchar(40) ''$.code'') AS choice WHERE choice.code COLLATE Latin1_General_100_BIN2=v.val COLLATE Latin1_General_100_BIN2)))
  THROW 52501,''Invalid or foreign measurement'',1;
- IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product JOIN dbo.MeasurementDefinitions m ON m.IsActive=1 AND m.IsRequired=1 AND (m.ProductId=p.ProductId OR (m.ProductId IS NULL AND m.CategoryId=p.CategoryId))
+ IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product JOIN dbo.ProductMeasurements m ON m.IsActive=1 AND m.IsRequired=1 AND m.ProductId=p.ProductId JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId AND md.IsActive=1
  WHERE NOT EXISTS(SELECT 1 FROM @values v WHERE v.n=l.n AND v.id=m.MeasurementId))
  THROW 52501,''Required measurement missing'',1;
  DECLARE @subtotal decimal(18,3)=(SELECT SUM(COALESCE(p.DiscountPrice,p.RegularPrice)*l.qty) FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product),@total decimal(18,3);
@@ -158,7 +133,7 @@ BEGIN
  WHILE @n<(SELECT COUNT(*) FROM @lines)
  BEGIN
    SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId FROM @lines WHERE n=@n;
-   SELECT @category=CategoryId,@type=ProductType,@estimated=EstimatedMinutes FROM dbo.Products WHERE ProductId=@product;
+   SELECT @category=CategoryId,@type=ProductType,@estimated=ProductionMinutes FROM dbo.Products WHERE ProductId=@product;
    SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @due=@baseline;
    DELETE @best;
    IF @type IN(2,3)
@@ -225,12 +200,12 @@ BEGIN
    SELECT @tailor=tailor,@bestWork=work,@due=due FROM @schedule WHERE n=@n;
    INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,SizeOptionId,ColorOptionId,SizeName,SizeNameAr,ColorName,ColorNameAr,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate)
    SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,COALESCE(p.DiscountPrice,p.RegularPrice),COALESCE(p.DiscountPrice,p.RegularPrice)*@qty,@tailor,@bestWork,@due
-   FROM dbo.Products p LEFT JOIN dbo.ProductOptions s ON s.OptionId=@size LEFT JOIN dbo.ProductOptions c ON c.OptionId=@colour WHERE p.ProductId=@product;
+   FROM dbo.Products p LEFT JOIN dbo.Sizes s ON s.SizeId=@size LEFT JOIN dbo.Colours c ON c.ColourId=@colour WHERE p.ProductId=@product;
    SET @item=SCOPE_IDENTITY();
    IF @type=1 UPDATE dbo.OrderItems SET ProductionStatus=5 WHERE OrderItemId=@item;
    INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,InputType,NumericValue,TextValue)
-   SELECT @item,m.MeasurementId,m.Name,m.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,v.method,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
-   FROM @values v JOIN dbo.MeasurementDefinitions m ON m.MeasurementId=v.id WHERE v.n=@n;
+   SELECT @item,m.MeasurementId,md.Name,md.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,v.method,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
+   FROM @values v JOIN dbo.ProductMeasurements m ON m.MeasurementId=v.id AND m.ProductId=@product JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId WHERE v.n=@n;
    INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes) SELECT @item,tailor,day,minutes FROM @planned WHERE n=@n;
    SET @n+=1;
  END;
