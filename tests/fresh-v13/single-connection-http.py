@@ -113,7 +113,8 @@ products = get_json("/pos/booking-products?search=CI-READY")
 assert len(customers) == 1 and len(products) == 1
 product = products[0]
 item_path = "/pos/booking-item?id=" + str(product["id"])
-assert get_json(item_path)["readyStock"] == 1
+assert get_json(item_path)["product"]["id"] == product["id"]
+assert "readyStock" not in get_json(item_path)
 line = {"productId": product["id"], "quantity": 1, "sizeId": None, "colourId": None,
         "quotedPrice": float(product["price"]), "measurements": []}
 form = {"customerId": customers[0]["id"], "requestKey": str(uuid.uuid4()),
@@ -127,8 +128,8 @@ assert order["id"] > 0 and order["invoiceNumber"] and not order["replayed"]
 assert order["grandTotal"] == product["price"] and order["grandTotal"] > 0
 replay = post_json(book, form)
 assert replay["id"] == order["id"] and replay["replayed"]
-assert get_json(item_path)["readyStock"] == 0
-assert request(book, dict(form, requestKey=str(uuid.uuid4()), preview="true"))[0] == 400
+assert "readyStock" not in get_json(item_path)
+assert post_json(book, dict(form, requestKey=str(uuid.uuid4()), preview="true"))["quote"], "Repeat ready-made sale must not depend on inventory"
 
 payment_page = "/payments?invoice=" + urllib.parse.quote(order["invoiceNumber"])
 payment = {"requestKey": str(uuid.uuid4()), "orderId": order["id"],
@@ -147,7 +148,7 @@ status, _, body = request("/pos/receipt?id=" + str(order["id"]))
 assert status == 200 and order["invoiceNumber"] in body
 status, _, body = request("/orders?search=" + urllib.parse.quote(order["invoiceNumber"]))
 assert status == 200 and order["invoiceNumber"] in body
-print("PASS: single-account booking, stock decrement, replay safety, KNET settlement, receipt and order readback.")
+print("PASS: single-account booking without inventory, replay safety, KNET settlement, receipt and order readback.")
 
 # Missing historical encryption key cannot stop ordinary customer creation;
 # it must fail closed for new Oman National ID collection.
