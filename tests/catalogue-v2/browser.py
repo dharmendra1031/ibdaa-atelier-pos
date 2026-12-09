@@ -331,6 +331,10 @@ with sync_playwright() as pw:
     with cashier_tab.expect_response(lambda r: "/pos/import-website-pdf" in r.url) as invalid_pdf:
         cashier_tab.locator("#website-pdf-file").set_input_files({"name":"invalid.pdf","mimeType":"application/pdf","buffer":b"not a PDF"})
     assert invalid_pdf.value.status==400
+    expect(cashier_tab.locator("#pdf-import-dialog")).to_be_visible()
+    expect(cashier_tab.locator("#pdf-import-close")).to_be_visible()
+    cashier_tab.locator("#pdf-import-close").click()
+    expect(cashier_tab.locator("#pdf-import-dialog")).not_to_be_visible()
     expect(cashier_tab.locator("#import-website-pdf")).to_be_enabled()
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(0)
     cashier_tab.locator("#customer-search").fill("")

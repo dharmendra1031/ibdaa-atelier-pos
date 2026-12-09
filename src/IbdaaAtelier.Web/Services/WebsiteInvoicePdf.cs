@@ -45,7 +45,7 @@ public static class WebsiteInvoicePdf
     }
     private static string Reverse(string s)=>new(s.Reverse().ToArray());
     private static bool Arabic(string s)=>s.Any(c=>c is >= '\u0600' and <= '\u06ff');
-    private static ArgumentException Invalid()=>new("Unsupported website invoice format.");
+    private static FormatException Invalid(string stage="format")=>new(stage);
     private static decimal Amount(string s)
     {
         var m=Regex.Match(s,@"(?<!\d)(\d+\.\d{3})KD",RegexOptions.IgnoreCase);
@@ -56,10 +56,10 @@ public static class WebsiteInvoicePdf
     private static string Address(List<Row> rows,string label,bool optional=false)
     {
         var matches=rows.Where(r=>r.Compact(0,.49).StartsWith(label+":",StringComparison.OrdinalIgnoreCase)).ToArray();
-        if(matches.Length!=1){if(optional&&matches.Length==0)return "";throw Invalid();}
+        if(matches.Length!=1){if(optional&&matches.Length==0)return "";throw Invalid("address");}
         var row=matches[0];var value=row.Compact(0,.49)[(label.Length+1)..];
         if(Arabic(value))value=Reverse(value);
-        if(value.Length==0&&!optional)throw Invalid();
+        if(value.Length==0&&!optional)throw Invalid("address");
         return value;
     }
 
@@ -76,7 +76,8 @@ public static class WebsiteInvoicePdf
             Row? current=null;
             var glyphs=page.Letters.Where(l=>Clean(l.Value).Length>0).Select(l=>
             {
-                var left=(double)l.BoundingBox.BottomLeft.X;var right=(double)l.BoundingBox.TopRight.X;
+                // Type3 fonts can have a font-wide bounding box. Use the actual text advance instead.
+                var left=Math.Min((double)l.StartBaseLine.X,(double)l.EndBaseLine.X);var right=Math.Max((double)l.StartBaseLine.X,(double)l.EndBaseLine.X);
                 return new Glyph(l.Value,(left+right)/2,(double)l.StartBaseLine.Y,left,right);
             }).OrderByDescending(g=>g.Y);
             foreach(var g in glyphs)
@@ -86,23 +87,23 @@ public static class WebsiteInvoicePdf
             }
         }
         var references=rows.SelectMany(r=>Regex.Matches(r.Compact(),@"IBD-\d{4}-\d+").Cast<Match>().Select(m=>m.Value)).Distinct().ToArray();
-        if(references.Length!=1)throw Invalid();
+        if(references.Length!=1)throw Invalid("reference");
         var bill=rows.FindIndex(r=>Has(r,"BILLTO"));var ship=rows.FindIndex(r=>Has(r,"SHIPPINGADDRESS"));
         var itemsStart=rows.FindIndex(r=>Has(r,"ITEMS"));var subtotal=rows.FindIndex(r=>Has(r,"Subtotal"));
-        if(bill<0||ship<=bill||itemsStart<=ship||subtotal<=itemsStart)throw Invalid();
+        if(bill<0||ship<=bill||itemsStart<=ship||subtotal<=itemsStart)throw Invalid("sections");
         var customerRows=rows.Skip(bill+1).Take(ship-bill-1).Where(r=>r.Compact(0,.49).Length>0).ToArray();
-        if(customerRows.Length<2)throw Invalid();
+        if(customerRows.Length<2)throw Invalid("customer");
         var customerName=customerRows[0].Text(0,.49,Arabic(customerRows[0].Compact(0,.49)));
-        var mobile=customerRows.Skip(1).Select(r=>r.Compact(0,.49)).FirstOrDefault(s=>Regex.IsMatch(s,@"^\+?\d{8,15}$"))??throw Invalid();
+        var mobile=customerRows.Skip(1).Select(r=>r.Compact(0,.49)).FirstOrDefault(s=>Regex.IsMatch(s,@"^\+?\d{8,15}$"))??throw Invalid("customer");
         var email=customerRows.Skip(1).Select(r=>r.Compact(0,.49)).FirstOrDefault(s=>Regex.IsMatch(s,@"^[^@\s]+@[^@\s]+\.[^@\s]+$"));
         var addressRows=rows.Skip(ship+1).Take(itemsStart-ship-1).ToList();
         // Only the verified Kuwait address layout is accepted in this first version.
-        if(!Address(addressRows,"Country").Equals("Kuwait",StringComparison.OrdinalIgnoreCase))throw Invalid();
+        if(!Address(addressRows,"Country").Equals("Kuwait",StringComparison.OrdinalIgnoreCase))throw Invalid("country");
         var area=Address(addressRows,"Area");var block=Address(addressRows,"Block");
         var street=Address(addressRows,"Street");var house=Address(addressRows,"House");var apartment=Address(addressRows,"Apt",true);
         var deliveryNotes=addressRows.FirstOrDefault(r=>r.Compact().Contains("تاظحالم"))?.Text(0,1,true);
         var positions=Enumerable.Range(itemsStart+1,subtotal-itemsStart-1).Where(i=>rows[i].Compact(.49).Contains("Size:",StringComparison.OrdinalIgnoreCase)).ToArray();
-        if(positions.Length is <1 or >20)throw Invalid();
+        if(positions.Length is <1 or >20)throw Invalid("items");
         var items=new List<Item>();
         for(int i=0;i<positions.Length;i++)
         {
@@ -110,12 +111,12 @@ public static class WebsiteInvoicePdf
             var nameRow=rows[index-1];var name=nameRow.Text(.49,1,Arabic(nameRow.Compact(.49)));
             var option=rows[index].Compact(.49);
             var size=Regex.Match(option,@"Size:([A-Za-z0-9-]+)",RegexOptions.IgnoreCase);
-            if(name.Length==0||!size.Success)throw Invalid();
+            if(name.Length==0||!size.Success)throw Invalid("items");
             var details=rows.Skip(index+1).Take(end-index-1).ToList();
-            var money=details.Where(r=>Regex.IsMatch(r.Compact(0,.235),@"^\d+\.\d{3}KD$",RegexOptions.IgnoreCase)&&Regex.IsMatch(r.Compact(.235,.39),@"^\d+\.\d{3}KD$",RegexOptions.IgnoreCase)).ToArray();
-            if(money.Length!=1||!int.TryParse(money[0].Compact(.39,.49),out var quantity)||quantity is <1 or >20)throw Invalid();
-            var price=Amount(money[0].Compact(.235,.39));
-            if(price<=0||Amount(money[0].Compact(0,.235))!=quantity*price)throw Invalid();
+            var money=details.Select(r=>(Row:r,Match:Regex.Match(r.Compact(0,.49),@"^(\d+\.\d{3})KD(\d+\.\d{3})KD(\d+)$",RegexOptions.IgnoreCase))).Where(x=>x.Match.Success).ToArray();
+            if(money.Length!=1||!int.TryParse(money[0].Match.Groups[3].Value,out var quantity)||quantity is <1 or >20)throw Invalid("price");
+            var price=decimal.Parse(money[0].Match.Groups[2].Value,CultureInfo.InvariantCulture);
+            if(price<=0||decimal.Parse(money[0].Match.Groups[1].Value,CultureInfo.InvariantCulture)!=quantity*price)throw Invalid("price");
             var measureHeader=details.FindIndex(r=>Has(r,"MEASUREMENTS"));
             var measurements=new List<Measurement>();string? colour=null;
             var colourAt=option.IndexOf("Color",StringComparison.OrdinalIgnoreCase);
@@ -123,31 +124,35 @@ public static class WebsiteInvoicePdf
             {
                 var prefix=option[..colourAt].TrimEnd(':');
                 colour=Arabic(prefix)?Reverse(prefix):prefix;
-                if(measureHeader>0)colour+=" "+string.Join(" ",details.Take(measureHeader).Where(r=>r!=money[0]).Select(r=>r.Text(.49,1,true)));
+                if(measureHeader>0)colour+=" "+string.Join(" ",details.Take(measureHeader).Where(r=>r!=money[0].Row).Select(r=>r.Text(.49,1,true)));
                 colour=colour.Trim();
             }
             var noteAt=details.FindIndex(r=>r.Compact(.49).Contains("ةظحالم"));
             if(measureHeader>=0)
             {
                 foreach(var row in details.Skip(measureHeader+1).Take((noteAt>=0?noteAt:details.Count)-measureHeader-1))
-                foreach(var cell in new[]{row.Compact(.49,.64),row.Compact(.64,1)})
                 {
+                    var cell=row.Compact(.49);
                     if(cell.Length==0)continue;
-                    var m=Regex.Match(cell,@"^(\d+(?:\.\d+)?):\)([^()]+)\((.+)$");
-                    if(!m.Success)throw Invalid();
-                    measurements.Add(new(Reverse(m.Groups[3].Value),Reverse(m.Groups[2].Value),m.Groups[1].Value));
+                    // Read each numeric value and its label in visual order, independently of the column boundary.
+                    var matches=Regex.Matches(cell,@"(\d+(?:\.\d+)?):\)([^()]+)\((.+?)(?=\d+(?:\.\d+)?:\)|$)");
+                    if(matches.Count==0||string.Concat(matches.Select(m=>m.Value))!=cell)throw Invalid("measurements");
+                    foreach(Match m in matches)
+                        measurements.Add(new(Reverse(m.Groups[3].Value),Reverse(m.Groups[2].Value),m.Groups[1].Value));
                 }
+                if(measurements.Count==0)throw Invalid("measurements");
             }
             var notes=noteAt<0?null:string.Join(" ",details.Skip(noteAt).Select(r=>r.Text(.49,1,true)).Where(s=>s.Length>0));
             items.Add(new(name,size.Groups[1].Value,colour,quantity,price,measurements,notes));
         }
         var sum=items.Sum(x=>x.Price*x.Quantity);
-        if(Amount(rows[subtotal].Compact())!=sum)throw Invalid();
+        if(Amount(rows[subtotal].Compact())!=sum)throw Invalid("totals");
         var shippingRow=rows.Skip(subtotal+1).FirstOrDefault(r=>Has(r,"Shipping"))??throw Invalid();
         var shipping=Has(shippingRow,"FREE")?0:Amount(shippingRow.Compact());
         var totalRow=rows.Skip(subtotal+1).FirstOrDefault(r=>Has(r,"Total")&&!Has(r,"Subtotal"))??throw Invalid();
         var total=Amount(totalRow.Compact());
-        if(total!=sum+shipping||customerName.Length is <1 or >120)throw Invalid();
+        if(total!=sum+shipping)throw Invalid("totals");
+        if(customerName.Length is <1 or >120)throw Invalid("customer");
         return new(references[0],customerName,mobile,email,"KW",area,block,street,house,apartment,deliveryNotes,items,total);
     }
 }

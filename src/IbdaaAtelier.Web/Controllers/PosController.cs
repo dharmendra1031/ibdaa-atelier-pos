@@ -106,9 +106,10 @@ public sealed class PosController(FreshProductService products):Controller
             await pdf.CopyToAsync(buffer,ct);
             return Json(IbdaaAtelier.Web.Services.WebsiteInvoicePdf.Read(buffer.ToArray(),ct));
         }
-        catch(ArgumentException){return BadRequest(new{error="format"});}
+        catch(FormatException ex) when(ex.Message is "reference" or "sections" or "customer" or "address" or "country" or "items" or "price" or "measurements" or "totals" or "format")
+        {return BadRequest(new{error=ex.Message});}
         catch(Exception ex) when(ex is not OperationCanceledException and not OutOfMemoryException)
-        {return BadRequest(new{error="format"});}
+        {return BadRequest(new{error="pdf-read"});}
     }
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
     public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,byte paymentMethod=0,Guid? paymentKey=null,decimal? paymentAmount=null,decimal? paymentTendered=null,string? paymentReference=null,byte secondMethod=0,Guid? secondKey=null,decimal? secondAmount=null,decimal? secondTendered=null,string? secondReference=null,bool scheduleOnly=false,int? optionsLine=null)

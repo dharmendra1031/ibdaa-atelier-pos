@@ -373,7 +373,34 @@
  const bookingForm=el('book-form');
 
  // Import is a draft only: the existing booking endpoint still validates every line and payment.
- const pdfButton=el('import-website-pdf'),pdfFile=el('website-pdf-file');
+ const pdfButton=el('import-website-pdf'),pdfFile=el('website-pdf-file'),pdfDialog=el('pdf-import-dialog');
+ const pdfStatus=el('pdf-import-status'),pdfClose=el('pdf-import-close'),pdfSpinner=el('pdf-import-spinner'),pdfTitle=el('pdf-import-title');
+ pdfClose.onclick=()=>pdfDialog.close();
+ pdfDialog.addEventListener('cancel',e=>{if(pdfClose.hidden)e.preventDefault();});
+ function pdfProgress(status){
+  pdfTitle.textContent=t('Processing PDF','معالجة الفاتورة');pdfStatus.textContent=status;
+  pdfSpinner.hidden=false;pdfSpinner.classList.remove('d-none');pdfClose.hidden=true;
+  if(!pdfDialog.open)pdfDialog.showModal();
+ }
+ function pdfError(status){
+  pdfTitle.textContent=t('Could not import PDF','تعذر استيراد الفاتورة');pdfStatus.textContent=status;
+  pdfSpinner.hidden=true;pdfSpinner.classList.add('d-none');pdfClose.hidden=false;pdfClose.focus();
+ }
+ function pdfFailure(code){
+  const messages={
+   file:t('Select a PDF smaller than 12 MB.','اختر ملف PDF أصغر من 12 ميغابايت.'),
+   reference:t('Website invoice number was not found.','لم يتم العثور على رقم الفاتورة.'),
+   sections:t('Invoice layout could not be recognized. Use the original website invoice.','تعذر التعرف على تنسيق الفاتورة. استخدم فاتورة الموقع الأصلية.'),
+   customer:t('Customer name or mobile could not be read.','تعذر قراءة اسم العميل أو الهاتف.'),
+   address:t('Shipping address could not be read.','تعذر قراءة عنوان الشحن.'),
+   country:t('This PDF address format is not supported yet.','تنسيق عنوان هذه الفاتورة غير مدعوم بعد.'),
+   items:t('Product names or sizes could not be read.','تعذر قراءة أسماء المنتجات أو المقاسات.'),
+   price:t('Product quantity or price could not be read.','تعذر قراءة كمية المنتج أو السعر.'),
+   measurements:t('Product measurements could not be read.','تعذر قراءة قياسات المنتج.'),
+   totals:t('Invoice totals do not match.','إجماليات الفاتورة غير متطابقة.')
+  };
+  return messages[code]||t('Unable to read the PDF. Use the original website invoice and try again.','تعذر قراءة الفاتورة. استخدم فاتورة الموقع الأصلية وأعد المحاولة.');
+ }
  const pdfKey=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[\s\u0640\u064b-\u065f\u0670\u200e\u200f]/g,'');
  const pdfMatch=(row,value)=>[row.name,row.nameAr].some(v=>v&&pdfKey(v)===pdfKey(value));
  const pdfDigits=v=>String(v??'').replace(/\D/g,'');
@@ -437,22 +464,28 @@
  }
  pdfFile.onchange=async()=>{
   const file=pdfFile.files?.[0];if(!file||channel.value!=='3'||customerLocked()||cart.length)return;
-  pendingPdf=null;busy=true;sync();message(t('Reading website PDF…','جار قراءة فاتورة الموقع…'));
+  pendingPdf=null;busy=true;sync();pdfProgress(t('Reading website invoice…','جار قراءة فاتورة الموقع…'));
   let draft,matched;
   try{
    if(file.size>12000000)throw Error(t('PDF must be smaller than 12 MB.','يجب أن يكون الملف أقل من 12 ميغابايت.'));
    const form=new FormData();form.set('pdf',file);form.set('__RequestVerificationToken',bookingForm.elements.__RequestVerificationToken.value);
    const response=await fetch(root.dataset.importPdf,{method:'POST',body:form,credentials:'same-origin'});
-   if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Unable to read this website PDF. Use the original invoice PDF.','تعذر قراءة الفاتورة. استخدم ملف الفاتورة الأصلي.'));
+   if(response.status===403||response.status===401||response.redirected)throw Error(t('Sign in again or check your POS permission.','سجل الدخول مجدداً أو تحقق من صلاحية نقطة البيع.'));
+   if(response.status===413)throw Error(pdfFailure('file'));
+   if(!response.headers.get('content-type')?.includes('application/json'))throw Error(pdfFailure('format'));
    const invoice=await response.json();
+   if(!response.ok)throw Error(pdfFailure(invoice.error));
+   pdfProgress(t('Matching products and measurements…','جار مطابقة المنتجات والقياسات…'));
    draft=await prepareWebsitePdf(invoice);
+   pdfProgress(t('Finding customer…','جار البحث عن العميل…'));
    const rows=await get(root.dataset.customers,{search:invoice.mobile,channel:3});
    const phone=pdfDigits(invoice.mobile),full=phone.length===8?'965'+phone:phone.replace(/^00/,'');
    const matches=rows.filter(r=>r.countryCode===invoice.countryCode&&pdfDigits(r.mobile).replace(/^00/,'')===full);
    if(matches.length>1)throw Error(t('Multiple matching customers. Select manually.','يوجد أكثر من عميل مطابق. اختر يدوياً.'));
    matched=matches[0];
-  }catch(e){message(e.message);return;}
+  }catch(e){pdfError(e.message);message(e.message);return;}
   finally{busy=false;pdfFile.value='';sync();}
+  pdfDialog.close();
   if(channel.value!=='3'||cart.length)return;
   if(matched){if(selectCustomer(matched))applyWebsitePdf(draft);return;}
   pendingPdf=draft;el('new-pos-customer').click();

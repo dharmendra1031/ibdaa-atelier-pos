@@ -125,6 +125,14 @@
 </section></div>
 </div>
 </section>
+<dialog id="pdf-import-dialog" class="fresh-pos-dialog text-center" style="width:min(380px,92vw)" aria-labelledby="pdf-import-title">
+<div class="p-3">
+<div id="pdf-import-spinner" class="spinner-border text-success mb-3" role="presentation"></div>
+<h2 id="pdf-import-title" class="h5 mb-2"></h2>
+<p id="pdf-import-status" class="small mb-3" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></p>
+<button type="button" id="pdf-import-close" class="btn btn-outline-primary w-100" hidden>@(ar?"إغلاق":"Close")</button>
+</div>
+</dialog>
 <dialog id="pos-customer-dialog" class="border rounded p-3" style="width:min(760px,94vw);max-height:90vh;overflow:auto">
 <form id="pos-customer-form" method="post" asp-controller="Customers" asp-action="Create" asp-antiforgery="true">
 <input type="hidden" name="fromPos" value="true"/>
