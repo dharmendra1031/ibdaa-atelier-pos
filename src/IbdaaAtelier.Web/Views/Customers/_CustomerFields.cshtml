@@ -30,7 +30,8 @@
 <div class="col-md-6" data-country-only="OM" data-required-for="OM"><label for="NationalId" class="form-label">@T("National ID","رقم الهوية") <span data-required-mark>*</span></label><input name="NationalId" id="NationalId" type="password" autocomplete="off" maxlength="64" class="form-control"/><small>@T("Required for Oman only; protected and never redisplayed.","مطلوب لعمان فقط ويحفظ بشكل محمي ولا يعرض مجدداً.")</small></div>
 }
 </div>
-<h2 class="h5 mt-4" data-address-heading>@T("Address","العنوان")</h2>
+<details open class="mt-4" data-address-section>
+<summary class="h5" data-address-heading>@T("Address","العنوان")</summary>
 <p class="small text-secondary" data-address-help></p>
 <div class="row g-3">
 <div class="col-md-6" data-country-only="KW"><label asp-for="Area" class="form-label">@T("Area","المنطقة")</label><input asp-for="Area" class="form-control" maxlength="100"/><span asp-validation-for="Area" class="text-danger"></span></div>
@@ -45,5 +46,6 @@
 <div class="col-md-6"><label asp-for="Apartment" class="form-label">@T("Apartment","الشقة")</label><input asp-for="Apartment" class="form-control" maxlength="40"/><span asp-validation-for="Apartment" class="text-danger"></span></div>
 <div class="col-md-6"><label asp-for="AddressNotes" class="form-label">@T("Address notes","ملاحظات العنوان")</label><input asp-for="AddressNotes" class="form-control" maxlength="250"/><span asp-validation-for="AddressNotes" class="text-danger"></span></div>
 </div>
+</details>
 <div class="mt-3"><label asp-for="Notes" class="form-label">@T("Customer notes (optional)","ملاحظات العميل (اختياري)")</label><textarea asp-for="Notes" class="form-control" maxlength="500" rows="2"></textarea><span asp-validation-for="Notes" class="text-danger"></span></div>
 </div>

@@ -21,6 +21,8 @@
  const labels={KW:[t('Address (optional)','العنوان (اختياري)'),t('Enter only if the customer agrees.','أدخل العنوان بموافقة العميل فقط.')],SA:[t('Saudi National Address','العنوان الوطني السعودي'),t('All seven National Address fields are required.','جميع حقول العنوان الوطني السبعة مطلوبة.')],OM:[t('Address (optional at creation)','العنوان (اختياري عند الإنشاء)'),t('Full address required before shipping.','العنوان الكامل مطلوب قبل الشحن.')]};
  function refresh(){
  const code=country.value, [prefix,len]=dial[code]||dial.KW;
+ const addressSection=root.querySelector('[data-address-section]');
+ if(addressSection&&root.closest('#pos-customer-form'))addressSection.open=code!=='KW';
  root.querySelectorAll('[data-dial-prefix]').forEach(x=>x.textContent=prefix);
  for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.placeholder=t(len+' digits or full international number','رقم محلي أو دولي');input.setCustomValidity('');}
  for(const block of root.querySelectorAll('[data-country-only],[data-required-for]')){

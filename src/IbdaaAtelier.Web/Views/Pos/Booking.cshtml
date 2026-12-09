@@ -72,6 +72,7 @@
 <input type="hidden" name="savedAddress" id="saved-address" value="false"/>
 <p id="gcc-address" hidden class="small mt-2">@(ar?"سيتم استخدام عنوان العميل المسجل. تحقق منه في سجل العملاء قبل الحفظ.":"For GCC shipping, verify the saved customer address in Customer Master before booking.")</p>
 <div id="delivery-address" hidden class="row g-2 mt-1">
+<p id="saved-address-hint" hidden class="small mb-0 text-secondary">@(ar?"تم تعبئة العنوان المسجل. راجعه أو عدله لهذا الطلب فقط.":"Saved address filled. Review or edit for this order only.")</p>
 <div class="col-6"><label>@(ar?"المنطقة":"Area")<input name="area" maxlength="150" class="form-control"/></label></div>
 <div class="col-6"><label>@(ar?"القطعة":"Block")<input name="block" maxlength="150" class="form-control"/></label></div>
 <div class="col-6"><label>@(ar?"الشارع":"Street")<input name="street" maxlength="150" class="form-control"/></label></div>

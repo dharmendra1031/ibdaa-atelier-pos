@@ -38,7 +38,7 @@ public sealed class CustomersController(FreshCustomerService customers) : Contro
         try
         {
             var id=await customers.CreateAsync(actor,form,ct);
-            if(fromPos)return Json(new FreshCustomerRow(id,form.Name.Trim(),form.NameAr?.Trim(),FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile),form.CountryCode));
+            if(fromPos)return Json(new FreshCustomerRow(id,form.Name.Trim(),form.NameAr?.Trim(),FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile),form.CountryCode,form.CountryCode=="KW"?new FreshKuwaitAddress(form.Area?.Trim(),form.Block?.Trim(),form.Street?.Trim(),form.House?.Trim()):null));
             return RedirectToAction(nameof(Index),new{search=FreshCustomerService.NormalizeMobile(form.CountryCode,form.Mobile)});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}

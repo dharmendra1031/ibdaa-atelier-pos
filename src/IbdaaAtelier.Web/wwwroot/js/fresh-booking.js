@@ -61,7 +61,7 @@
    selectedCustomer=null;customer.replaceChildren();searchInput.value='';
    el('selected-customer-name').textContent=t('No customer selected','لم يتم اختيار عميل');el('selected-customer-mobile').textContent='';
    const history=el('pos-customer-history');if(history)history.hidden=true;
-   fulfillment.value='1';for(const f of el('delivery-address').querySelectorAll('input'))f.value='';
+   fulfillment.value='1';for(const f of el('delivery-address').querySelectorAll('input'))f.value='';el('saved-address-hint').hidden=true;
    el('book-form').querySelector('[name=notes]').value='';showDeliveryDetails(false);
   }
   if(channel.value!=='3')el('web-reference').querySelector('input').value='';
@@ -80,6 +80,11 @@
   if(changed&&!approved&&!canChangeCustomer())return false;
   if(changed){cart=[];++loadVersion;item=null;products.value='';for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed','false');render();
    for(const f of el('delivery-address').querySelectorAll('input'))f.value='';el('book-form').querySelector('[name=notes]').value='';el('web-reference').querySelector('input').value='';fulfillment.value='1';showDeliveryDetails(false);}
+  if(!selectedCustomer||changed){
+   const saved=row.countryCode==='KW'?row.kuwaitAddress:null;
+   for(const field of el('delivery-address').querySelectorAll('input'))field.value=saved?.[field.name]||'';
+   el('saved-address-hint').hidden=!saved||!Object.values(saved).some(Boolean);
+  }
   selectedCustomer=row;customer.replaceChildren();option(customer,row.id,name(row)+' — '+row.mobile+' ('+row.countryCode+')');customer.lastElementChild.dataset.country=row.countryCode;customer.value=String(row.id);
   el('selected-customer-name').textContent=name(row);el('selected-customer-mobile').textContent=row.mobile+' · '+row.countryCode;
   const history=el('pos-customer-history');if(history){history.href=history.dataset.base+'?'+new URLSearchParams({id:row.id});history.hidden=false;}
@@ -377,7 +382,7 @@
   el('selected-customer-name').textContent=t('No customer selected','لم يتم اختيار عميل');
   el('selected-customer-mobile').textContent='';
   const history=el('pos-customer-history');if(history)history.hidden=true;
-  channel.value='1';fulfillment.value='1';showDeliveryDetails(false);
+  channel.value='1';fulfillment.value='1';el('saved-address-hint').hidden=true;showDeliveryDetails(false);
   deliveryFields();invalidateQuote();checkoutSync();
  }
  function finishBooking(){

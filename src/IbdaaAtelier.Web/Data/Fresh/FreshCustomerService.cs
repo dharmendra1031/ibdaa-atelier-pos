@@ -34,7 +34,8 @@ public sealed class FreshCustomerEditForm : FreshCustomerForm
     public string OriginalCountryCode {get;set;}="";
 }
 public sealed class FreshCustomerConflictException : Exception { }
-public sealed record FreshCustomerRow(long Id,string Name,string? NameAr,string Mobile,string CountryCode);
+public sealed record FreshKuwaitAddress(string? Area,string? Block,string? Street,string? House);
+public sealed record FreshCustomerRow(long Id,string Name,string? NameAr,string Mobile,string CountryCode,FreshKuwaitAddress? KuwaitAddress=null);
 public sealed record FreshCustomerPage(string Search,IReadOnlyList<FreshCustomerRow> Rows,long? NextBefore);
 public sealed class FreshCustomerDuplicateException : Exception { }
 public sealed class FreshCustomerService
@@ -71,7 +72,7 @@ public sealed class FreshCustomerService
     private static string? Clean(string? s)=>string.IsNullOrWhiteSpace(s)?null:s.Trim();
     private static void Param(SqlCommand cmd,string name,SqlDbType type,int size,string? value) =>
         cmd.Parameters.Add(name,type,size).Value=(object?)value??DBNull.Value;
-    public async Task<FreshCustomerPage> SearchAsync(FreshAuthIdentity actor,string? search,long? before,CancellationToken ct,string? countryCode=null)
+    public async Task<FreshCustomerPage> SearchAsync(FreshAuthIdentity actor,string? search,long? before,CancellationToken ct,string? countryCode=null,bool includeKuwaitAddress=false)
     {
         search=search?.Trim()??"";
         if(search.Length>100 || before is <=0 || (countryCode is not null&&!FreshGccCustomerPolicy.Countries.Contains(countryCode))) throw new ArgumentException("Invalid search.");
@@ -84,7 +85,11 @@ public sealed class FreshCustomerService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await Check(conn,tx,actor,false,ct);
         await using var cmd=new SqlCommand("""
-            SELECT TOP(26) c.CustomerId,c.Name,c.NameAr,c.Mobile,k.CountryCode
+            SELECT TOP(26) c.CustomerId,c.Name,c.NameAr,c.Mobile,k.CountryCode,
+              CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN JSON_VALUE(c.AddressJson,'$.area') END,
+              CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN JSON_VALUE(c.AddressJson,'$.block') END,
+              CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN JSON_VALUE(c.AddressJson,'$.street') END,
+              CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN COALESCE(JSON_VALUE(c.AddressJson,'$.plotHouse'),JSON_VALUE(c.AddressJson,'$.house')) END
             FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId
             WHERE (@before IS NULL OR c.CustomerId<@before)
               AND (@countryCode IS NULL OR k.CountryCode=@countryCode)
@@ -94,11 +99,18 @@ public sealed class FreshCustomerService
         cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
         Param(cmd,"@search",SqlDbType.NVarChar,100,search);
         Param(cmd,"@countryCode",SqlDbType.Char,2,countryCode);
+        cmd.Parameters.Add("@includeKuwaitAddress",SqlDbType.Bit).Value=includeKuwaitAddress;
         for(var n=0;n<phones.Length;n++) Param(cmd,"@phone"+n,SqlDbType.VarChar,16,phones[n]);
         Param(cmd,"@pattern",SqlDbType.NVarChar,201,pattern);
         var rows=new List<FreshCustomerRow>();
         await using(var r=await cmd.ExecuteReaderAsync(ct))
-            while(await r.ReadAsync(ct)) rows.Add(new(r.GetInt64(0),r.GetString(1),r.IsDBNull(2)?null:r.GetString(2),r.GetString(3),r.GetString(4)));
+            while(await r.ReadAsync(ct))
+            {
+                string? Part(int i)=>r.IsDBNull(i)?null:r.GetString(i);
+                var address=includeKuwaitAddress&&r.GetString(4)=="KW"&&!Enumerable.Range(5,4).All(r.IsDBNull)
+                    ?new FreshKuwaitAddress(Part(5),Part(6),Part(7),Part(8)):null;
+                rows.Add(new(r.GetInt64(0),r.GetString(1),Part(2),r.GetString(3),r.GetString(4),address));
+            }
         await tx.CommitAsync(ct);
         var page=rows.Take(25).ToList();
         return new(search,page,rows.Count>25?page[^1].Id:null);

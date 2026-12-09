@@ -44,7 +44,7 @@ public sealed class PosController(FreshProductService products):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||string.IsNullOrWhiteSpace(search)||search.Length>100||channel is <1 or >3)return BadRequest();
-        try{return Json((await customers.SearchAsync(actor,search,null,ct,channel==3?null:"KW")).Rows);}
+        try{return Json((await customers.SearchAsync(actor,search,null,ct,channel==3?null:"KW",includeKuwaitAddress:true)).Rows);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
