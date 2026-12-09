@@ -93,6 +93,23 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(new{error=ex.Message=="Product measurement choices are invalid. Review Product Master."?"measurement-choices":"invalid-product"});}
     }
+    [HttpPost("/pos/import-website-pdf"),ValidateAntiForgeryToken,RequestSizeLimit(15000000),RequestFormLimits(MultipartBodyLengthLimit=14000000)]
+    public async Task<IActionResult> ImportWebsitePdf(IFormFile? pdf,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        if(pdf is null||pdf.Length is <=0 or >12000000||!string.Equals(System.IO.Path.GetExtension(pdf.FileName),".pdf",StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new{error="file"});
+        try
+        {
+            using var buffer=new MemoryStream();
+            await pdf.CopyToAsync(buffer,ct);
+            return Json(IbdaaAtelier.Web.Services.WebsiteInvoicePdf.Read(buffer.ToArray(),ct));
+        }
+        catch(ArgumentException){return BadRequest(new{error="format"});}
+        catch(Exception ex) when(ex is not OperationCanceledException and not OutOfMemoryException)
+        {return BadRequest(new{error="format"});}
+    }
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
     public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,byte paymentMethod=0,Guid? paymentKey=null,decimal? paymentAmount=null,decimal? paymentTendered=null,string? paymentReference=null,byte secondMethod=0,Guid? secondKey=null,decimal? secondAmount=null,decimal? secondTendered=null,string? secondReference=null,bool scheduleOnly=false,int? optionsLine=null)
     {

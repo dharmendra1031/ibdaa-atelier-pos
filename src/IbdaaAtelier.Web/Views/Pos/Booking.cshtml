@@ -3,7 +3,7 @@
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
- data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
+ data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-import-pdf="@Url.Action("ImportWebsitePdf")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 <div id="pos-catalogue-mode" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"نوع الكتالوج":"Catalogue type")">
@@ -51,7 +51,11 @@
 <div class="input-group"><input id="customer-search" type="search" class="form-control" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="customer-results" aria-expanded="false" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
 <div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
 </div>
+<div class="d-flex gap-1 align-items-center">
 <select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="1" selected>@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
+<button type="button" id="import-website-pdf" class="btn btn-outline-primary btn-sm text-nowrap" title="@(ar?"استيراد فاتورة الموقع":"Import website invoice PDF")" aria-label="@(ar?"استيراد فاتورة الموقع":"Import website invoice PDF")" hidden>PDF</button>
+<input type="file" id="website-pdf-file" accept="application/pdf,.pdf" hidden/>
+</div>
 </div>
 <p id="customer-search-status" class="small text-secondary mb-0" role="status"></p>
 <select id="customer-list" hidden aria-label="Customer"></select>
