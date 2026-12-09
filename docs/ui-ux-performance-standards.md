@@ -201,3 +201,9 @@ Source: owner-supplied nine-point image (Kuwait project checklist). Applies to e
 ### Batch A — common UI baseline
 
 Shared layout assets: kuwait-ui.js/css; native ISO dates plus fixed display inputs; visible date changes in orders, POS, receipts, dashboard, history, job cards and payments; customer country length hint; numeric input guard, three-decimal blur, focus and sticky grid defaults. Existing DB, RDLC/XSD and business logic remain unchanged. Browser regression expanded for urgent date input. Remaining: full field-level server validation audit, non-GCC/staff/shop phone policy, calendar multiline display, every dynamic form and modal focus, every grid/viewport including Arabic, and rendered invoice/amount audit. No claim of project-wide completion until acceptance.
+
+### Simplification batch — existing flow only
+
+Remove page-wide date MutationObserver, click synchronization, shared date registry, and global modal opener tracking. Initialize the date controls present in the existing server-rendered forms once. Retain paired native picker/ISO value because a browser-native date alone cannot guarantee visible dd-MM-yyyy. Reset the affected date on form reset or explicit input event after holiday/leave add. Native dialog focus restoration remains the default; urgent dialog explicitly returns to its selected row. Preserve validation, API contract and all existing business rules. Browser tests cover picker reset and urgent focus/reset. Dynamic date controls, if introduced later, must be initialized explicitly rather than by another global observer.
+
+Still open: unify delivery-date editing UI only after ordinary rescheduling is available in Order Management; do not remove an existing normal reschedule function prematurely. Profile real POS request duplication before changing estimate/revalidation stages. Keep payment and authorization guards. No new module, table or library.

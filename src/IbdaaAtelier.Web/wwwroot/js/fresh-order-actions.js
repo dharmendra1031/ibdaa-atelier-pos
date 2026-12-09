@@ -24,7 +24,7 @@
     }));
     cancel.addEventListener("click",()=>{if(!busy){clearPassword();dialog.close();}});
     dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();else clearPassword();});
-    dialog.addEventListener("close",clearPassword);
+    dialog.addEventListener("close",()=>{clearPassword();selected?.focus();});
     form.addEventListener("submit",async event=>{
         event.preventDefault();if(busy||!selected)return;
         busy=true;submit.disabled=true;cancel.disabled=true;
@@ -42,7 +42,7 @@
             const row=selected.closest("tr");row.querySelector("[data-order-due]").textContent=dateText(result.due);
             row.querySelector("[data-order-urgent]").hidden=false;
             selected.dataset.current=result.due;selected.dataset.version=result.version;
-            dialog.close();selected.focus();
+            dialog.close();
         }catch{message(t("Result could not be confirmed. Reload and review before retrying.","تعذر تأكيد النتيجة. أعد التحميل وراجع الطلب قبل المحاولة مجدداً."),true);}
         finally{clearPassword();busy=false;submit.disabled=false;cancel.disabled=false;}
     });

@@ -8,9 +8,8 @@
         const iso=v.split("-").reverse().join("-"), d=new Date(iso+"T00:00:00Z");
         return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===iso&&iso.slice(0,4)!=="0000"?iso:"";
     };
-    const dateFields=new Map();
     function decorateDate(native){
-        if(dateFields.has(native)||native.closest("[data-native-date]"))return;
+        if(native.closest("[data-native-date]"))return;
         const wrapper=document.createElement("span");
         wrapper.className="kuwait-date-control";
         const label=native.labels?.[0];
@@ -45,33 +44,11 @@
         native.addEventListener("input",sync);
         native.addEventListener("change",sync);
         native.addEventListener("invalid",()=>{if(input.isConnected)input.focus();});
-        // Input/change from the display field must not reset an incomplete edit.
-        dateFields.set(native,{input,sync});
+        // Programmatic changes dispatch input on this field; form reset affects only its own control.
+        native.form?.addEventListener("reset",()=>queueMicrotask(sync));
         sync();
     }
-    function scan(root){
-        if(root instanceof HTMLInputElement&&root.type==="date")decorateDate(root);
-        root.querySelectorAll?.('input[type="date"]').forEach(decorateDate);
-    }
-    scan(document);
-    // Reconcile programmatic changes (reset, calendar add, dialog open) without
-    // changing the canonical input name, ISO value, or the existing POST contract.
-    function syncDates(){
-        for(const [native,state] of dateFields){
-            if(!native.isConnected){dateFields.delete(native);continue;}
-            if(document.activeElement!==state.input&&!state.input.validity.customError)state.sync();
-            state.input.disabled=native.disabled;state.input.readOnly=native.readOnly;state.input.required=native.required;
-        }
-    }
-    document.addEventListener("reset",e=>queueMicrotask(()=>{for(const [native,state] of dateFields)if(native.form===e.target)state.sync();}));
-    document.addEventListener("click",()=>queueMicrotask(syncDates));
-    const observer=new MutationObserver(records=>{
-        for(const r of records){
-            if(r.type==="childList"){for(const n of r.addedNodes)if(n instanceof Element)scan(n);}
-            else if(r.type==="attributes"&&r.attributeName==="open")syncDates();
-        }
-    });
-    observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:["open"]});
+    document.querySelectorAll('input[type="date"]').forEach(decorateDate);
     // Filter keystrokes rather than silently truncating or rounding financial data.
     const numeric=e=>e instanceof HTMLInputElement&&e.type==="number";
     const phone=e=>e instanceof HTMLInputElement&&e.type==="tel";
@@ -113,17 +90,5 @@
         e.preventDefault();
         if(el.reportValidity())fields[i+1].focus();
     });
-    // Preserve opener only when feature code did not already choose a valid
-    // next focus target. Native dialogs remain in charge of their normal focus.
-    const openers=new WeakMap();let lastPointer=null;
-    document.addEventListener("pointerdown",e=>{lastPointer=e.target.closest?.("button,a,input")||null;},true);
-    document.addEventListener("focusin",e=>{
-        const dialog=e.target.closest?.("dialog[open]");
-        if(dialog&&!openers.has(dialog)&&lastPointer&&!dialog.contains(lastPointer))openers.set(dialog,lastPointer);
-    });
-    document.addEventListener("close",e=>{
-        const dialog=e.target;if(!(dialog instanceof HTMLDialogElement))return;
-        const opener=openers.get(dialog);openers.delete(dialog);
-        queueMicrotask(()=>{if((document.activeElement===document.body||dialog.contains(document.activeElement))&&opener&&visible(opener))opener.focus();});
-    },true);
+    // Native modal dialogs restore focus; feature-specific flows may select a different target.
 })();

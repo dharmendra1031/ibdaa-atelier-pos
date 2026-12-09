@@ -404,7 +404,11 @@ with sync_playwright() as pw:
     page.locator("#urgent-cancel").click()
     expect(page.locator("#urgent-order-dialog")).not_to_be_visible()
     expect(owner_row.locator("[data-order-due]")).to_have_text(old_due)
-    print("PASS: Owner urgent dialog opens from list; cancel leaves delivery unchanged")
+    expect(owner_row.locator("[data-urgent-open]")).to_be_focused()
+    owner_row.locator("[data-urgent-open]").click()
+    expect(page.locator("#urgent-order-dialog .kuwait-date-text")).to_have_value("")
+    page.locator("#urgent-cancel").click()
+    print("PASS: Owner urgent dialog opens from list; cancel leaves delivery unchanged and restores focus")
 
     tailor_ctx, tailor_tab = role_session("ci-tailor-edited")
     assert tailor_tab.goto(BASE + "/dashboard").status == 200
@@ -549,6 +553,7 @@ with sync_playwright() as pw:
     form.locator("#leave-picker").fill("2099-01-02")
     form.locator("#add-leave").click()
     expect(form.locator("#leave-status")).to_contain_text("Save tailor configuration")
+    expect(form.locator("#leave-picker-display")).to_have_value("")
     expect(form.locator('textarea[name="leave"]')).to_have_value("2099-01-01\n2099-01-02")
     form.locator('textarea[name="leave"]').fill(original_leave)
     form.locator('input[name="hours"]').fill("8")
@@ -642,6 +647,7 @@ with sync_playwright() as pw:
     page.locator("#holiday-picker").fill("2099-01-02")
     page.locator("#add-holiday").click()
     expect(page.locator("#holiday-status")).to_have_text("Date added. Save calendar to apply.")
+    expect(page.locator("#holiday-picker-display")).to_have_value("")
     expect(page.locator("#holidays")).to_have_value("2099-01-01\n2099-01-02")
     page.locator("#holidays").fill(original_holidays)
     page.locator('button.language-button[value="ar-KW"]').click()

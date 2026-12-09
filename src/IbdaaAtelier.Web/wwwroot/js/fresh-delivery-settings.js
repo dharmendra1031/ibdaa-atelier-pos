@@ -12,7 +12,7 @@
   const list=holidays.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   if(list.includes(picker.value)){status.textContent=t('This holiday is already listed.','تاريخ العطلة مدرج بالفعل.');return;}
   if(list.length>=180){status.textContent=t('Maximum 180 holidays. Remove an old date first.','الحد الأقصى ١٨٠ عطلة. احذف تاريخاً قديماً أولاً.');return;}
-  list.push(picker.value);holidays.value=list.sort().join('\n');picker.value='';
+  list.push(picker.value);holidays.value=list.sort().join('\n');picker.value='';picker.dispatchEvent(new Event('input',{bubbles:true}));
   status.textContent=t('Date added. Save calendar to apply.','تمت إضافة التاريخ. احفظ التقويم للتطبيق.');
  });
 })();
