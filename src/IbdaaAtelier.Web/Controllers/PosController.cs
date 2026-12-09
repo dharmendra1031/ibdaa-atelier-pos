@@ -159,6 +159,19 @@ public sealed class PosController(FreshProductService products):Controller
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 
+    [HttpPost("/orders/cancel"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> CancelOrder(long id,string? expected,string? reason,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanCancelOrder(actor))return StatusCode(403);
+        var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+        if(!ModelState.IsValid||!confirmed)return BadRequest(ar?"أكد إلغاء الطلب.":"Confirm order cancellation.");
+        try{await products.CancelUnpaidOrderAsync(actor,id,expected,reason,ct);return RedirectToAction(nameof(Orders));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict(ar?"تغير الطلب. أعد تحميله وراجعه.":"Order changed. Reload and review.");}
+        catch(ArgumentException){return BadRequest(ar?"يمكن إلغاء الطلب الجديد فقط إذا لم يبدأ العمل ولم تسجل أي دفعات.":"Only new orders with no payments or started production can be cancelled at present.");}
+    }
+
     [HttpGet("/payments")]
     public async Task<IActionResult> Payment(string? invoice,CancellationToken ct)
     {

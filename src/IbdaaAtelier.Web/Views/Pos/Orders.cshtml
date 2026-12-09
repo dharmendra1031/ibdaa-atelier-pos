@@ -3,7 +3,7 @@
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"سجل الطلبات":"Order register";
  string T(string en,string arabic)=>ar?arabic:en;
- var viewer=FreshHttpSession.Read(User);var canPrint=viewer is not null&&FreshProductService.CanPrintReceipt(viewer);var canUrgent=viewer is not null&&FreshJobCardService.CanApproveSchedule(viewer);
+ var viewer=FreshHttpSession.Read(User);var canPrint=viewer is not null&&FreshProductService.CanPrintReceipt(viewer);var canUrgent=viewer is not null&&FreshJobCardService.CanApproveSchedule(viewer);var canCancel=viewer is not null&&FreshProductService.CanCancelOrder(viewer);
  string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);
  string DisplayDate(DateTime? d)=>d?.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)??"";
  string Date(DateTime? d)=>d?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)??"";
@@ -32,6 +32,7 @@
 <td>@Channel(row.Channel)</td><td dir="ltr" data-order-due>@DisplayDate(row.Due)</td><td><span class="fresh-status">@Stage(row.Status,row.Ready)</span><span data-order-urgent class="badge text-bg-warning ms-1" hidden="@(!row.Urgent||row.Status is not (>=1 and <=3))">@T("Urgent","عاجل")</span></td><td dir="ltr">@Money(row.Total)</td><td dir="ltr">@Money(row.Received)</td><td dir="ltr">@Money(row.Balance)</td><td><div class="d-flex flex-wrap gap-1">@if(viewer is not null&&FreshProductService.CanCollect(viewer)){<a asp-action="Payment" asp-route-invoice="@row.Invoice" class="btn btn-sm btn-outline-primary">@T("Open order","فتح الطلب")</a>}else{<span class="text-secondary">@T("View only","عرض فقط")</span>}
 @if(canPrint){<a asp-action="ReceiptPdf" asp-route-id="@row.Id" asp-route-paper="80mm" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" data-order-invoice-print>@T("Invoice print","طباعة الفاتورة")</a>}
 @if(canUrgent&&row.CanUrgent&&row.Version is not null){<button type="button" class="btn btn-sm btn-outline-warning" data-urgent-open data-order-id="@row.Id" data-invoice="@row.Invoice" data-current="@Date(row.Due)" data-version="@row.Version">@T("Urgent order","طلب عاجل")</button>}
+@if(canCancel&&row.CanCancel&&row.Version is not null){<button type="button" class="btn btn-sm btn-outline-danger" data-cancel-open data-order-id="@row.Id" data-invoice="@row.Invoice" data-version="@row.Version">@T("Cancel order","إلغاء الطلب")</button>}
 </div></td></tr>}
 </tbody></table></div>
 @if(Model.Rows.Count==0){<p data-register-empty="true" class="fresh-empty">@T("No matching orders.","لا توجد طلبات مطابقة.")</p>}
@@ -51,5 +52,16 @@
 <p id="urgent-result" role="status" aria-live="polite" class="small mt-2"></p>
 <div class="d-flex gap-2"><button id="urgent-cancel" type="button" class="btn btn-outline-primary flex-fill">@T("Cancel","إلغاء")</button><button type="submit" class="btn btn-primary flex-fill">@T("Confirm","تأكيد")</button></div>
 </form></dialog>
-<script src="~/js/fresh-order-actions.js" asp-append-version="true"></script>
+ }
+@if(canCancel){
+<dialog id="cancel-order-dialog" class="fresh-pos-dialog" aria-labelledby="cancel-order-title">
+<h2 id="cancel-order-title" class="h5">@T("Cancel order","إلغاء الطلب")</h2>
+<p id="cancel-invoice" dir="ltr" class="fw-semibold"></p>
+<p>@T("Production will stop and unused reserved capacity will be released. The invoice stays in history.","سيتوقف الإنتاج وتحرر الطاقة المحجوزة غير المستخدمة. تبقى الفاتورة في السجل.")</p>
+<form id="cancel-order-form" method="post" asp-action="CancelOrder" asp-antiforgery="true">
+<input type="hidden" name="id"/><input type="hidden" name="expected"/><input type="hidden" name="confirmed" value="true"/>
+<label class="d-block">@T("Reason","السبب")<textarea name="reason" maxlength="300" rows="2" class="form-control" required></textarea></label>
+<div class="d-flex gap-2 mt-3"><button type="button" id="cancel-order-back" class="btn btn-outline-primary flex-fill">@T("Back","رجوع")</button><button type="submit" class="btn btn-danger flex-fill">@T("Confirm cancellation","تأكيد الإلغاء")</button></div>
+</form></dialog>
 }
+@if(canUrgent||canCancel){<script src="~/js/fresh-order-actions.js" asp-append-version="true"></script>}

@@ -47,3 +47,18 @@
         finally{clearPassword();busy=false;submit.disabled=false;cancel.disabled=false;}
     });
 })();
+
+(() => {
+    const dialog=document.getElementById("cancel-order-dialog"),form=document.getElementById("cancel-order-form");
+    if(!dialog||!form)return;
+    document.querySelectorAll("[data-cancel-open]").forEach(button=>button.addEventListener("click",()=>{
+        form.reset();form.querySelector("[data-form-feedback]")?.remove();
+        form.elements.id.value=button.dataset.orderId;
+        form.elements.expected.value=button.dataset.version;
+        document.getElementById("cancel-invoice").textContent=button.dataset.invoice;
+        dialog.showModal();form.elements.reason.focus();
+    }));
+    const busy=()=>form.querySelector('button[type="submit"]').disabled;
+    document.getElementById("cancel-order-back").onclick=()=>{if(!busy())dialog.close();};
+    dialog.addEventListener("cancel",e=>{if(busy())e.preventDefault();});
+})();

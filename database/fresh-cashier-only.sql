@@ -549,7 +549,8 @@ BEGIN
  CONVERT(decimal(28,3),COALESCE(f.Net,0)),
  CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END),
  CONVERT(bit,COALESCE((SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC),0)),
- o.RowVersion,CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5) THEN 1 ELSE 0 END)
+ o.RowVersion,CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5) THEN 1 ELSE 0 END),
+ CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions f WHERE f.OrderId=o.OrderId) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND (i.ProductType NOT IN(2,3) OR i.ProductionStatus<>1)) AND NOT EXISTS(SELECT 1 FROM dbo.Shipments sh WHERE sh.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=o.OrderId AND r.Status=2) THEN 1 ELSE 0 END)
  FROM dbo.Orders o
  OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
  WHERE (@before IS NULL OR o.OrderId<@before)
@@ -954,6 +955,35 @@ BEGIN
  IF @orderOverride IS NOT NULL SELECT CONVERT(binary(8),RowVersion) FROM dbo.Orders WHERE OrderId=@order;
 END;';
 
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshCancelUnpaidOrder
+ @actor int,@version int,@order bigint,@expected binary(8),@reason nvarchar(300)
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
+ IF @@TRANCOUNT=0 OR @order IS NULL OR @order<=0 OR @expected IS NULL OR @reason IS NULL THROW 53811,''Invalid cancellation'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&16777219)=16777219 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
+ THROW 53812,''Cancellation permission required'',1;
+ DECLARE @old tinyint,@rv binary(8);
+ SELECT @old=OrderStatus,@rv=RowVersion FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK)
+ WHERE OrderId=@order AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=@order AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ IF @old IS NULL THROW 53813,''Order unavailable'',1;
+ IF @old=7 RETURN;
+ IF @rv<>@expected OR @old NOT IN(1,2,3) THROW 53813,''Order changed or cannot be cancelled'',1;
+ -- First batch: never settle a payment, reverse used materials or cancel work already received.
+ IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order) THROW 53814,''Order has payment history'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order)
+ OR EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND (ProductType NOT IN(2,3) OR ProductionStatus<>1))
+ OR EXISTS(SELECT 1 FROM dbo.Shipments WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order)
+ OR EXISTS(SELECT 1 FROM dbo.ProductionReservations r WITH(UPDLOCK,HOLDLOCK) JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order AND r.Status=2)
+ THROW 53815,''Order has started work or shipment'',1;
+ UPDATE r SET Status=3 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order AND r.Status=1;
+ UPDATE dbo.Orders SET OrderStatus=7 WHERE OrderId=@order;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OldStatus,NewStatus,Remarks,ChangesJson)
+ VALUES(@actor,149,7,@order,@order,@old,7,N''Order.Cancelled'',(SELECT @reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+END;';
+
  -- Explicit procedure grants; actor/session checks and direct ledger write denials remain in force.
  GRANT EXECUTE ON dbo.FreshBookWalkIn TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCollectPayment TO ibdaa_runtime_guard;
@@ -962,6 +992,7 @@ END;';
  GRANT EXECUTE ON dbo.FreshDeliverySettings TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshDashboard TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshOrderRegister TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshCancelUnpaidOrder TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPaymentOrder TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShopHandover TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShipmentPage TO ibdaa_runtime_guard;

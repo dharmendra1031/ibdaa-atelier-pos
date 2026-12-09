@@ -774,3 +774,28 @@ await using(var db=new SqlConnection(bootstrap))
     }
 }
 Console.WriteLine("V2 TAILOR JOB PRIORITY ACCEPTANCE PASS");
+
+var cancelRow=(await pos.OrderRegisterAsync(actor,unpaidWithMethodsOff.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(cancelRow.CanCancel&&cancelRow.Version is not null,"New unpaid order is eligible for cancellation");
+await Reject<UnauthorizedAccessException>(()=>pos.CancelUnpaidOrderAsync(cashier,cancelRow.Id,cancelRow.Version,"CI forbidden",ct),"Cashier cannot cancel order");
+var paidCancelRow=(await pos.OrderRegisterAsync(actor,atomicOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(!paidCancelRow.CanCancel,"Paid order not eligible for first cancellation batch");
+await Reject<ArgumentException>(()=>pos.CancelUnpaidOrderAsync(actor,paidCancelRow.Id,paidCancelRow.Version,"CI paid order",ct),"Paid order requires settlement");
+await pos.CancelUnpaidOrderAsync(actor,cancelRow.Id,cancelRow.Version,"CI cancellation",ct);
+await pos.CancelUnpaidOrderAsync(actor,cancelRow.Id,cancelRow.Version,"CI cancellation",ct);
+var cancelled=(await pos.OrderRegisterAsync(actor,cancelRow.Invoice,null,null,null,null,ct)).Rows.Single();
+Check(cancelled.Status==7&&cancelled.Balance==0&&!cancelled.CanCancel,"Cancelled order retained with zero outstanding");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var check=new SqlCommand("""
+        SELECT COUNT(*) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@id AND r.Status IN(1,2);
+        SELECT COUNT(*) FROM dbo.ActivityLogs WHERE OrderId=@id AND Remarks=N'Order.Cancelled';
+        """,db);
+    check.Parameters.AddWithValue("@id",cancelRow.Id);
+    await using var reader=await check.ExecuteReaderAsync(ct);
+    Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==0,"Cancellation released active reservations");
+    await reader.NextResultAsync(ct);
+    Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==1,"Retry does not duplicate cancellation history");
+}
+Console.WriteLine("V2 UNPAID ORDER CANCELLATION ACCEPTANCE PASS");
