@@ -834,3 +834,28 @@ Check((await pos.OrderRegisterAsync(actor,splitOrder.InvoiceNumber,null,null,nul
 var corrected=await pos.CollectAsync(actor,Guid.NewGuid(),splitOrder.Id,reverseOriginal.Amount,4,null,"CI-SPLIT-SECOND",ct);
 Check(corrected.Received==refunded.Received,"Corrected payment can reuse the reversed reference on the same order");
 Console.WriteLine("V2 PAYMENT REVERSAL ACCEPTANCE PASS");
+
+var cashOrder=(await pos.PaymentOrderAsync(actor,manualOrder.InvoiceNumber,ct))!;
+Check(cashOrder.Outstanding>=0.001m&&cashOrder.Status is >=1 and <=3,"Cash correction test uses an active unpaid order");
+var cashState=await pos.RegisterAsync(actor,0,null,null,null,ct);
+var openedForCorrection=cashState is null||cashState.ClosedUtc is not null;
+if(openedForCorrection)await pos.RegisterAsync(actor,1,Guid.NewGuid(),null,25m,ct);
+var correctionRegister=(await pos.RegisterAsync(actor,0,null,null,null,ct))!;
+var expectedBeforeCorrection=correctionRegister.Expected;
+var testCash=await pos.CollectAsync(actor,Guid.NewGuid(),manualOrder.Id,0.001m,1,0.001m,null,ct);
+Check((await pos.RegisterAsync(actor,0,null,null,null,ct))!.Expected==expectedBeforeCorrection+0.001m,"Cash collection increases register");
+await pos.RefundAsync(actor,Guid.NewGuid(),manualOrder.Id,testCash.TransactionId,0.001m,"CI physical cash refund",null,ct);
+Check((await pos.RegisterAsync(actor,0,null,null,null,ct))!.Expected==expectedBeforeCorrection,"Cash refund reduces the register once");
+var wrongCash=await pos.CollectAsync(actor,Guid.NewGuid(),manualOrder.Id,0.001m,1,0.001m,null,ct);
+await pos.RefundAsync(actor,Guid.NewGuid(),manualOrder.Id,wrongCash.TransactionId,0.001m,"CI erroneous cash posting",null,ct,reverse:true);
+Check((await pos.RegisterAsync(actor,0,null,null,null,ct))!.Expected==expectedBeforeCorrection,"Cash reversal corrects original register");
+Check((await pos.PaymentOrderAsync(actor,manualOrder.InvoiceNumber,ct))!.Received==cashOrder.Received,"Cash refund and reversal preserve correct order net");
+if(openedForCorrection)
+{
+    var closedCash=await pos.CollectAsync(actor,Guid.NewGuid(),manualOrder.Id,0.001m,1,0.001m,null,ct);
+    await pos.RegisterAsync(actor,2,Guid.NewGuid(),correctionRegister.Id,expectedBeforeCorrection+0.001m,ct);
+    await Reject<InvalidOperationException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),manualOrder.Id,closedCash.TransactionId,0.001m,"CI closed register reversal",null,ct,reverse:true),"Closed register payment cannot be silently reversed");
+    Check((await pos.RegisterAsync(actor,0,null,null,null,ct))!.Expected==expectedBeforeCorrection+0.001m,"Closed register historical balance preserved");
+}
+Console.WriteLine("V2 CASH REFUND AND REVERSAL ACCEPTANCE PASS");
+
