@@ -21,7 +21,9 @@
         if(native.id){input.id=native.id+"-display";if(label?.htmlFor===native.id)label.htmlFor=input.id;}
         native.before(wrapper);wrapper.append(input,native);native.classList.add("kuwait-native-picker");native.tabIndex=-1;
         native._kuwaitDateText=input;
+        let fromDisplay=false;
         function sync(){
+            if(fromDisplay)return;
             input.value=showDate(native.value);input.disabled=native.disabled;input.readOnly=native.readOnly;input.required=native.required;
             input.setCustomValidity("");
         }
@@ -34,11 +36,11 @@
         input.addEventListener("input",()=>{
             input.value=digits(input.value).replace(/[^0-9-]/g,"").slice(0,10);
             validate();
-            if(native.value||!input.value)native.dispatchEvent(new Event("input",{bubbles:true}));
+            if(native.value||!input.value){fromDisplay=true;try{native.dispatchEvent(new Event("input",{bubbles:true}));}finally{fromDisplay=false;}}
         });
         input.addEventListener("change",()=>{
             validate();
-            if(input.validity.valid)native.dispatchEvent(new Event("change",{bubbles:true}));
+            if(input.validity.valid){fromDisplay=true;try{native.dispatchEvent(new Event("change",{bubbles:true}));}finally{fromDisplay=false;}}
         });
         native.addEventListener("input",sync);
         native.addEventListener("change",sync);
@@ -61,11 +63,11 @@
             state.input.disabled=native.disabled;state.input.readOnly=native.readOnly;state.input.required=native.required;
         }
     }
-    document.addEventListener("reset",()=>queueMicrotask(syncDates));
+    document.addEventListener("reset",e=>queueMicrotask(()=>{for(const [native,state] of dateFields)if(native.form===e.target)state.sync();}));
     document.addEventListener("click",()=>queueMicrotask(syncDates));
     const observer=new MutationObserver(records=>{
         for(const r of records){
-            if(r.type==="childList")for(const n of r.addedNodes)if(n instanceof Element)scan(n);
+            if(r.type==="childList"){for(const n of r.addedNodes)if(n instanceof Element)scan(n);}
             else if(r.type==="attributes"&&r.attributeName==="open")syncDates();
         }
     });

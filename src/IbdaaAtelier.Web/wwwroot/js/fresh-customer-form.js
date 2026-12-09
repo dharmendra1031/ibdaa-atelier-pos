@@ -24,7 +24,7 @@
  const addressSection=root.querySelector('[data-address-section]');
  if(addressSection&&root.closest('#pos-customer-form'))addressSection.open=code!=='KW';
  root.querySelectorAll('[data-dial-prefix]').forEach(x=>x.textContent=prefix);
- for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.placeholder=t(len+' digits or full international number','رقم محلي أو دولي');input.maxLength=prefix.length+len;input.inputMode='tel';input.setCustomValidity('');}
+ for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.placeholder=t(len+' digits or full international number','رقم محلي أو دولي');input.maxLength=40;input.dataset.localDigits=String(len);input.inputMode='tel';input.setCustomValidity('');}
  for(const block of root.querySelectorAll('[data-country-only],[data-required-for]')){
   const visible=!block.dataset.countryOnly||block.dataset.countryOnly.split(' ').includes(code);
   block.hidden=!visible;
