@@ -73,7 +73,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Publish failed. No ZIP created.' }
 $config.FreshAuth.ImageDirectory = 'ProductImages'
 $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath (Join-Path $publish 'appsettings.json') -Encoding UTF8
 Copy-Item -LiteralPath $imagesPath -Destination (Join-Path $publish 'ProductImages') -Recurse
-foreach ($relative in @('IbdaaAtelier.Web.exe','appsettings.json','Reports\InvoiceA4.rdlc','Reports\Invoice80mm.rdlc','Reports\DataSets\InvoiceDataSet.xsd','wwwroot\css\site.css')) {
+foreach ($relative in @('IbdaaAtelier.Web.exe','appsettings.json','Reports\InvoiceA4.rdlc','Reports\Invoice80mm.rdlc','Reports\Invoice80mmAr.rdlc','Reports\DataSets\InvoiceDataSet.xsd','wwwroot\css\site.css')) {
     if (!(Test-Path -LiteralPath (Join-Path $publish $relative) -PathType Leaf)) {
         throw "Missing publish file: $relative"
     }

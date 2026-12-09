@@ -26,6 +26,8 @@ try {
     # Real SQL login and transactions are covered by the separate SQL integration suite.
     $config.ConnectionStrings.AtelierDb = 'Server=127.0.0.1,1;Database=IbdaaAtelier_StartupFixture;User ID=sa;Encrypt=True;TrustServerCertificate=True;Connect Timeout=1;'
     $config.FreshAuth.NationalIdKey = 'invalid-key-fixture'
+    # Bind only the disposable smoke package to a dynamic loopback HTTP port through its own settings.
+    $config | Add-Member -NotePropertyName Kestrel -NotePropertyValue @{Endpoints=@{Http=@{Url='http://127.0.0.1:0'}}} -Force
     $config | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $settings
     & (Join-Path $root 'scripts\publish-windows.ps1') -Settings $settings -ProductImages $images -OutputDirectory $output
     $archives = @(Get-ChildItem -LiteralPath $output -Filter 'IBDAA.zip' -File -Recurse)
@@ -35,22 +37,26 @@ try {
     $actual = Get-Content -LiteralPath (Join-Path $extract 'appsettings.json') -Raw | ConvertFrom-Json
     if ($actual.ConnectionStrings.AtelierDb -ne $config.ConnectionStrings.AtelierDb -or
         $actual.FreshAuth.NationalIdKey -cne $config.FreshAuth.NationalIdKey -or
-        $actual.FreshAuth.ImageDirectory -ne 'ProductImages') {
+        $actual.FreshAuth.ImageDirectory -ne 'ProductImages' -or
+        $actual.Kestrel.Endpoints.Http.Url -ne 'http://127.0.0.1:0') {
         throw 'Private settings were not preserved.'
     }
     if ((Get-FileHash (Join-Path $images 'fixture.txt')).Hash -ne
         (Get-FileHash (Join-Path $extract 'ProductImages\fixture.txt')).Hash) {
         throw 'Image directory content changed.'
     }
-    foreach ($file in @('IbdaaAtelier.Web.exe','coreclr.dll','Reports\Invoice80mm.rdlc','Reports\InvoiceA4.rdlc','Reports\DataSets\InvoiceDataSet.xsd','wwwroot\css\site.css')) {
+    $configFiles = @(Get-ChildItem -LiteralPath $extract -Filter 'appsettings*.json' -File)
+    if ($configFiles.Count -ne 1 -or $configFiles[0].Name -ne 'appsettings.json' -or
+        @($actual.ConnectionStrings.PSObject.Properties.Name).Count -ne 1) { throw 'Extracted package must contain one settings file and one connection string.' }
+    foreach ($file in @('IbdaaAtelier.Web.exe','coreclr.dll','Reports\Invoice80mm.rdlc','Reports\Invoice80mmAr.rdlc','Reports\InvoiceA4.rdlc','Reports\DataSets\InvoiceDataSet.xsd','wwwroot\css\site.css')) {
         if (!(Test-Path -LiteralPath (Join-Path $extract $file) -PathType Leaf)) { throw "Missing extracted file: $file" }
     }
-    $env:ASPNETCORE_ENVIRONMENT = 'Production'
-    $env:DOTNET_ENVIRONMENT = 'Production'
+    # Verify the normal extracted executable without an environment switch or URL arguments.
+    Remove-Item Env:ASPNETCORE_ENVIRONMENT,Env:DOTNET_ENVIRONMENT,Env:ASPNETCORE_URLS,Env:DOTNET_URLS -ErrorAction SilentlyContinue
     for ($attempt=1; $attempt -le 2; $attempt++) {
         $log = Join-Path $work "startup-$attempt.log"
         $err = Join-Path $work "startup-$attempt.err"
-        $process = Start-Process -FilePath (Join-Path $extract 'IbdaaAtelier.Web.exe') -ArgumentList '--urls','http://127.0.0.1:0' -WorkingDirectory $extract -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
+        $process = Start-Process -FilePath (Join-Path $extract 'IbdaaAtelier.Web.exe') -WorkingDirectory $extract -RedirectStandardOutput $log -RedirectStandardError $err -PassThru
         $base = $null
         for ($i=0; $i -lt 100; $i++) {
             if ($process.HasExited) { break }
@@ -62,6 +68,7 @@ try {
             Start-Sleep -Milliseconds 200
         }
         if (!$base) { throw "Extracted Windows application startup $attempt failed." }
+        if ($startupOutput -notmatch 'Hosting environment:\s+Production') { throw 'Expected default Production environment.' }
         if ($startupOutput -notmatch 'National ID changes are disabled') {
             throw 'Expected warning for invalid National ID key.'
         }
@@ -73,7 +80,7 @@ try {
         $process.WaitForExit()
         $process = $null
     }
-    Write-Host 'WINDOWS ZIP PASS: incomplete settings rejected, self-contained extraction, settings and files preserved, startup and restart verified.'
+    Write-Host 'WINDOWS ZIP PASS: incomplete settings rejected, self-contained extraction, one settings file, one connection, three RDLC files, default startup and restart without arguments verified.'
 } finally {
     if ($null -ne $process -and !$process.HasExited) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
     Remove-Item -LiteralPath $work -Recurse -Force

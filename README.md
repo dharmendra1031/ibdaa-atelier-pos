@@ -17,10 +17,10 @@ The current V2 installation defines 26 business tables (11 catalogue tables in `
 
 ## Publish
 
-Use [scripts/publish-windows.ps1](scripts/publish-windows.ps1) with the existing private settings and product image folder. The self-contained Windows package includes the RDLC definitions and XSD. Preserve the national-ID encryption key, existing database connection, and original images. Missing or invalid encryption keys block national-ID writes, not unrelated Kuwait billing.
+Use [scripts/publish-windows.ps1](scripts/publish-windows.ps1) with the existing private settings and product image folder. The self-contained Windows package includes the RDLC definitions and XSD. Preserve the national-ID encryption key, existing database connection, and original images. Missing or invalid encryption keys block national-ID writes, not unrelated Kuwait billing. The package must retain all three static RDLC files (A4, English 80mm, Arabic 80mm), their shared XSD and the original image directory. After extracting, the executable uses the packaged settings; no environment mode switch is required. The target hosting environment must already provide the intended HTTPS endpoint or correctly configured IIS hosting. An HTTP-only smoke startup does not verify secure-cookie login.
 
 ## Verification
 
-CI builds and publishes the application, exercises the current SQL/HTTP lifecycle, checks image galleries, renders bilingual RDLC invoices on Windows, and verifies Windows ZIP extraction/startup. CI uses disposable databases and synthetic users. It does not establish actual VPS, printer, client catalogue, payment-gateway or courier acceptance.
+CI builds and publishes the application, exercises the V2 SQL/HTTP lifecycle, renders bilingual RDLC invoices on Windows, and verifies Windows ZIP extraction/startup without command-line arguments. Original gallery acceptance still needs to be migrated from the legacy fixture. The Windows startup smoke intentionally has no live SQL connection; the separate V2 SQL/browser suite uses a disposable database and a restricted account. CI uses disposable databases and synthetic users. It does not establish actual VPS, printer, client catalogue, payment-gateway or courier acceptance.
 
 Work only in `development`. [SRS reference](docs/IBDAA-Atelier-SRS-2026-11-10.md). Older design notes document historical implementations and are not current deployment instructions.
