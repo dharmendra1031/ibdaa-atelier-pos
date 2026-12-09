@@ -66,9 +66,9 @@
 <button type="button" id="open-order-details" aria-controls="order-details-panel" aria-expanded="false" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Delivery details")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
-<div id="order-details-panel" hidden class="border rounded p-2 mb-2">
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
 <label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"التوصيل / الشحن":"Delivery / shipping")</option></select></label>
+<div id="order-details-panel" hidden class="border rounded p-2 mb-2">
 <input type="hidden" name="savedAddress" id="saved-address" value="false"/>
 <p id="gcc-address" hidden class="small mt-2">@(ar?"سيتم استخدام عنوان العميل المسجل. تحقق منه في سجل العملاء قبل الحفظ.":"For GCC shipping, verify the saved customer address in Customer Master before booking.")</p>
 <div id="delivery-address" hidden class="row g-2 mt-1">

@@ -53,7 +53,7 @@ BEGIN
  IF @country IS NULL THROW 52504,''Customer or active country unavailable'',1;
  IF @days IS NULL OR @days NOT BETWEEN 1 AND 180 THROW 52504,''Country delivery days not configured'',1;
  IF @fulfillment=1 AND @countryCode<>''KW'' THROW 52504,''GCC customer requires delivery shipping'',1;
- IF @channel=2 AND @countryCode<>''KW'' THROW 52504,''Home visit is available for Kuwait only'',1;
+ IF @channel<>3 AND @countryCode<>''KW'' THROW 52504,''GCC customer requires Website channel'',1;
  IF @fulfillment=2 AND @shipping IS NULL THROW 52504,''Country shipping charge not configured'',1;
  IF @fulfillment=2 AND @countryCode=''KW'' AND (@savedAddress=1 OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.area''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.block''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.street''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.house''))),'''') IS NULL) THROW 52501,''Kuwait shipping requires area, block, street and house'',1;
  IF @fulfillment=2 AND @countryCode<>''KW''

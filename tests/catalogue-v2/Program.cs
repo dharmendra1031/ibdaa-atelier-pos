@@ -341,6 +341,8 @@ Check(closed.ClosedUtc is not null&&closed.Expected==27m&&closed.Counted==26m,"V
 await Reject<UnauthorizedAccessException>(()=>pos.RegisterAsync(currentTailor,0,null,null,null,ct),"Tailor cannot view register");
 
 var webKey=Guid.NewGuid();
+foreach(var invalidChannel in new byte[]{1,2})
+    await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],alterationCart,ct,channel:invalidChannel,fulfillment:2,savedAddress:true,preview:true),"GCC booking rejects non-Website channel");
 var webQuote=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,
     websiteRef:"CI-WEB-1",savedAddress:true,preview:true);
 Check(webQuote.DeliveryDate==todayKuwait.AddDays(14)&&webQuote.ShippingCharge==5m,"V2 GCC fourteen working days and configured shipping charge");

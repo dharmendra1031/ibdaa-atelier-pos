@@ -118,7 +118,7 @@ public sealed partial class FreshProductService
                 "Country delivery days not configured"=>"Configure delivery days for the selected country.",
                 "Country shipping charge not configured"=>"Configure the shipping charge for the selected country.",
                 "GCC customer requires delivery shipping"=>"Select delivery / shipping for a GCC customer.",
-                "Home visit is available for Kuwait only"=>"Home Visit is available for Kuwait customers only.",
+                "GCC customer requires Website channel"=>"Customers outside Kuwait require the Website sales channel.",
                 "Complete the GCC customer address first"=>"Complete the customer's GCC address in Customer Master.",
                 "Saudi National Address invalid"=>"Correct the customer's Saudi National Address in Customer Master.",
                 "Oman National ID required"=>"Oman customer National ID is missing.",
