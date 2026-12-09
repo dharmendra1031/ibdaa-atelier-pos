@@ -783,7 +783,7 @@ END;';
  IF COL_LENGTH(N'dbo.OrderItems',N'RecordedLabourCost') IS NULL
   ALTER TABLE dbo.OrderItems ADD RecordedLabourCost decimal(18,3) NULL CONSTRAINT CK_OrderItem_LabourCost CHECK(RecordedLabourCost>=0);
 
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshJobCards @actor int,@version int,@item bigint=NULL,@before bigint=NULL
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshJobCards @actor int,@version int,@item bigint=NULL,@before bigint=NULL,@search nvarchar(120)=NULL,@stage tinyint=NULL,@scope tinyint=0,@priority tinyint=0
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -810,8 +810,14 @@ BEGIN
  CASE WHEN Due<@today THEN 0 WHEN Due=@today THEN 1 WHEN Urgent=1 THEN 2 ELSE 3 END
  WHEN OrderStatus IN(1,2,3) AND Status=4 THEN 4 ELSE 5 END,
  CASE WHEN @role=5 THEN Due END ASC,Id DESC) AS JobRank
- FROM scoped)
- SELECT TOP(100) Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason
+ FROM scoped
+ WHERE @role<>5 OR @item IS NOT NULL OR (
+ (@search IS NULL OR CHARINDEX(@search,Invoice)>0 OR CHARINDEX(@search,Code)>0 OR CHARINDEX(@search,Name)>0 OR CHARINDEX(@search,NameAr)>0 OR CHARINDEX(@search,Customer)>0 OR CHARINDEX(@search,CustomerAr)>0)
+ AND (@stage IS NULL OR Status=@stage)
+ AND (@scope=0 OR (@scope=1 AND OrderStatus IN(1,2,3) AND Status IN(1,2,3,4)) OR (@scope=2 AND (OrderStatus NOT IN(1,2,3) OR Status=5)))
+ AND (@priority=0 OR (OrderStatus IN(1,2,3) AND Status IN(1,2,3) AND
+ ((@priority=1 AND Due<@today) OR (@priority=2 AND Due=@today) OR (@priority=3 AND Urgent=1) OR (@priority=4 AND Status=3 AND NULLIF(AlterationReason,N'''') IS NOT NULL)))) ))
+ SELECT TOP(101) Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason
  FROM ranked
  WHERE @before IS NULL OR (@role<>5 AND Id<@before) OR (@role=5 AND JobRank>(SELECT JobRank FROM ranked WHERE Id=@before))
  ORDER BY JobRank;

@@ -7,7 +7,7 @@ public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method);
 public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost);
 public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost);
-public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null);
 
 public sealed class FreshJobCardService
 {
@@ -130,10 +130,11 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid date; choose a configured future working day and enter a reason.");}
     }
 
-    public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct)
+    public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct,string? search=null,byte? stage=null,byte scope=0,byte priority=0)
     {
         if(!CanRead(actor))throw new UnauthorizedAccessException();
-        if(item is <=0||before is <=0||item.HasValue&&before.HasValue)throw new ArgumentException("Invalid job card.");
+        search=string.IsNullOrWhiteSpace(search)?null:search.Trim();
+        if(item is <=0||before is <=0||item.HasValue&&before.HasValue||search?.Length>120||stage is <1 or >5||scope>2||priority>4)throw new ArgumentException("Invalid job card or filter.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         try
@@ -143,6 +144,10 @@ public sealed class FreshJobCardService
             cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
             cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=(object?)item??DBNull.Value;
             cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
+            cmd.Parameters.Add("@search",SqlDbType.NVarChar,120).Value=(object?)search??DBNull.Value;
+            cmd.Parameters.Add("@stage",SqlDbType.TinyInt).Value=(object?)stage??DBNull.Value;
+            cmd.Parameters.Add("@scope",SqlDbType.TinyInt).Value=scope;
+            cmd.Parameters.Add("@priority",SqlDbType.TinyInt).Value=priority;
             var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var financials=new List<FreshJobFinancialLine>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
@@ -154,7 +159,8 @@ public sealed class FreshJobCardService
             }
             await tx.CommitAsync(ct);
             var line=financials.SingleOrDefault(x=>x.ItemId==item);
-            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost));
+            var hasMore=rows.Count>100;if(hasMore)rows.RemoveAt(100);
+            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

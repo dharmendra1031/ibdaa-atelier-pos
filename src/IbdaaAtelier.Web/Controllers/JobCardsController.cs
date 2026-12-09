@@ -9,13 +9,14 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class JobCardsController(FreshJobCardService jobs):Controller
 {
     [HttpGet("/production")]
-    public async Task<IActionResult> Index(long? before,CancellationToken ct)
+    public async Task<IActionResult> Index(long? before,CancellationToken ct,string? search=null,byte? stage=null,byte? scope=null,byte priority=0)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshJobCardService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0)return BadRequest();
-        try{return View(await jobs.ReadAsync(actor,null,before,ct));}
+        try{return View(actor.Role==FreshRole.Tailor?await jobs.ReadAsync(actor,null,before,ct,search,stage,scope??1,priority):await jobs.ReadAsync(actor,null,before,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest("Invalid job filter.");}
     }
 
     [HttpGet("/production/card")]

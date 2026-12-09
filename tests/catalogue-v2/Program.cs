@@ -707,6 +707,15 @@ await using(var db=new SqlConnection(bootstrap))
         var actionable=ordered.Where(x=>x.OrderStatus is >=1 and <=3 && x.Status is >=1 and <=3).ToList();
         Check(summary.AssignedJobs==actionable.Count&&summary.NewJobs==actionable.Count(x=>x.Status==1)&&summary.ReceivedJobs==actionable.Count(x=>x.Status==2)&&summary.TailoringJobs==actionable.Count(x=>x.Status==3),"Tailor dashboard stage counts reconcile with assigned work");
         Check(summary.UrgentJobs==actionable.Count(x=>x.Urgent)&&summary.OverdueJobs==actionable.Count(x=>x.Due.Date<kuwaitDate)&&summary.DueTodayJobs==actionable.Count(x=>x.Due.Date==kuwaitDate),"Tailor dashboard priority counts reconcile with assigned work");
+        var overdueFiltered=(await jobs.ReadAsync(currentTailor,null,null,ct,scope:1,priority:1)).Rows;
+        Check(overdueFiltered.Select(x=>x.Id).SequenceEqual(actionable.Where(x=>x.Due.Date<kuwaitDate).Select(x=>x.Id)),"Tailor overdue filter matches priority counts");
+        var searched=(await jobs.ReadAsync(currentTailor,null,null,ct,search:priorityUrgent.Invoice,scope:1)).Rows;
+        Check(searched.Any(x=>x.Id==priorityUrgent.Id)&&searched.All(x=>x.Invoice.Contains(priorityUrgent.Invoice,StringComparison.OrdinalIgnoreCase)),"Tailor invoice search runs before paging");
+        var customerFiltered=(await jobs.ReadAsync(currentTailor,null,null,ct,search:priorityUrgent.Customer)).Rows;
+        Check(customerFiltered.Any(x=>x.Id==priorityUrgent.Id),"Tailor can search assigned work by customer");
+        var completed=(await jobs.ReadAsync(currentTailor,null,null,ct,scope:2)).Rows;
+        Check(completed.All(x=>x.OrderStatus is not (>=1 and <=3)||x.Status==5),"Completed and closed jobs separated from active work");
+        Check((await jobs.ReadAsync(currentTailor,null,null,ct,search:"CI-NO-MATCHING-JOB-999")).Rows.Count==0,"Nonmatching database search returns no jobs");
         var next=(await jobs.ReadAsync(currentTailor,null,priorityOld.Id,ct)).Rows;
         Check(next.Select(x=>x.Id).SequenceEqual(ordered.Skip(oldIndex+1).Select(x=>x.Id)),"Tailor priority cursor preserves later jobs without duplicates");
         var adminRows=(await jobs.ReadAsync(actor,null,null,ct)).Rows;
