@@ -6,6 +6,7 @@
     const status=document.getElementById("urgent-result"), cancel=document.getElementById("urgent-cancel");
     const submit=form.querySelector('button[type="submit"]');
     let selected=null,busy=false;
+    const dateText=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split("-").reverse().join("-"):v;
     function message(value,error=false){status.textContent=value;status.classList.toggle("text-danger",error);}
     function clearPassword(){form.elements.password.value="";}
     document.querySelectorAll("[data-urgent-open]").forEach(button=>button.addEventListener("click",()=>{
@@ -14,12 +15,12 @@
         form.elements.id.value=button.dataset.orderId;
         form.elements.expected.value=button.dataset.version;
         form.elements.oldDue.value=button.dataset.current;
-        document.getElementById("urgent-current").value=button.dataset.current;
+        document.getElementById("urgent-current").value=dateText(button.dataset.current);
         document.getElementById("urgent-invoice").textContent=button.dataset.invoice;
         const date=new Date(button.dataset.current+"T00:00:00Z");
         date.setUTCDate(date.getUTCDate()-1);
         form.elements.due.max=date.toISOString().slice(0,10);
-        dialog.showModal();form.elements.due.focus();
+        dialog.showModal();(form.elements.due._kuwaitDateText||form.elements.due).focus();
     }));
     cancel.addEventListener("click",()=>{if(!busy){clearPassword();dialog.close();}});
     dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();else clearPassword();});
@@ -38,7 +39,7 @@
             }
             const result=await response.json();
             if(result.saved!==true||!/^\d{4}-\d{2}-\d{2}$/.test(result.due)||! /^[0-9A-Fa-f]{16}$/.test(result.version))throw Error("Unexpected result");
-            const row=selected.closest("tr");row.querySelector("[data-order-due]").textContent=result.due;
+            const row=selected.closest("tr");row.querySelector("[data-order-due]").textContent=dateText(result.due);
             row.querySelector("[data-order-urgent]").hidden=false;
             selected.dataset.current=result.due;selected.dataset.version=result.version;
             dialog.close();selected.focus();

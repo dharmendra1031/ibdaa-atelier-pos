@@ -1,0 +1,24 @@
+/* Common Kuwait project controls. Screen only: RDLC and print layouts are unchanged. */
+@media screen {
+    .kuwait-date-control{position:relative;display:flex;align-items:center;min-width:0;max-width:100%;width:100%;direction:ltr;}
+    .kuwait-date-control .kuwait-date-text{width:100%;min-width:0;padding-inline-end:2.6rem;font-variant-numeric:tabular-nums;}
+    .kuwait-date-control .kuwait-native-picker{position:absolute;inset-inline-end:0;top:0;width:2.5rem;height:100%;min-width:0;padding:0;border:0;background:transparent;color:transparent;overflow:hidden;}
+    .kuwait-native-picker::-webkit-datetime-edit{display:none;}
+    .kuwait-native-picker::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:pointer;opacity:1;background-size:1rem;background-position:center;}
+    .kuwait-native-picker:focus-visible{outline:2px solid var(--atelier-primary);outline-offset:-2px;}
+    [data-atelier-theme="website"] .text-warning-emphasis{color:var(--atelier-primary)!important;}
+    #urgent-order-dialog{width:min(480px,94vw);}
+    #urgent-order-dialog .kuwait-date-control,#urgent-current{max-width:16rem;}
+    .fresh-main :is(input[type=number],input[type=tel]){font-variant-numeric:tabular-nums;min-width:0;}
+    .fresh-main .table-responsive:not(.fresh-cart-table){max-height:min(65dvh,42rem);overflow:auto;overscroll-behavior:contain;}
+    .fresh-main .table-responsive:not(.fresh-cart-table) table{margin-bottom:0;}
+    .fresh-main .table-responsive:not(.fresh-cart-table) thead th{position:sticky;top:0;z-index:2;background:var(--atelier-surface);color:var(--atelier-ink);font-size:.875rem;white-space:nowrap;box-shadow:0 1px 0 var(--atelier-border);}
+    .fresh-main .table-responsive:not(.fresh-cart-table) td{font-size:.875rem;vertical-align:middle;}
+    .fresh-main :is(.form-control,.form-select){max-width:100%;}
+    .fresh-main :is(.row,.d-flex,.table-responsive){min-width:0;}
+    @media(max-width:576px){
+        .fresh-main .table-responsive:not(.fresh-cart-table){max-height:60dvh;}
+        .fresh-register-filter{grid-template-columns:minmax(0,1fr);}
+        #urgent-order-dialog{padding:12px;}
+    }
+}

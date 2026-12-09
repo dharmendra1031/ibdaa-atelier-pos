@@ -185,3 +185,19 @@ Measure these on a realistic shop PC, tablet and mobile throttling profile. A de
 - [ ] No Workshop/Salary/Multi-Branch features or unnecessary frontend dependencies have slipped in.
 
 **Implementation rule:** The SRS governs behavior; this document governs UI presentation and lightweight technical choices. [The master plan](master-delivery-quality-plan.md) defines implementation gates and acceptance. Any conflict requires a recorded decision before code changes.
+
+## Kuwait-wide standards — owner reference, 09 December 2026
+
+Source: owner-supplied nine-point image (Kuwait project checklist). Applies to every screen, English/Arabic, desktop/tablet/mobile. No production/main changes. Corrections to existing work are to be reported with evidence before further changes.
+
+- Amount/price: display KWD exactly three fractional digits; numeric input only with decimal point; never round an invalid submitted amount silently. Quantity, measurement and integer fields keep their own domain precision.
+- Phone: digits with country code; Kuwait eight local digits, other countries by their approved policy (ten where appropriate). Preserve GCC policy, Arabic digit normalization, and full stored international number. Do not treat all non-Kuwait GCC numbers as ten digits. Staff/shop generic international phone validation and display of the country prefix separately require further review.
+- Date: visible dd-MM-yyyy with hyphens and valid calendar date; keep ISO yyyy-MM-dd for transport, filter links, machine-readable values and storage. Native picker remains canonical; paired text entry has explicit visible format. Calendar multiline leave/holiday editors still contain ISO values pending safe conversion; do not change stored contracts accidentally.
+- Enter moves to next enabled visible editable control, skipping readonly; feature-owned search shortcuts and textarea newline remain native. Restore focus after a dialog only if feature code has not already assigned it.
+- Responsive, appropriately sized controls and scrollable sticky-header register grids; POS cart has its own existing scroll behavior. Check desktop/mobile and Arabic RTL before release.
+- Report defect, responsible change and cause before correction; cite commit evidence instead of guessing individual attribution. Urgent popup date mismatch was introduced in our own 08fb2e1 batch (native locale date vs ISO read-only). Shared controls consolidate display behavior. Other historical individual authors/causes were not established by this source inspection.
+- Verify before merge/publish: actual build, SQL, browser and RDLC regression checks. Static changes do not prove complete visual or field-level acceptance.
+
+### Batch A — common UI baseline
+
+Shared layout assets: kuwait-ui.js/css; native ISO dates plus fixed display inputs; visible date changes in orders, POS, receipts, dashboard, history, job cards and payments; customer country length hint; numeric input guard, three-decimal blur, focus and sticky grid defaults. Existing DB, RDLC/XSD and business logic remain unchanged. Browser regression expanded for urgent date input. Remaining: full field-level server validation audit, non-GCC/staff/shop phone policy, calendar multiline display, every dynamic form and modal focus, every grid/viewport including Arabic, and rendered invoice/amount audit. No claim of project-wide completion until acceptance.

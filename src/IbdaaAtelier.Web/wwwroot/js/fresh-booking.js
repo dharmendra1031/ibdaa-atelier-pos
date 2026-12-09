@@ -1,4 +1,6 @@
 (() => {
+ const dateText=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split("-").reverse().join("-"):v;
+
  const root=document.getElementById('fresh-booking'); if(!root)return;
  const ar=root.dataset.ar==='true', t=(en,a)=>ar?a:en, el=id=>document.getElementById(id);
  const autoTailor=root.dataset.autoTailor==='true',canAssign=root.dataset.canAssign==='true';
@@ -45,7 +47,7 @@
   const data=quoteData||cartEstimate;
   for(const cell of el('cart-lines').querySelectorAll('[data-line-delivery]')){
    const line=data?.lineDates?.find(x=>x.lineIndex===Number(cell.dataset.lineDelivery));
-   cell.textContent=line?line.deliveryDate:'—';
+   cell.textContent=line?dateText(line.deliveryDate):'—';
    if(line?.tailorId){const note=document.createElement('small');note.className='d-block text-secondary';note.textContent=ar?(line.tailorNameAr||line.tailorName):line.tailorName;cell.append(note);}
   }
   const subtotal=cart.reduce((sum,line)=>sum+Math.round(line.quotedPrice*1000)*line.quantity,0)/1000;
@@ -286,7 +288,7 @@
     if(!autoTailor){
      const candidates=(data.tailorCandidates||[]).filter(x=>x.lineIndex===index);
      tailorSelect.replaceChildren();option(tailorSelect,'',t('Choose tailor','اختر الخياط'));
-     for(const c of candidates)option(tailorSelect,c.tailorId,(ar?(c.tailorNameAr||c.tailorName):c.tailorName)+' · '+c.firstWorkDate+' · '+c.availableMinutes+' '+t('min free','دقيقة متاحة')+' · '+t('Delivery: ','التسليم: ')+c.deliveryDate);
+     for(const c of candidates)option(tailorSelect,c.tailorId,(ar?(c.tailorNameAr||c.tailorName):c.tailorName)+' · '+dateText(c.firstWorkDate)+' · '+c.availableMinutes+' '+t('min free','دقيقة متاحة')+' · '+t('Delivery: ','التسليم: ')+dateText(c.deliveryDate));
      tailorSelect.value=manualChoice?String(manualChoice):'';
      tailorSelect.disabled=candidates.length===0;
      if(!candidates.length){manualChoice=null;status.textContent=t('No qualified tailor available. Ask the administrator to check skills and working calendar.','لا يوجد خياط مؤهل متاح. اطلب من المسؤول مراجعة المهارات وتقويم العمل.');return;}
@@ -295,7 +297,7 @@
      manualReady=true;
     }
     itemEstimate=data;itemEstimateSignature=signature;sync();
-    status.textContent=(line.tailorId?(autoTailor?t('Suggested tailor: ','الخياط المقترح: '):t('Selected tailor: ','الخياط المحدد: '))+(ar?(line.tailorNameAr||line.tailorName):line.tailorName)+'\n':'')+t('Estimated delivery: ','التسليم التقديري: ')+line.deliveryDate;
+    status.textContent=(line.tailorId?(autoTailor?t('Suggested tailor: ','الخياط المقترح: '):t('Selected tailor: ','الخياط المحدد: '))+(ar?(line.tailorNameAr||line.tailorName):line.tailorName)+'\n':'')+t('Estimated delivery: ','التسليم التقديري: ')+dateText(line.deliveryDate);
    }catch(e){if(!controller.signal.aborted&&version===itemScheduleVersion)status.textContent=t('Delivery estimate unavailable; retry by changing a field.','تعذر حساب الموعد؛ أعد المحاولة.');}
   },300);
  }
@@ -359,7 +361,7 @@
  const line=readItemLine(),added=editingLine<0;if(added)cart.push(line);else cart[editingLine]=line;
  const estimate=itemEstimateSignature===JSON.stringify(Array.from(scheduleForm(cart).entries()))?itemEstimate:null;
  closeItem();invalidateQuote();
- if(estimate){clearTimeout(quoteTimer);cartEstimate=estimate;el('cart-delivery-date').textContent=estimate.deliveryDate;}
+ if(estimate){clearTimeout(quoteTimer);cartEstimate=estimate;el('cart-delivery-date').textContent=dateText(estimate.deliveryDate);}
  drawCart(added);};
  function readItemLine(){
  const measurements=item.fields.map(m=>{const value=el('measurement-'+m.id).value.trim(),method=m.type===1?el('method-'+m.id)?.value:'';
@@ -457,10 +459,10 @@
    const preview=await response.json(),current=open?payloadForm():scheduleForm();current.set('preview','true');
    if(version!==quoteVersion||signature!==JSON.stringify(Array.from(current.entries())))return;
    if(preview.id!==0||!Array.isArray(preview.lineDates)||preview.lineDates.length!==cart.length||(open?!preview.quote:!!preview.quote))throw Error('Invalid preview');
-   el('cart-delivery-date').textContent=preview.deliveryDate;
+   el('cart-delivery-date').textContent=dateText(preview.deliveryDate);
    if(!open){cartEstimate=preview;refreshCartSchedule();result.textContent='';return;}
    quote=preview.quote;quoteData=preview;quoteSignature=signature;refreshCartSchedule();
-   el('delivery-quote-summary').textContent=t('Order delivery: ','تسليم الطلب: ')+preview.deliveryDate+'\n'+preview.lineDates.map(x=>cart[x.lineIndex].label+': '+x.deliveryDate+' · '+(x.tailorId?(ar?(x.tailorNameAr||x.tailorName):x.tailorName):t('No tailoring required','لا يحتاج إلى خياطة'))).join('\n')+'\n'+t('Subtotal: ','المجموع الفرعي: ')+Number(preview.subtotal).toFixed(3)+' KWD\n'+t('Shipping: ','الشحن: ')+Number(preview.shippingCharge).toFixed(3)+' KWD\n'+t('Total: ','الإجمالي: ')+Number(preview.grandTotal).toFixed(3)+' KWD';
+   el('delivery-quote-summary').textContent=t('Order delivery: ','تسليم الطلب: ')+dateText(preview.deliveryDate)+'\n'+preview.lineDates.map(x=>cart[x.lineIndex].label+': '+dateText(x.deliveryDate)+' · '+(x.tailorId?(ar?(x.tailorNameAr||x.tailorName):x.tailorName):t('No tailoring required','لا يحتاج إلى خياطة'))).join('\n')+'\n'+t('Subtotal: ','المجموع الفرعي: ')+Number(preview.subtotal).toFixed(3)+' KWD\n'+t('Shipping: ','الشحن: ')+Number(preview.shippingCharge).toFixed(3)+' KWD\n'+t('Total: ','الإجمالي: ')+Number(preview.grandTotal).toFixed(3)+' KWD';
    const enabled=Array.from(checkoutMethod.options).filter(o=>o.value&&o.value!=='0');
    checkoutMethod.value=enabled.length===1?enabled[0].value:enabled.length===0?'0':'';
    checkoutReference.value='';if(split)split.checked=false;presetCheckout(checkoutMethod.value==='0'?0:fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
@@ -496,7 +498,7 @@
  }
  function finishBooking(){
   completed=true;uncertain=false;el('delivery-quote-dialog').close();
-  const invoice=bookedOrder.invoiceNumber,due=bookedOrder.deliveryDate,paid=bookedOrder.payment;
+  const invoice=bookedOrder.invoiceNumber,due=dateText(bookedOrder.deliveryDate),paid=bookedOrder.payment;
   showReceipt(true);
   const status=paid?t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+Number(paid.outstanding).toFixed(3)+' KWD':
    t('Unpaid: ','غير مدفوع: ')+Number(bookedOrder.grandTotal).toFixed(3)+' KWD';

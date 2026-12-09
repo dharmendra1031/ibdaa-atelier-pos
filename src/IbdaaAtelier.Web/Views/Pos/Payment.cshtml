@@ -14,7 +14,7 @@
 <h2 class="h5 mt-2">@(ar?"سجل الدفعات":"Payment history")</h2>
 @if(Model.Payments.Count==0){<p class="text-secondary">@(ar?"لا توجد دفعات":"No payments recorded.")</p>}
 else{<div class="table-responsive"><table class="table table-sm" data-payment-history="true"><thead><tr><th>@(ar?"التاريخ":"Date (Kuwait)")</th><th>@(ar?"الطريقة":"Method")</th><th>KWD</th></tr></thead><tbody>
-@foreach(var p in Model.Payments){<tr data-payment-entry="@Money(p.Kind==2?-p.Amount:p.Amount)"><td dir="ltr">@p.At.AddHours(3).ToString("yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture)</td><td>@(p.Kind==2?(ar?"استرداد — ":"Refund — "):"") @(ar?IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ").Last():IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ")[0])</td><td dir="ltr">@Money(p.Kind==2?-p.Amount:p.Amount)</td></tr>}
+@foreach(var p in Model.Payments){<tr data-payment-entry="@Money(p.Kind==2?-p.Amount:p.Amount)"><td dir="ltr">@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture)</td><td>@(p.Kind==2?(ar?"استرداد — ":"Refund — "):"") @(ar?IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ").Last():IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ")[0])</td><td dir="ltr">@Money(p.Kind==2?-p.Amount:p.Amount)</td></tr>}
 </tbody></table></div>}
 @if(Model.Outstanding>0&&Model.Status!=7&&methods.Length>0){
 <h2 class="h5 mt-3">@(ar?"تحصيل الدفعة":"Collect payment")</h2>

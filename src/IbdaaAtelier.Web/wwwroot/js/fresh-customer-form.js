@@ -24,7 +24,7 @@
  const addressSection=root.querySelector('[data-address-section]');
  if(addressSection&&root.closest('#pos-customer-form'))addressSection.open=code!=='KW';
  root.querySelectorAll('[data-dial-prefix]').forEach(x=>x.textContent=prefix);
- for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.placeholder=t(len+' digits or full international number','رقم محلي أو دولي');input.setCustomValidity('');}
+ for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.placeholder=t(len+' digits or full international number','رقم محلي أو دولي');input.maxLength=prefix.length+len;input.inputMode='tel';input.setCustomValidity('');}
  for(const block of root.querySelectorAll('[data-country-only],[data-required-for]')){
   const visible=!block.dataset.countryOnly||block.dataset.countryOnly.split(' ').includes(code);
   block.hidden=!visible;
@@ -39,7 +39,7 @@
   else{input.removeAttribute('pattern');input.removeAttribute('placeholder');input.removeAttribute('inputmode');}
  }
  }
- for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.addEventListener('input',()=>input.setCustomValidity(''));input.addEventListener('blur',()=>phone(input));}
+ for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.addEventListener('input',()=>{input.setCustomValidity('');const v=digits(input.value);if(v!==input.value)input.value=v;});input.addEventListener('blur',()=>phone(input));}
  for(const id of ['House','PostalCode','AdditionalNumber','ShortAddress'])field(id).addEventListener('input',e=>{if(country.value==='SA'){e.target.value=digits(e.target.value);if(id==='ShortAddress')e.target.value=e.target.value.toUpperCase();}});
  country.addEventListener('change',()=>{
   if(root.dataset.originalCountry){

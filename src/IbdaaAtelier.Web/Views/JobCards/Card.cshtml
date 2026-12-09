@@ -17,7 +17,7 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 <h2 class="h5">@(ar?"تعديل موعد تسليم الطلب":"Revise order delivery date")</h2>
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
 <input type="hidden" name="oldDue" value="@r.OrderDue.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)"/>
-<p>@(ar?"الموعد الحالي":"Current order due date"): <span dir="ltr">@r.OrderDue.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</span></p>
+<p>@(ar?"الموعد الحالي":"Current order due date"): <span dir="ltr">@r.OrderDue.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</span></p>
 <p class="small">@(ar?"لا يتم نقل حجوزات الإنتاج الحالية. يجب أن يتوافق الموعد الأقرب مع الحجوزات.":"Existing production reservations are not moved. An earlier date must fit the reserved work.")</p>
 <label class="d-block">@(ar?"الموعد الجديد":"New delivery date")<input name="due" type="date" class="form-control" required/></label>
 <label class="d-block">@(ar?"سبب التغيير":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
@@ -35,7 +35,7 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 }else{<p class="small text-secondary" data-job-photo-missing>@(ar?"لا توجد صورة مرجعية":"No reference photo.")</p>}
 <div class="row">
 <div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size??"—":r.Size??"—") · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour??"—":r.Colour??"—")</p></div>
-<div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</p></div>
+<div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</p></div>
 </div>
 @if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
 @if(!string.IsNullOrWhiteSpace(r.AlterationReason)){

@@ -47,7 +47,7 @@ else{
 @foreach(var order in dashboard.DueAlerts){
 <tr data-due-invoice="@order.Invoice"><td>
 @if(FreshProductService.CanViewOrderRegister(Model)){<a asp-controller="Pos" asp-action="Orders" asp-route-search="@order.Invoice" dir="ltr">@order.Invoice</a>}else{<span dir="ltr">@order.Invoice</span>}
-</td><td dir="ltr">@order.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@(order.Due.Date<kuwaitToday?(ar?"متأخر":"Overdue"):(ar?"موعد قريب":"Approaching"))</td></tr>
+</td><td dir="ltr">@order.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</td><td>@(order.Due.Date<kuwaitToday?(ar?"متأخر":"Overdue"):(ar?"موعد قريب":"Approaching"))</td></tr>
 }
 </tbody></table></div>
 <small>@(ar?"أول ٣٠ طلباً حسب موعد التسليم":"First 30 orders by earliest due date")</small>
@@ -106,7 +106,7 @@ else{
 @foreach(var o in dashboard.Recent){
 <tr data-dashboard-invoice="@o.Invoice"><td>
 @if(FreshProductService.CanCollect(Model)){<a asp-controller="Pos" asp-action="Payment" asp-route-invoice="@o.Invoice" dir="ltr">@o.Invoice</a>}else if(FreshProductService.CanViewOrderRegister(Model)){<a asp-controller="Pos" asp-action="Orders" asp-route-search="@o.Invoice" dir="ltr">@o.Invoice</a>}else{<span dir="ltr">@o.Invoice</span>}
-</td><td>@Channel(o.Channel)</td><td dir="ltr">@o.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</td><td>@Stage(o)</td></tr>
+</td><td>@Channel(o.Channel)</td><td dir="ltr">@o.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</td><td>@Stage(o)</td></tr>
 }
 </tbody></table></div>}
 </section>}

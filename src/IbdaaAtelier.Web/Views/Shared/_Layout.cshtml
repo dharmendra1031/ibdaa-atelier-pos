@@ -23,6 +23,7 @@
         <link rel="stylesheet" href="~/lib/bootstrap/css/bootstrap.min.css" asp-append-version="true" />
     }
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/kuwait-ui.css" asp-append-version="true" />
 </head>
 <body data-atelier-theme="website" class="@(freshWorkspace ? (freshBilling ? "fresh-workspace-page fresh-billing-page" : "fresh-workspace-page") : "auth-page")">
     <a class="visually-hidden-focusable skip-link" href="#mainContent">@(isArabic ? "الانتقال إلى المحتوى" : "Skip to content")</a>
@@ -89,6 +90,7 @@
         </footer>
     <link rel="stylesheet" href="~/css/form-feedback.css" asp-append-version="true" />
     <script src="~/js/form-feedback.js" asp-append-version="true"></script>
+    <script src="~/js/kuwait-ui.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
