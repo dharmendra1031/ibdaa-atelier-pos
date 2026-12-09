@@ -407,8 +407,30 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("html")).to_have_attribute("dir", "ltr")
     assert cashier_tab.goto(job_url).status == 200
     print("PASS: Arabic QC reason validation, RTL and English language restoration")
+    cashier_tab.locator("#qc-reason").fill("CI browser sleeve correction")
+    cashier_tab.locator("form[data-qc] button[value=false]").click()
+    expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "3")
+    assert tailor_tab.goto(BASE + "/production").status == 200
+    expect(row.locator("[data-rework-job]")).to_have_text("Alteration required")
+    row.get_by_role("link", name="Job card", exact=True).click()
+    expect(tailor_tab.locator("[data-alteration-reason]")).to_have_text("CI browser sleeve correction")
+    tailor_tab.locator('button.language-button[value="ar-KW"]').click()
+    expect(tailor_tab.locator("html")).to_have_attribute("dir", "rtl")
+    assert tailor_tab.goto(job_url).status == 200
+    expect(tailor_tab.locator("[data-alteration-instructions]")).to_contain_text("تعليمات التعديل بعد فحص الجودة")
+    expect(tailor_tab.locator("[data-alteration-reason]")).to_have_text("CI browser sleeve correction")
+    tailor_tab.locator('button.language-button[value="en-US"]').click()
+    assert tailor_tab.goto(job_url).status == 200
+    tailor_tab.locator("form[data-production-update] button").click()
+    expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "4")
+    expect(tailor_tab.locator("[data-alteration-reason]")).to_have_text("CI browser sleeve correction")
+    assert cashier_tab.goto(job_url).status == 200
     cashier_tab.locator("form[data-qc] button[value=true]").click()
     expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "5")
+    assert tailor_tab.goto(job_url).status == 200
+    expect(tailor_tab.locator("[data-alteration-instructions]")).to_have_count(0)
+    expect(tailor_tab.locator("[data-job-guidance]")).to_have_text("Work completed — QC passed.")
+    print("PASS: tailor sees QC rework in English and Arabic, resubmits and sees work completed after QC")
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
     assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
     expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("WAMD")

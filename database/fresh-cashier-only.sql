@@ -783,8 +783,13 @@ BEGIN
  -- Measurement projections are scoped to the same authorized item.
  IF @item IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7) THROW 53501,''Job card unavailable'',1;
  SELECT TOP(100) i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr,o.CustomerName,o.CustomerNameAr,CONVERT(binary(8),i.RowVersion),o.OrderStatus,o.DeliveryDate,
- CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks=N''Order.UrgentDeliveryApproved'') THEN 1 ELSE 0 END)
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks=N''Order.UrgentDeliveryApproved'') THEN 1 ELSE 0 END),
+ CASE WHEN qc.Remarks=N''Production.Alteration'' THEN JSON_VALUE(qc.ChangesJson,N''$.reason'') END
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
+ OUTER APPLY(SELECT TOP(1) a.Remarks,a.ChangesJson FROM dbo.ActivityLogs a
+ WHERE a.OrderId=i.OrderId AND a.OrderItemId=i.OrderItemId AND a.EventType=139
+ AND a.Remarks IN(N''Production.Alteration'',N''Production.QCPassed'') AND i.ProductionStatus IN(3,4) AND o.OrderStatus IN(1,2,3)
+ ORDER BY a.LogId DESC) qc
  WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND (@item IS NULL OR i.OrderItemId=@item) AND (@before IS NULL OR i.OrderItemId<@before)
  ORDER BY i.OrderItemId DESC;
  SELECT m.MeasurementName,m.MeasurementNameAr,m.Unit,m.NumericValue,m.TextValue,m.MeasurementMethod

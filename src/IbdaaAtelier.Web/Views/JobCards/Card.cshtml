@@ -2,6 +2,7 @@
 @using System.Globalization
 @{
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";var r=Model.Rows.Single();
+ var isTailor=IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User)?.Role==IbdaaAtelier.Web.Data.Fresh.FreshRole.Tailor;
  ViewData["Title"]=ar?"بطاقة العمل":"Tailor job card";
  string Stage(byte s)=>s switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"جاهز للفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>ar?"مرحلة لاحقة":"Later stage"};
 }
@@ -26,6 +27,11 @@
 <div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</p></div>
 </div>
 @if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
+@if(!string.IsNullOrWhiteSpace(r.AlterationReason)){
+<div class="alert alert-warning" data-alteration-instructions>
+<strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
+<p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
+</div>}
 <p data-production-status="@r.Status"><strong>@(ar?"الحالة":"Status"): @Stage(r.Status)</strong></p>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">
@@ -38,7 +44,7 @@
 2=>ar?"الخطوة التالية: يبدأ الخياط الخياطة.":"Next: assigned tailor starts tailoring.",
 3=>ar?"الخطوة التالية: ينهي الخياط العمل ويرسله للفحص.":"Next: assigned tailor finishes work and marks it ready for QC.",
 4=>ar?"الخطوة التالية: فحص الجودة بواسطة الموظف المخول.":"Next: quality check by authorized staff.",
-5=>ar?"اجتاز الفحص. راجع الطلب للدفع والتسليم.":"QC passed. Review the order for payment and delivery.",
+5=>isTailor?(ar?"اكتمل العمل واجتاز فحص الجودة.":"Work completed — QC passed."):(ar?"اجتاز الفحص. راجع الطلب للدفع والتسليم.":"QC passed. Review the order for payment and delivery."),
 _=>""})</p>
 @if(r.Status is >=1 and <=3 && ViewData["CanUpdate"] is not true){<p class="small text-secondary d-print-none">@(ar?"تحديث مرحلة الخياطة من مسؤولية الخياط المسند إليه العمل والمخول بالتحديث.":"Production updates require the assigned tailor with update permission.")</p>}
 @if(r.Status==4 && ViewData["CanQC"] is not true){<p class="small text-secondary d-print-none">@(ar?"بانتظار فحص الجودة من الموظف المخول.":"Waiting for authorized quality check.")</p>}

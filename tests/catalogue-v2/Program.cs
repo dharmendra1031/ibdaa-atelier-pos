@@ -242,7 +242,7 @@ var alterationQuote=await pos.BookWalkInAsync(actor,alterationKey,bookingCustome
 var alterationBooking=await pos.BookWalkInAsync(actor,alterationKey,bookingCustomer,alterationCart,ct,confirmedQuote:alterationQuote.Quote);
 var jobs=new FreshJobCardService(cs);
 var job=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==alterationBooking.InvoiceNumber);
-Check(job.Status==1,"V2 assigned job starts New");
+Check(job.Status==1&&job.AlterationReason is null,"V2 assigned job starts New without rework instructions");
 await Reject<UnauthorizedAccessException>(()=>jobs.UpdateAsync(actor,job.Id,job.Version,2,ct),"Owner cannot impersonate tailor production update");
 await Reject<FreshProductConflictException>(()=>jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct),"Tailor cannot skip production stages");
 foreach(byte stage in new byte[]{2,3,4})
@@ -255,12 +255,19 @@ await Reject<UnauthorizedAccessException>(()=>jobs.QualityCheckAsync(currentTail
 await Reject<ArgumentException>(()=>jobs.QualityCheckAsync(actor,job.Id,job.Version,false,null,ct),"QC rework requires reason");
 await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI fitting correction",ct);
 job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
-Check(job.Status==3,"V2 QC rejection returns job to tailoring");
+Check(job.Status==3&&job.AlterationReason=="CI fitting correction","V2 QC rejection exposes exact rework instructions to assigned tailor");
+Check((await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Id==job.Id).AlterationReason=="CI fitting correction","Rework flag available in assigned job list");
+await jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct);
+job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
+Check(job.AlterationReason=="CI fitting correction","Rework instructions remain until QC passes");
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI sleeve correction",ct);
+job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
+Check(job.Status==3&&job.AlterationReason=="CI sleeve correction","Latest QC rejection replaces previous rework instructions");
 await jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct);
 job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
 await jobs.QualityCheckAsync(actor,job.Id,job.Version,true,null,ct);
 job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
-Check(job.Status==5,"V2 QC approval marks job ready");
+Check(job.Status==5&&job.AlterationReason is null,"V2 QC approval marks job ready and clears active rework instructions");
 await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(currentTailor,job.Id,job.Version,2m,"CI",ct),"Tailor cannot record labour cost");
 await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI labour",ct);
 var costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
