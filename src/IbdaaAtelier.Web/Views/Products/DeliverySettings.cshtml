@@ -37,6 +37,7 @@
 <div class="d-flex gap-2 flex-wrap align-items-end">
 <div><label for="holiday-picker">@(ar?"اختر التاريخ":"Choose date")</label><input type="date" id="holiday-picker" class="form-control"/></div>
 <button type="button" id="add-holiday" class="btn btn-outline-primary">@(ar?"إضافة عطلة":"Add holiday")</button></div>
+<p id="holiday-status" role="status" class="small text-secondary mb-0"></p>
 <label class="mt-3" for="holidays">@(ar?"العطلات — تاريخ في كل سطر":"Holidays — one YYYY-MM-DD per line")</label>
 <textarea id="holidays" name="holidays" class="form-control" rows="5" maxlength="4000">@Model.Holidays</textarea>
 <label class="mt-2"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد تقويم العمل":"I confirm the working calendar")</label>

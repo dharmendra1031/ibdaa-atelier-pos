@@ -112,6 +112,7 @@ else{<select class="form-select" name="role">@foreach(var role in new[]{FreshRol
 <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
 <a asp-action="Staff" asp-route-tailor="@tailorMode" class="btn btn-outline-secondary">@(ar?"مسح":"Clear")</a>
 </form>
+@if(!Model.Rows.Any()){<p class="text-secondary" data-staff-empty>@(ar?"لا يوجد موظفون مطابقون. امسح البحث أو غيّر الفلتر.":"No matching employees. Clear the search or change the filter.")</p>}
 <div class="table-responsive"><table class="table table-hover align-middle staff-table">
 <thead><tr><th>@(ar?"الموظف":"Employee")</th><th>@(ar?"اسم المستخدم":"Username")</th><th>@(ar?"الدور":"Role")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
 <tbody>@foreach(var row in Model.Rows){<tr data-user="@row.UserName"><td><strong>@(ar&&!string.IsNullOrWhiteSpace(row.NameAr)?row.NameAr:row.Name)</strong><small class="d-block text-secondary">@row.EmployeeCode</small></td><td>@row.UserName</td><td>@RoleName(row.Role)</td><td><span class="staff-status @(row.Active?"staff-status-active":"")">@(row.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</span></td><td><a class="btn btn-sm btn-outline-primary" asp-action="Staff" asp-route-id="@row.Id" asp-route-search="@search" asp-route-tailor="@tailorMode">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>

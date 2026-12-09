@@ -23,6 +23,8 @@
 <div class="fresh-kpi"><small>@T("Reserved minutes","الدقائق المحجوزة")</small><strong data-capacity-booked="@capacity.Booked">@capacity.Booked</strong></div>
 <div class="fresh-kpi"><small>@T("Available minutes","الدقائق المتاحة")</small><strong data-capacity-free="@capacity.Available">@capacity.Available</strong></div>
 </div>
+@if(capacity.Open&&capacity.Capacity==0){<p class="small text-secondary">@T("No working tailor capacity for this date. Check active tailors, working hours, weekly days off and leave.","لا توجد طاقة عمل للخياطين في هذا التاريخ. راجع الخياطين النشطين وساعات العمل والإجازات.")</p>}
+else if(capacity.Open&&capacity.Available==0){<p class="small text-secondary">@T("All available working time is reserved for this date.","تم حجز كل وقت العمل المتاح لهذا التاريخ.")</p>}
 <details class="mb-2"><summary>@T("Category capacity","طاقة الفئات")</summary><p class="small">@T("Category availability shares the same tailor time. Do not add category totals. Reserved time includes work from other categories; pieces are estimates only when skill times are configured.","تتشارك الفئات وقت الخياط نفسه؛ لا تجمع إجماليات الفئات. تشمل الحجوزات أعمال الفئات الأخرى؛ عدد القطع تقديري عند تحديد زمن المهارة.")</p>
 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>@T("Category","الفئة")</th><th>@T("Skilled tailors","الخياطون")</th><th>@T("Category booked (min)","حجز الفئة (دقيقة)")</th><th>@T("Shared booked / capacity (min)","الحجز المشترك / الطاقة")</th><th>@T("Available (min)","المتاح (دقيقة)")</th><th>@T("Estimated PCS","قطع تقديرية")</th></tr></thead><tbody>
 @foreach(var row in capacity.Categories){<tr data-capacity-category="@row.Id" data-capacity-total="@row.Capacity" data-capacity-booked="@row.Booked" data-capacity-free="@row.Available" data-category-booked="@row.CategoryBooked"><td>@(ar?row.NameAr:row.Name)</td><td>@row.Skilled</td><td>@row.CategoryBooked</td><td>@row.Booked / @row.Capacity</td><td>@row.Available</td><td>@(row.EstimatedPieces?.ToString(CultureInfo.InvariantCulture)??T("Product-based","حسب المنتج"))</td></tr>}
@@ -31,6 +33,7 @@
 <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
 <tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code" data-tailor-active="@(t.Active?"true":"false")"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
 </table></div>
+@if(!Model.Tailors.Any()){<p class="text-secondary">@T("No tailors found. Add a tailor or ask the administrator.","لا يوجد خياطون. أضف خياطاً أو راجع المسؤول.")</p>}
 @if(Model.Selected is {} c){
 <h2 class="h5">@T("Working hours & skills","ساعات العمل والمهارات") — @(Model.Tailors.FirstOrDefault(x=>x.Id==c.Id)?.Name)</h2>
 @if(c.Active){
@@ -43,6 +46,7 @@
 <p class="mt-2">@(ar?"الإجازة الأسبوعية":"Weekly days off")</p>
 <div class="d-flex flex-wrap gap-3">@for(int d=0;d<7;d++){<label><input type="checkbox" name="weeklyOff" value="@d" checked="@((c.Off&(1<<d))!=0)"/> @days[d]</label>}</div>
 <div class="d-flex gap-2 flex-wrap align-items-end mt-2"><div><label for="leave-picker">@T("Leave date","تاريخ الإجازة")</label><input type="date" id="leave-picker" class="form-control"/></div><button type="button" id="add-leave" class="btn btn-outline-primary">@T("Add leave","إضافة إجازة")</button></div>
+<p id="leave-status" role="status" class="small text-secondary mb-0"></p>
 <label class="d-block mt-2">@(ar?"الإجازات — تاريخ في كل سطر":"Leave — one YYYY-MM-DD per line")<textarea class="form-control" name="leave" rows="4" maxlength="4000">@c.Leave</textarea></label>
 <h2 class="h5 mt-3">@(ar?"مهارات الفئات":"Category skills")</h2>
 <p>@(ar?"اترك دقائق القطعة فارغة لاستخدام وقت المنتج.":"Leave minutes per piece blank to use the product's estimated minutes.")</p>
