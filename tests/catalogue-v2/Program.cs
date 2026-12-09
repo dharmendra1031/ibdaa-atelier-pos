@@ -118,6 +118,23 @@ Check(await auth.AuthenticateAsync(disabled.UserName,password,ct)!=null,"Reactiv
 var adminId=await users.SaveUserAsync(actor,null,null,"CI-ADMIN","ci-admin","Test admin","مسؤول",null,password,FreshRole.Admin,true,FreshPermission.None,FreshPermission.None,ct);
 var admin=await auth.AuthenticateAsync("ci-admin",password,ct)??throw new Exception("Admin login failed");
 Check(admin.UserId==adminId&&admin.Role==FreshRole.Admin,"Actual Admin login");
+// Preserve the legacy lockout contract on the actual V2 schema and restricted connection.
+var invalidLogins=await Task.WhenAll(Enumerable.Range(0,5).Select(_=>auth.AuthenticateAsync(admin.UserName,password+"-incorrect",ct)));
+Check(invalidLogins.All(x=>x is null),"V2 five concurrent incorrect logins rejected");
+Check(await auth.AuthenticateAsync(admin.UserName,password,ct)==null&&!await auth.ValidateSessionAsync(admin,ct),
+    "V2 lockout blocks correct password and existing session");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("""
+        UPDATE dbo.Users SET LockedUntilUtc=DATEADD(minute,-1,SYSUTCDATETIME())
+        WHERE UserId=@id AND FailedLoginCount=0 AND LockedUntilUtc>SYSUTCDATETIME();
+        """,db);
+    cmd.Parameters.Add("@id",System.Data.SqlDbType.Int).Value=adminId;
+    Check(await cmd.ExecuteNonQueryAsync(ct)==1,"V2 lockout persisted; expire only the disposable fixture");
+}
+Check(await auth.AuthenticateAsync(admin.UserName,password,ct)==admin&&await auth.ValidateSessionAsync(admin,ct),
+    "V2 authentication and session recover after lockout expires");
 await Reject<UnauthorizedAccessException>(()=>category.ListAsync(admin,null,null,ct),"Admin without catalogue grant denied");
 await Reject<UnauthorizedAccessException>(()=>users.StaffAsync(admin,null,null,ct),"Admin without staff grant denied");
 await users.ChangePermissionsAsync(actor,adminId,FreshPermission.ManageCatalog,FreshPermission.None,ct);
