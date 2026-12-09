@@ -55,15 +55,12 @@ var app = builder.Build();
 if (!FreshNationalIdProtector.IsValidKey(app.Configuration["FreshAuth:NationalIdKey"]))
     app.Logger.LogWarning("National ID changes are disabled until the existing encryption key is restored.");
 
-if (!app.Environment.IsDevelopment())
+app.UseExceptionHandler(errorApp => errorApp.Run(context =>
 {
-    app.UseExceptionHandler(errorApp => errorApp.Run(context =>
-    {
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        return context.Response.WriteAsync("An error occurred while processing the request.");
-    }));
-    app.UseHsts();
-}
+    context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+    return context.Response.WriteAsync("An error occurred while processing the request.");
+}));
+app.UseHsts();
 
 var cultures = new[] { new CultureInfo("en-US"), new CultureInfo("ar-KW") };
 var localization = new RequestLocalizationOptions
