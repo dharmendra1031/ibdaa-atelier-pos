@@ -7,7 +7,7 @@ public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method);
 public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost);
 public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost);
-public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null,FreshGalleryImage? ReferencePhoto=null);
 
 public sealed class FreshJobCardService
 {
@@ -148,7 +148,7 @@ public sealed class FreshJobCardService
             cmd.Parameters.Add("@stage",SqlDbType.TinyInt).Value=(object?)stage??DBNull.Value;
             cmd.Parameters.Add("@scope",SqlDbType.TinyInt).Value=scope;
             cmd.Parameters.Add("@priority",SqlDbType.TinyInt).Value=priority;
-            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var financials=new List<FreshJobFinancialLine>();
+            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var financials=new List<FreshJobFinancialLine>();FreshGalleryImage? referencePhoto=null;
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20),Optional(rd,21)));
@@ -156,11 +156,12 @@ public sealed class FreshJobCardService
                 while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4),rd.IsDBNull(5)?null:rd.GetByte(5)));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))financials.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetDecimal(2),rd.IsDBNull(3)?null:rd.GetDecimal(3)));
+                if(await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct))referencePhoto=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
             }
             await tx.CommitAsync(ct);
             var line=financials.SingleOrDefault(x=>x.ItemId==item);
             var hasMore=rows.Count>100;if(hasMore)rows.RemoveAt(100);
-            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before);
+            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before,referencePhoto);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

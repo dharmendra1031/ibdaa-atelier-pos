@@ -216,6 +216,11 @@ with sync_playwright() as pw:
     assert not errors, errors
     print("PASS: browser category create/edit, compact product sections, hidden field validation, reusable options, category defaults, size chart, PNG upload and decoded preview")
     print("PASS: real POS product popup, size chart reload, image decode and invalid imported choice error")
+    # Add a reference to the existing alteration fixture using the normal product editor.
+    goto("/products?search=CI-ALTER")
+    page.get_by_role("row").filter(has_text="CI-ALTER").get_by_role("link",name="Edit",exact=True).click()
+    page.locator("#newCataloguePhotos").set_input_files({"name":"job-reference.png","mimeType":"image/png","buffer":PNG})
+    save("/products")
     # Use separate authenticated browser sessions and real saved V2 data.
     def role_session(username):
         session = browser.new_context(ignore_https_errors=True, viewport={"width": 1440, "height": 1000})
@@ -396,7 +401,16 @@ with sync_playwright() as pw:
     tailor_tab.locator("[data-clear-jobs]").click()
     row.get_by_role("link", name="Job card", exact=True).click()
     job_url = tailor_tab.url
+    reference_photo=tailor_tab.locator("[data-job-photo-image]")
+    expect(reference_photo).to_be_visible()
+    tailor_tab.wait_for_function("img => img.complete && img.naturalWidth > 0",arg=reference_photo.element_handle())
+    photo_url=reference_photo.get_attribute("src")
+    assert photo_url and "/production/photo" in photo_url
+    photo_result=tailor_ctx.request.get(BASE+photo_url)
+    assert photo_result.status==200 and photo_result.headers["content-type"].startswith("image/")
+    assert tailor_ctx.request.get(BASE+"/production/photo?id=9223372036854775807").status==404
     expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "1")
+    print("PASS: assigned tailor reads actual reference photo without POS permissions")
     for stage in (2, 3, 4):
         tailor_tab.locator("form[data-production-update] button").click()
         expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", str(stage))

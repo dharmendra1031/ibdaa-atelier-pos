@@ -826,6 +826,12 @@ BEGIN
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.MeasurementId;
  SELECT i.OrderItemId,i.ProductType,i.LineTotal,i.RecordedLabourCost FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
  WHERE @role=1 AND (@mask&131073)=131073 AND i.OrderId=(SELECT OrderId FROM dbo.OrderItems WHERE OrderItemId=@item) AND o.OrderStatus<>7 ORDER BY i.OrderItemId;
+ -- Only the authorized job detail receives a current catalogue reference photo.
+ SELECT TOP(1) p.ImageId,p.ImagePath,p.IsPrimary,p.IsActive
+ FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.ProductImages p ON p.ProductId=i.ProductId
+ WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL
+ AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 AND p.IsActive=1
+ ORDER BY p.IsPrimary DESC,p.DisplayOrder,p.ImageId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshUpdateTailorJob @actor int,@version int,@item bigint,@expected binary(8),@next tinyint

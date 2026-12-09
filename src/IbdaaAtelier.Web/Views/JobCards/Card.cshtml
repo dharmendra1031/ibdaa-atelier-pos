@@ -24,8 +24,17 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 <label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الموعد الجديد لجميع البنود":"Confirm new date for all items")</label>
 <button class="btn btn-outline-primary mt-2">@(ar?"اعتماد الموعد":"Approve date")</button>
 </form>}
+@if(Model.ReferencePhoto?.LocalName is not null){
+<figure class="mb-3" data-job-photo>
+<a asp-action="Photo" asp-route-id="@r.Id" target="_blank" rel="noopener" data-job-photo-link>
+<img src="@Url.Action("Photo",new{id=r.Id})" alt="@(ar?"صورة المنتج المرجعية":"Product reference photo")" class="img-fluid rounded border" style="max-height:240px;object-fit:contain" data-job-photo-image/>
+</a>
+<figcaption class="small text-secondary">@(ar?"صورة مرجعية من كتالوج المنتج الحالي.":"Reference photo from the current product catalogue.")</figcaption>
+<p hidden class="small text-secondary" data-job-photo-missing>@(ar?"الصورة غير متوفرة":"Reference photo unavailable.")</p>
+</figure>
+}else{<p class="small text-secondary" data-job-photo-missing>@(ar?"لا توجد صورة مرجعية":"No reference photo.")</p>}
 <div class="row">
-<div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size:r.Size) · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour:r.Colour)</p></div>
+<div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size??"—":r.Size??"—") · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour??"—":r.Colour??"—")</p></div>
 <div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)</p></div>
 </div>
 @if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
@@ -38,7 +47,7 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="next" value="@(r.Status+1)"/>
-<button class="btn btn-success">@(ar?"تحديث إلى":"Mark") @Stage((byte)(r.Status+1))</button>
+<button class="btn btn-success">@(r.Status switch{1=>ar?"استلام العمل":"Receive job",2=>ar?"بدء الخياطة":"Start tailoring",_=>ar?"جاهز لفحص الجودة":"Mark ready for QC"})</button>
 </form>}
 @if(r.OrderStatus is >=1 and <=3){
 <p class="small text-secondary d-print-none" data-job-guidance>@(r.Status switch{

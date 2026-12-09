@@ -12,3 +12,10 @@ if(qc){
   }
  });
 }
+
+const photo=document.querySelector('[data-job-photo-image]');
+if(photo){
+ const missing=()=>{const figure=photo.closest('[data-job-photo]');figure.querySelector('[data-job-photo-link]').hidden=true;figure.querySelector('[data-job-photo-missing]').hidden=false;};
+ photo.addEventListener('error',missing);
+ if(photo.complete&&photo.naturalWidth===0)missing();
+}

@@ -30,6 +30,25 @@ public sealed class JobCardsController(FreshJobCardService jobs):Controller
         catch(KeyNotFoundException){return NotFound();}
     }
 
+    [HttpGet("/production/photo")]
+    public async Task<IActionResult> Photo(long id,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshJobCardService.CanRead(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var image=(await jobs.ReadAsync(actor,id,null,ct)).ReferencePhoto;
+            var root=configuration["FreshAuth:ImageDirectory"];
+            if(image?.LocalName is not string name||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))return NotFound();
+            var path=System.IO.Path.Combine(root,name);var file=new FileInfo(path);
+            if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
+            Response.Headers["X-Content-Type-Options"]="nosniff";return PhysicalFile(path,image.ContentType);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(KeyNotFoundException){return NotFound();}
+    }
+
     [HttpPost("/production/change-delivery"),ValidateAntiForgeryToken]
     public async Task<IActionResult> ChangeDelivery(long id,string expected,DateOnly oldDue,DateOnly due,string? reason,bool confirmed,CancellationToken ct)
     {

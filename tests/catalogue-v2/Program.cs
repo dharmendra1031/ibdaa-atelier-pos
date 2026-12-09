@@ -226,6 +226,9 @@ await Reject<UnauthorizedAccessException>(()=>pos.ReceiptAsync(cashier,booking.I
 var pickupJobs=new FreshJobCardService(cs);
 await Reject<FreshBookingConflictException>(()=>pos.HandoverAsync(actor,booking.Id,ct),"Paid tailoring order cannot be handed over before QC");
 var pickupJob=(await pickupJobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==booking.InvoiceNumber);
+var pickupDetail=await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct);
+Check(pickupDetail.ReferencePhoto?.LocalName=="product-11111111111111111111111111111111.jpg","Assigned job detail uses existing catalogue photo metadata");
+Check((await pickupJobs.ReadAsync(currentTailor,null,null,ct)).ReferencePhoto is null,"Job list does not fetch photo metadata");
 foreach(byte stage in new byte[]{2,3,4})
 {
     await pickupJobs.UpdateAsync(currentTailor,pickupJob.Id,pickupJob.Version,stage,ct);
@@ -245,6 +248,7 @@ var alterationBooking=await pos.BookWalkInAsync(actor,alterationKey,bookingCusto
 var jobs=new FreshJobCardService(cs);
 var job=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==alterationBooking.InvoiceNumber);
 Check(job.Status==1&&job.AlterationReason is null,"V2 assigned job starts New without rework instructions");
+Check((await jobs.ReadAsync(currentTailor,job.Id,null,ct)).ReferencePhoto is null,"Job without a catalogue photo remains readable");
 await Reject<UnauthorizedAccessException>(()=>jobs.UpdateAsync(actor,job.Id,job.Version,2,ct),"Owner cannot impersonate tailor production update");
 await Reject<FreshProductConflictException>(()=>jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct),"Tailor cannot skip production stages");
 foreach(byte stage in new byte[]{2,3,4})
