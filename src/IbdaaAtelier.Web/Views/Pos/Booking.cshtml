@@ -95,6 +95,7 @@
 @foreach(var method in methods){var label=FreshReceipt.Method((byte)method).Split(" / ");<option value="@method">@(ar?label.Last():label[0])</option>}
 <option value="0">@(ar?"حفظ بدون دفع":"Book unpaid")</option></select></label>
 <div id="checkout-method-buttons" class="d-flex flex-wrap gap-2" role="group" aria-label="@(ar?"طريقة الدفع":"Payment method")"></div>
+@if(methods.Length==0){<p class="small mt-2 mb-0">@(canCollect?(ar?"لا توجد طرق دفع مفعلة. يمكن حفظ الطلب دون دفع.":"No payment methods enabled. You can book unpaid."):(ar?"لا توجد صلاحية لتحصيل الدفع. يمكن حفظ الطلب دون دفع.":"You do not have payment collection permission. You can book unpaid."))</p>}
 <div id="checkout-paid-fields" hidden>
 <label class="d-block mt-2">@(ar?"الدفعة":"Amount (KWD)")<input type="number" id="checkout-amount" class="form-control" min="0.001" step="0.001"/></label>
 <div class="d-flex gap-2 mt-1"><button type="button" id="checkout-half" class="btn btn-outline-primary btn-sm" aria-pressed="false">50%</button><button type="button" id="checkout-full" class="btn btn-outline-primary btn-sm" aria-pressed="false">@(ar?"كامل":"Full")</button></div>
@@ -112,6 +113,7 @@
 <p class="small mt-2">@(ar?"المتبقي":"Outstanding"): <strong id="checkout-balance">—</strong></p>
 </div>
 </div>
+<p id="checkout-guidance" hidden role="status" class="small text-secondary mb-0 flex-shrink-0"></p>
 <div class="d-flex gap-2"><button type="button" id="close-delivery-quote" class="btn btn-outline-primary">@(ar?"رجوع":"Back")</button><button class="btn btn-success flex-fill" id="book-submit" disabled>@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</button></div><p id="quote-result" role="status" class="small mb-0" style="white-space:pre-wrap"></p></dialog>
 </form>
 @if(canReceipt){<a id="booking-receipt" asp-action="ReceiptPdf" asp-route-paper="80mm" target="_blank" rel="noopener" class="btn btn-outline-primary mt-2" hidden>@(ar?"فتح الفاتورة":"Open invoice")</a>}

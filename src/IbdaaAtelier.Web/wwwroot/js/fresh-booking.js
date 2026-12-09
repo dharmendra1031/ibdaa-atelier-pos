@@ -383,15 +383,24 @@
  const split=el('checkout-split'),secondMethod=el('second-method'),secondAmount=el('second-amount'),secondTendered=el('second-tendered'),secondReference=el('second-reference');
  const splitActive=()=>!!split?.checked&&!!checkoutMethod.value&&checkoutMethod.value!=='0';
  const fils=value=>Math.round(Number(value)*1000),money=n=>(n/1000).toFixed(3)+' KWD';
- function validCheckout(){
-  if(!quoteData||!checkoutMethod.value)return false;
-  if(checkoutMethod.value==='0')return true;
+ function checkoutIssue(){
+  if(!quoteData||!checkoutMethod.value)return t('Select a payment method.','اختر طريقة الدفع.');
+  if(checkoutMethod.value==='0')return '';
   const amount=fils(checkoutAmount.value),total=fils(quoteData.grandTotal);
-  const firstValid=checkoutAmount.checkValidity()&&Number.isFinite(amount)&&amount>0&&amount<=total&&(checkoutMethod.value==='1'?checkoutTendered.checkValidity()&&Number.isFinite(fils(checkoutTendered.value))&&fils(checkoutTendered.value)>=amount:!!checkoutReference.value.trim());
-  if(!firstValid||!splitActive())return firstValid;
+  if(!checkoutAmount.checkValidity()||!Number.isFinite(amount)||amount<=0||amount>total)return t('Enter a valid payment amount, not more than the total.','أدخل مبلغ دفعة صحيحاً لا يتجاوز الإجمالي.');
+  if(checkoutMethod.value==='1'){
+   if(!checkoutTendered.checkValidity()||!Number.isFinite(fils(checkoutTendered.value))||fils(checkoutTendered.value)<amount)return t('Cash received must cover the payment amount.','يجب أن يغطي المبلغ النقدي المستلم مبلغ الدفعة.');
+  }else if(!checkoutReference.value.trim())return t('Enter the confirmed payment reference.','أدخل مرجع الدفع المؤكد.');
+  if(!splitActive())return '';
+  if(!secondMethod.value||secondMethod.value===checkoutMethod.value)return t('Select a different second payment method.','اختر طريقة دفع ثانية مختلفة.');
   const second=fils(secondAmount.value);
-  return !!secondMethod.value&&secondMethod.value!==checkoutMethod.value&&secondAmount.checkValidity()&&Number.isFinite(second)&&second>0&&amount+second<=total&&(secondMethod.value==='1'?secondTendered.checkValidity()&&fils(secondTendered.value)>=second:!!secondReference.value.trim());
+  if(!secondAmount.checkValidity()||!Number.isFinite(second)||second<=0||amount+second>total)return t('Enter a valid second amount within the remaining balance.','أدخل مبلغاً ثانياً صحيحاً ضمن الرصيد المتبقي.');
+  if(secondMethod.value==='1'){
+   if(!secondTendered.checkValidity()||!(fils(secondTendered.value)>=second))return t('Second cash payment must be covered by cash received.','يجب أن يغطي النقد المستلم الدفعة النقدية الثانية.');
+  }else if(!secondReference.value.trim())return t('Enter the second confirmed payment reference.','أدخل مرجع الدفع المؤكد الثاني.');
+  return '';
  }
+ function validCheckout(){return !checkoutIssue();}
  function checkoutSync(){
   const method=checkoutMethod.value,total=fils(quoteData?.grandTotal??0),amount=method==='0'?0:fils(checkoutAmount.value);
   el('checkout-paid-fields').hidden=!method||method==='0';el('checkout-cash-fields').hidden=method!=='1';el('checkout-reference-fields').hidden=method==='1';
@@ -414,7 +423,7 @@
   }
   const paid=amount+second;
   el('checkout-balance').textContent=Number.isFinite(paid)&&paid>=0&&paid<=total?money(total-paid):'—';
-  const cash=fils(checkoutTendered.value);el('checkout-change').textContent=Number.isFinite(cash)&&Number.isFinite(amount)&&cash>=amount?money(cash-amount):'—';sync();
+  const cash=fils(checkoutTendered.value);el('checkout-change').textContent=Number.isFinite(cash)&&Number.isFinite(amount)&&cash>=amount?money(cash-amount):'—';const guidance=el('checkout-guidance');guidance.textContent=quoteData&&!locked?checkoutIssue():'';guidance.hidden=!guidance.textContent;sync();
  }
  function fillSecond(){if(splitActive()){secondAmount.value=(Math.max(0,fils(quoteData.grandTotal)-fils(checkoutAmount.value))/1000).toFixed(3);secondTendered.value=secondAmount.value;}}
  function presetCheckout(n){checkoutAmount.value=(n/1000).toFixed(3);checkoutTendered.value=checkoutAmount.value;fillSecond();checkoutSync();}
@@ -432,7 +441,7 @@
   if(busy||completed||uncertain||!cart.length||!customer.value||!channel.value)return;
   // Delivery preview is independent of values left in the payment popup.
   const invalidDelivery=Array.from(bookingForm.querySelectorAll('#web-reference input,#order-fulfillment,#order-details-panel input,#order-details-panel textarea')).find(x=>!x.checkValidity());
-  if(open&&invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(open){if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);invalidDelivery.focus();}return;}
+  if(open&&invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);const label=invalidDelivery.closest('label')?.firstChild?.textContent?.trim();message(t('Complete required field: ','أكمل الحقل المطلوب: ')+(label||t('Delivery details','تفاصيل التسليم')));invalidDelivery.focus();invalidDelivery.reportValidity();return;}
   clearTimeout(quoteTimer);const form=open?payloadForm():scheduleForm();form.set('preview','true');const signature=JSON.stringify(Array.from(form.entries()));
   if(open&&quote&&quoteSignature===signature){el('delivery-quote-dialog').showModal();return;}
   const version=++quoteVersion;el('cart-delivery-date').textContent=t('Calculating…','جار الحساب…');

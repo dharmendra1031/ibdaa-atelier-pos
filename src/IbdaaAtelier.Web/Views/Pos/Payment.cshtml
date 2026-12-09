@@ -28,7 +28,7 @@ else{<div class="table-responsive"><table class="table table-sm" data-payment-hi
 <button class="btn btn-success mt-3" id="collect-submit">@(ar?"تسجيل الدفعة":"Record payment")</button>
 </form>
 <p id="payment-result" role="status" style="white-space:pre-wrap"></p>
-}else{<p>@(Model.Status==7?(ar?"ملغى":"Cancelled"):Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"الدفع غير متاح":"Payment unavailable"))</p>}
+}else{<p>@(Model.Status==7?(ar?"ملغى":"Cancelled"):Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"لا توجد طرق دفع مفعلة. راجع المسؤول.":"No payment methods enabled. Ask the administrator."))</p>}
 }
 @if(Model is not null){
 @if(ViewData["CanPrintReceipt"] is true){<a asp-action="Receipt" asp-route-id="@Model.Id" class="btn btn-outline-primary mb-2">@(ar?"إيصال العميل":"Customer receipt")</a>}
@@ -39,7 +39,9 @@ else{<div class="table-responsive"><table class="table table-sm" data-payment-hi
 <input type="hidden" name="orderId" value="@Model.Id"/>
 <label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد تسليم الطلب للعميل":"Confirm physical handover to customer")</label>
 <button class="btn btn-success d-block mt-2">@(ar?"تم التسليم":"Complete shop handover")</button>
-</form>}}
+</form>}else if(Model.Status is >=1 and <=3 && Model.Fulfillment==1){
+<p class="small text-secondary">@(ViewData["CanHandover"] is not true?(ar?"تحتاج إلى صلاحية تسليم الطلب.":"Handover permission required."):!Model.AllReady?(ar?"أكمل الإنتاج وفحص الجودة قبل التسليم.":"Complete production and quality check before handover."):(ar?"حصّل المبلغ المتبقي قبل التسليم.":"Collect the outstanding balance before handover."))</p>
+}}
 <a asp-action="Register">@(ar?"الصندوق النقدي":"Cash register")</a> · <a asp-action="Booking">POS</a>
 </section>
 <script src="~/js/fresh-payment.js" asp-append-version="true"></script>
