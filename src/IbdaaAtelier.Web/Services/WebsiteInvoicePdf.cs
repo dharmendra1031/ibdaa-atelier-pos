@@ -76,7 +76,7 @@ public static class WebsiteInvoicePdf
             Row? current=null;
             var glyphs=page.Letters.Where(l=>Clean(l.Value).Length>0).Select(l=>
             {
-                var left=(double)l.GlyphRectangle.BottomLeft.X;var right=(double)l.GlyphRectangle.TopRight.X;
+                var left=(double)l.BoundingBox.BottomLeft.X;var right=(double)l.BoundingBox.TopRight.X;
                 return new Glyph(l.Value,(left+right)/2,(double)l.StartBaseLine.Y,left,right);
             }).OrderByDescending(g=>g.Y);
             foreach(var g in glyphs)
@@ -122,7 +122,7 @@ public static class WebsiteInvoicePdf
             if(colourAt>=0)
             {
                 var prefix=option[..colourAt].TrimEnd(':');
-                colour=Reverse(prefix);
+                colour=Arabic(prefix)?Reverse(prefix):prefix;
                 if(measureHeader>0)colour+=" "+string.Join(" ",details.Take(measureHeader).Where(r=>r!=money[0]).Select(r=>r.Text(.49,1,true)));
                 colour=colour.Trim();
             }

@@ -235,6 +235,69 @@ with sync_playwright() as pw:
         return session, tab
 
     owner_ctx = ctx
+
+    # A disposable text PDF with the website's coordinate layout. No client details in source control.
+    pdf_page = browser.new_page()
+    pdf_page.set_content("""<style>
+    @page { size: 595pt 842pt; margin: 0; }
+    body { margin:0; font:10pt Arial,sans-serif; }
+    span { position:absolute; white-space:nowrap; }
+    </style>
+    <span style="left:50pt;top:40pt">IBD-2026-99999</span>
+    <span style="left:150pt;top:90pt">BILL TO</span>
+    <span style="left:150pt;top:115pt">CI KW</span>
+    <span style="left:150pt;top:135pt">55501235</span>
+    <span style="left:350pt;top:180pt">SHIPPING ADDRESS</span>
+    <span style="left:50pt;top:205pt">Area: Test</span>
+    <span style="left:50pt;top:220pt">Block: 10</span>
+    <span style="left:50pt;top:235pt">Street: 8</span>
+    <span style="left:50pt;top:250pt">House: 112</span>
+    <span style="left:50pt;top:265pt">Apt: 8</span>
+    <span style="left:50pt;top:280pt">Country: Kuwait</span>
+    <span style="left:400pt;top:315pt">ITEMS</span>
+    <span style="left:360pt;top:345pt">Browser Product</span>
+    <span style="left:310pt;top:365pt">Blue:Color / Size: M</span>
+    <span style="left:390pt;top:390pt">MEASUREMENTS</span>
+    <span style="left:70pt;top:415pt">13.000 KD</span>
+    <span style="left:163pt;top:415pt">13.000 KD</span>
+    <span style="left:256pt;top:415pt">1</span>
+    <span style="left:305pt;top:415pt">100</span>
+    <span dir="rtl" style="left:330pt;top:415pt">الطول (سم):</span>
+    <span style="left:70pt;top:470pt">13.000 KD</span>
+    <span style="left:155pt;top:470pt">Subtotal</span>
+    <span style="left:70pt;top:490pt">FREE</span>
+    <span style="left:155pt;top:490pt">Shipping</span>
+    <span style="left:70pt;top:510pt">13.000 KD</span>
+    <span style="left:155pt;top:510pt">Total</span>
+    """)
+    website_pdf = pdf_page.pdf(prefer_css_page_size=True)
+    pdf_page.close()
+    import_tab = owner_ctx.new_page()
+    import_tab.on("pageerror", lambda e: errors.append(str(e)))
+    assert import_tab.goto(BASE + "/pos").status == 200
+    import_tab.locator("#order-channel").select_option("3")
+    with import_tab.expect_response(lambda r: "/pos/import-website-pdf" in r.url) as good_pdf:
+        import_tab.locator("#website-pdf-file").set_input_files({"name":"website-fixture.pdf","mimeType":"application/pdf","buffer":website_pdf})
+    assert good_pdf.value.status == 200, good_pdf.value.text()
+    parsed = good_pdf.value.json()
+    assert parsed["reference"] == "IBD-2026-99999"
+    assert parsed["mobile"] == "55501235"
+    assert parsed["items"][0]["measurements"][0]["value"] == "100"
+    assert parsed["total"] == 13
+    expect(import_tab.locator("#selected-customer-name")).to_have_text("CI KW")
+    expect(import_tab.locator("#cart-lines tr")).to_have_count(1)
+    expect(import_tab.locator("#cart-lines")).to_contain_text("Browser Product")
+    expect(import_tab.locator("#cart-subtotal")).to_have_text("13.000")
+    expect(import_tab.locator("#web-reference input")).to_have_value("IBD-2026-99999")
+    expect(import_tab.locator("#order-fulfillment")).to_have_value("2")
+    expect(import_tab.locator("#pos-address-text")).to_contain_text("112")
+    import_tab.locator("#cart-lines").get_by_role("button",name="Edit").click()
+    expect(import_tab.locator("#item-fields input[id^=measurement-]")).to_have_value("100")
+    expect(import_tab.locator("#line-size option:checked")).to_have_text("M")
+    expect(import_tab.locator("#line-colour option:checked")).to_have_text("Blue")
+    import_tab.locator("#cancel-item").click()
+    import_tab.close()
+    print("PASS: valid website PDF parsing, existing customer match and POS draft autofill; no order/payment saved")
     cashier_ctx, cashier_tab = role_session("ci-cashier")
     assert cashier_tab.goto(BASE + "/pos").status == 200
     expect(cashier_tab.locator("#import-website-pdf")).not_to_be_visible()
