@@ -44,7 +44,7 @@ public sealed partial class FreshProductService
         }
         catch(SqlException ex) when(ex.Number==53812){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 53813 or 1205){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 53811 or 53814 or 53815){throw new ArgumentException(ex.Number==53814?"Order has payment history. Settle it before cancellation.":ex.Number==53815?"Order has started work or shipment.":"Invalid cancellation details.");}
+        catch(SqlException ex) when(ex.Number is 53811 or 53814 or 53815){throw new ArgumentException(ex.Number==53814?"Settle all original payments before cancellation.":ex.Number==53815?"Order has started work or shipment.":"Invalid cancellation details.");}
     }
 
     public async Task<FreshOrderRegisterPage> OrderRegisterAsync(FreshAuthIdentity actor,string? search,DateTime? from,DateTime? to,byte? status,long? before,CancellationToken ct,byte? channel=null,byte? payment=null)

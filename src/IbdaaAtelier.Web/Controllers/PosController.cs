@@ -169,7 +169,7 @@ public sealed class PosController(FreshProductService products):Controller
         try{await products.CancelUnpaidOrderAsync(actor,id,expected,reason,ct);return RedirectToAction(nameof(Orders));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict(ar?"تغير الطلب. أعد تحميله وراجعه.":"Order changed. Reload and review.");}
-        catch(ArgumentException){return BadRequest(ar?"يمكن إلغاء الطلب الجديد فقط إذا لم يبدأ العمل ولم تسجل أي دفعات.":"Only new orders with no payments or started production can be cancelled at present.");}
+        catch(ArgumentException){return BadRequest(ar?"يجب تسوية جميع الدفعات قبل الإلغاء، وألا يكون العمل أو الشحن قد بدأ.":"Settle all payments before cancellation. Production and shipping must not have started.");}
     }
 
     [HttpGet("/payments")]

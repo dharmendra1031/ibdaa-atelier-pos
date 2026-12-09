@@ -890,3 +890,30 @@ await using(var db=new SqlConnection(bootstrap))
 }
 Console.WriteLine("V2 TAILOR REASSIGNMENT ACCEPTANCE PASS");
 
+// Paid order cancellation reuses the original linked payment workflow; cancellation itself never posts money.
+var settleKey=Guid.NewGuid();
+var settleQuote=await pos.BookWalkInAsync(actor,settleKey,gccIds["KW"],alterationCart,ct,preview:true);
+var settleOrder=await pos.BookWalkInAsync(actor,settleKey,gccIds["KW"],alterationCart,ct,confirmedQuote:settleQuote.Quote,payment:new FreshCheckoutPayment(Guid.NewGuid(),settleQuote.GrandTotal,2,null,"CI-CANCEL-SETTLE"));
+var settlePayment=(await pos.PaymentOrderAsync(actor,settleOrder.InvoiceNumber,ct))!;
+var settleOriginal=settlePayment.Payments.Single(x=>x.Kind==1);
+var settleRow=(await pos.OrderRegisterAsync(actor,settleOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(!settleRow.CanCancel,"Paid order must settle payment before cancellation");
+await Reject<ArgumentException>(()=>pos.CancelUnpaidOrderAsync(actor,settleRow.Id,settleRow.Version,"CI still paid",ct),"Paid order cannot be cancelled without settlement");
+var partialSettlement=settleOriginal.Amount/2m;
+partialSettlement=decimal.Round(partialSettlement,3,MidpointRounding.ToZero);
+Check(partialSettlement>0&&partialSettlement<settleOriginal.Amount,"Partial settlement fixture");
+await pos.RefundAsync(actor,Guid.NewGuid(),settleOrder.Id,settleOriginal.Id,partialSettlement,"CI partial settlement","CI-CANCEL-PARTIAL",ct);
+settleRow=(await pos.OrderRegisterAsync(actor,settleOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(!settleRow.CanCancel,"Partially refunded order remains ineligible");
+await Reject<ArgumentException>(()=>pos.CancelUnpaidOrderAsync(actor,settleRow.Id,settleRow.Version,"CI remaining payment",ct),"Remaining payment blocks cancellation");
+await pos.RefundAsync(actor,Guid.NewGuid(),settleOrder.Id,settleOriginal.Id,settleOriginal.Amount-partialSettlement,"CI remaining settlement","CI-CANCEL-FINAL",ct);
+settleRow=(await pos.OrderRegisterAsync(actor,settleOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(settleRow.CanCancel&&settleRow.Received==0,"Fully settled order eligible for cancellation");
+await pos.CancelUnpaidOrderAsync(actor,settleRow.Id,settleRow.Version,"CI settled cancellation",ct);
+var settledCancelled=(await pos.PaymentOrderAsync(actor,settleOrder.InvoiceNumber,ct))!;
+Check(settledCancelled.Status==7&&settledCancelled.Received==0&&settledCancelled.Outstanding==0&&settledCancelled.Payments.Count==3,"Cancelled paid order retains original and two refunds with no balance");
+var settledReceipt=(await pos.ReceiptAsync(actor,settleOrder.Id,ct))!;
+Check(settledReceipt.Refunded==settleOriginal.Amount&&settledReceipt.Outstanding==0&&settledReceipt.Status==7,"Cancelled receipt preserves full refund history");
+await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),settleOrder.Id,settleOriginal.Id,0.001m,"CI cancelled refund","CI-CANCEL-EXTRA",ct),"Cancelled order cannot refund again");
+Console.WriteLine("V2 SETTLED ORDER CANCELLATION ACCEPTANCE PASS");
+

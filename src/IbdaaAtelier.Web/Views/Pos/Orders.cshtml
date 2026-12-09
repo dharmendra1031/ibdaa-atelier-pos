@@ -58,7 +58,7 @@
 <dialog id="cancel-order-dialog" class="fresh-pos-dialog" aria-labelledby="cancel-order-title">
 <h2 id="cancel-order-title" class="h5">@T("Cancel order","إلغاء الطلب")</h2>
 <p id="cancel-invoice" dir="ltr" class="fw-semibold"></p>
-<p>@T("Production will stop and unused reserved capacity will be released. The invoice stays in history.","سيتوقف الإنتاج وتحرر الطاقة المحجوزة غير المستخدمة. تبقى الفاتورة في السجل.")</p>
+<p>@T("All payments must already be settled. Unused reserved capacity will be released. The invoice stays in history.","يجب تسوية جميع الدفعات مسبقاً. تحرر الطاقة المحجوزة غير المستخدمة وتبقى الفاتورة في السجل.")</p>
 <form id="cancel-order-form" method="post" asp-action="CancelOrder" asp-antiforgery="true">
 <input type="hidden" name="id"/><input type="hidden" name="expected"/><input type="hidden" name="confirmed" value="true"/>
 <label class="d-block">@T("Reason","السبب")<textarea name="reason" maxlength="300" rows="2" class="form-control" required></textarea></label>

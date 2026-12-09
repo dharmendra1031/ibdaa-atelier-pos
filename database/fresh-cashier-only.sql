@@ -557,7 +557,7 @@ BEGIN
  CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END),
  CONVERT(bit,COALESCE((SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC),0)),
  o.RowVersion,CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5) THEN 1 ELSE 0 END),
- CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions f WHERE f.OrderId=o.OrderId) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND (i.ProductType NOT IN(2,3) OR i.ProductionStatus<>1)) AND NOT EXISTS(SELECT 1 FROM dbo.Shipments sh WHERE sh.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=o.OrderId AND r.Status=2) THEN 1 ELSE 0 END)
+ CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND COALESCE(f.Net,0)=0 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WHERE x.OrderId=o.OrderId AND (x.TransactionType NOT IN(1,2,4) OR (x.TransactionType IN(2,4) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.TransactionId=x.ReversalOfTransactionId AND original.OrderId=x.OrderId AND original.TransactionType=1 AND original.PaymentMethod=x.PaymentMethod)))) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.OrderId=o.OrderId AND original.TransactionType=1 AND original.Amount<>COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WHERE x.OrderId=original.OrderId AND x.ReversalOfTransactionId=original.TransactionId AND x.TransactionType IN(2,4)),0)) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND (i.ProductType NOT IN(2,3) OR i.ProductionStatus<>1)) AND NOT EXISTS(SELECT 1 FROM dbo.Shipments sh WHERE sh.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=o.OrderId AND r.Status=2) THEN 1 ELSE 0 END)
  FROM dbo.Orders o
  OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(SignedAmount)) Net FROM dbo.FreshFinancialMovement WHERE OrderId=o.OrderId) f
  WHERE (@before IS NULL OR o.OrderId<@before)
@@ -984,8 +984,13 @@ BEGIN
  IF @old IS NULL THROW 53813,''Order unavailable'',1;
  IF @old=7 RETURN;
  IF @rv<>@expected OR @old NOT IN(1,2,3) THROW 53813,''Order changed or cannot be cancelled'',1;
- -- First batch: never settle a payment, reverse used materials or cancel work already received.
- IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order) THROW 53814,''Order has payment history'',1;
+ -- Cancellation never moves money. Every original collection must already be fully settled by linked refund/reversal.
+ DECLARE @net decimal(38,3);
+ SELECT @net=COALESCE(SUM(SignedAmount),0) FROM dbo.FreshFinancialMovement WITH(HOLDLOCK) WHERE OrderId=@order;
+ IF @net<>0
+ OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WITH(UPDLOCK,HOLDLOCK) WHERE x.OrderId=@order AND (x.TransactionType NOT IN(1,2,4) OR (x.TransactionType IN(2,4) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WITH(HOLDLOCK) WHERE original.TransactionId=x.ReversalOfTransactionId AND original.OrderId=x.OrderId AND original.TransactionType=1 AND original.PaymentMethod=x.PaymentMethod))))
+ OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WITH(UPDLOCK,HOLDLOCK) WHERE original.OrderId=@order AND original.TransactionType=1 AND original.Amount<>COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WITH(HOLDLOCK) WHERE x.OrderId=original.OrderId AND x.ReversalOfTransactionId=original.TransactionId AND x.TransactionType IN(2,4)),0))
+ THROW 53814,''Settle all original payments before cancellation'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order)
  OR EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND (ProductType NOT IN(2,3) OR ProductionStatus<>1))
  OR EXISTS(SELECT 1 FROM dbo.Shipments WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order)
