@@ -48,7 +48,7 @@ public static class WebsiteInvoicePdf
     private static ArgumentException Invalid()=>new("Unsupported website invoice format.");
     private static decimal Amount(string s)
     {
-        var m=Regex.Match(s,@"(?<!\d)(\d+\.\d{3})KD\b",RegexOptions.IgnoreCase);
+        var m=Regex.Match(s,@"(?<!\d)(\d+\.\d{3})KD",RegexOptions.IgnoreCase);
         if(!m.Success||!decimal.TryParse(m.Groups[1].Value,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var value))throw Invalid();
         return value;
     }

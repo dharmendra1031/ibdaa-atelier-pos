@@ -237,6 +237,7 @@ with sync_playwright() as pw:
     owner_ctx = ctx
     cashier_ctx, cashier_tab = role_session("ci-cashier")
     assert cashier_tab.goto(BASE + "/pos").status == 200
+    expect(cashier_tab.locator("#import-website-pdf")).not_to_be_visible()
     def search_channel(channel):
         response=cashier_ctx.request.get(BASE+"/pos/booking-customers",params={"search":"CI ","channel":channel})
         assert response.status==200
@@ -250,6 +251,7 @@ with sync_playwright() as pw:
     cashier_tab.locator("#customer-search").fill("+966501234567")
     expect(cashier_tab.locator("#customer-results")).to_contain_text("No matching customer")
     cashier_tab.locator("#order-channel").select_option("2")
+    expect(cashier_tab.locator("#import-website-pdf")).not_to_be_visible()
     expect(cashier_tab.locator("#customer-results")).to_contain_text("No matching customer")
     cashier_tab.locator("#new-pos-customer").click()
     expect(cashier_tab.locator("#CountryCode")).to_have_value("KW")
@@ -261,6 +263,15 @@ with sync_playwright() as pw:
     assert rejected.status==400
     cashier_tab.locator("#pos-customer-cancel").click()
     cashier_tab.locator("#order-channel").select_option("3")
+    expect(cashier_tab.locator("#import-website-pdf")).to_be_visible()
+    expect(cashier_tab.locator("#import-website-pdf")).to_be_enabled()
+    with cashier_tab.expect_response(lambda r: "/pos/import-website-pdf" in r.url) as invalid_pdf:
+        cashier_tab.locator("#website-pdf-file").set_input_files({"name":"invalid.pdf","mimeType":"application/pdf","buffer":b"not a PDF"})
+    assert invalid_pdf.value.status==400
+    expect(cashier_tab.locator("#import-website-pdf")).to_be_enabled()
+    expect(cashier_tab.locator("#cart-lines tr")).to_have_count(0)
+    cashier_tab.locator("#customer-search").fill("")
+    cashier_tab.locator("#customer-search").fill("+966501234567")
     cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI SA").click()
     expect(cashier_tab.locator("#order-channel")).to_have_value("3")
     expect(cashier_tab.locator("#order-fulfillment")).to_have_value("2")
@@ -274,6 +285,7 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#pos-customer-form #House")).to_have_attribute("required", "")
     cashier_tab.locator("#pos-customer-cancel").click()
     cashier_tab.locator("#order-channel").select_option("1")
+    expect(cashier_tab.locator("#import-website-pdf")).not_to_be_visible()
     expect(cashier_tab.locator("#selected-customer-name")).to_have_text("No customer selected")
     cashier_tab.locator("#customer-search").fill("+96555501235")
     expect(cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI KW")).to_be_visible()
