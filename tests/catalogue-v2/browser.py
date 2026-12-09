@@ -202,14 +202,39 @@ with sync_playwright() as pw:
     owner_ctx = ctx
     cashier_ctx, cashier_tab = role_session("ci-cashier")
     assert cashier_tab.goto(BASE + "/pos").status == 200
+    def search_channel(channel):
+        response=cashier_ctx.request.get(BASE+"/pos/booking-customers",params={"search":"CI ","channel":channel})
+        assert response.status==200
+        return response.json()
+    for local_channel in (1,2):
+        rows=search_channel(local_channel)
+        assert any(r["countryCode"]=="KW" for r in rows)
+        assert all(r["countryCode"]=="KW" for r in rows)
+    assert any(r["countryCode"]=="SA" for r in search_channel(3))
+    assert cashier_ctx.request.get(BASE+"/pos/booking-customers",params={"search":"CI ","channel":9}).status==400
     cashier_tab.locator("#customer-search").fill("+966501234567")
+    expect(cashier_tab.locator("#customer-results")).to_contain_text("No matching customer")
+    cashier_tab.locator("#order-channel").select_option("2")
+    expect(cashier_tab.locator("#customer-results")).to_contain_text("No matching customer")
+    cashier_tab.locator("#new-pos-customer").click()
+    expect(cashier_tab.locator("#CountryCode")).to_have_value("KW")
+    assert cashier_tab.locator("#CountryCode option:enabled").evaluate_all("(options)=>options.map(o=>o.value)")==["KW"]
+    token=cashier_tab.locator('#pos-customer-form input[name="__RequestVerificationToken"]').input_value()
+    rejected=cashier_ctx.request.post(BASE+"/customers/create",form={"__RequestVerificationToken":token,"fromPos":"true","posChannel":2,"CountryCode":"SA","Name":"Invalid channel customer","Mobile":"+966501234568"})
+    assert rejected.status==400
+    cashier_tab.locator("#pos-customer-cancel").click()
+    cashier_tab.locator("#order-channel").select_option("3")
     cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI SA").click()
     expect(cashier_tab.locator("#order-channel")).to_have_value("3")
-    expect(cashier_tab.locator("#order-channel")).to_be_disabled()
     expect(cashier_tab.locator("#order-fulfillment")).to_have_value("2")
     expect(cashier_tab.locator("#order-fulfillment")).to_be_disabled()
     expect(cashier_tab.locator("#web-reference input")).to_be_visible()
     cashier_tab.locator("#web-reference input").fill("CI-UNSAVED-WEB")
+    cashier_tab.locator("#new-pos-customer").click()
+    assert cashier_tab.locator("#CountryCode option:enabled").count()==6
+    cashier_tab.locator("#pos-customer-cancel").click()
+    cashier_tab.locator("#order-channel").select_option("1")
+    expect(cashier_tab.locator("#selected-customer-name")).to_have_text("No customer selected")
     cashier_tab.locator("#customer-search").fill("+96555501235")
     cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
     expect(cashier_tab.locator("#selected-customer-name")).to_have_text("CI KW")
@@ -219,7 +244,7 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#order-fulfillment")).to_have_value("1")
     expect(cashier_tab.locator("#web-reference input")).to_have_value("")
     expect(cashier_tab.locator("#web-reference input")).not_to_be_visible()
-    print("PASS: GCC customer automatically selects locked Website and shipping; Kuwait selection resets order-specific details")
+    print("PASS: channel filters customer search and registration; incompatible empty-cart customer cleared safely")
     cashier_tab.locator("#open-order-details").click()
     expect(cashier_tab.locator("#order-details-panel")).to_be_visible()
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)

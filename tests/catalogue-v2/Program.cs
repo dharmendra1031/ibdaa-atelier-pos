@@ -282,6 +282,10 @@ foreach(var (countryCode,mobile,normalized) in new[]{
     Check((await customerService.GetEditAsync(actor,customerId,ct))!.Mobile==normalized,"V2 normalized saved mobile "+countryCode);
     await Reject<FreshCustomerDuplicateException>(()=>customerService.CreateAsync(cashier,f,ct),"Duplicate customer mobile rejected "+countryCode);
 }
+var localCustomers=await customerService.SearchAsync(cashier,"CI ",null,ct,"KW");
+Check(localCustomers.Rows.Any(x=>x.Id==gccIds["KW"])&&localCustomers.Rows.All(x=>x.CountryCode=="KW"),"POS Kuwait filter applies before pagination");
+Check((await customerService.SearchAsync(cashier,"+966501234567",null,ct,"KW")).Rows.Count==0,"Local channel excludes GCC exact mobile match");
+Check((await customerService.SearchAsync(cashier,"+966501234567",null,ct)).Rows.Single().Id==gccIds["SA"],"Unfiltered Website customer search includes Saudi customer");
 var saEdit=(await customerService.GetEditAsync(actor,gccIds["SA"],ct))!;
 saEdit.PostalCode="123";
 await Reject<ArgumentException>(()=>customerService.UpdateAsync(actor,saEdit,ct),"Invalid Saudi address rejected");

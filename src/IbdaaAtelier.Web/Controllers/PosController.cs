@@ -39,12 +39,12 @@ public sealed class PosController(FreshProductService products):Controller
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpGet("/pos/booking-customers")]
-    public async Task<IActionResult> BookingCustomers(string? search,[FromServices] FreshCustomerService customers,CancellationToken ct)
+    public async Task<IActionResult> BookingCustomers(string? search,[FromServices] FreshCustomerService customers,CancellationToken ct,byte channel=1)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
-        if(!ModelState.IsValid||string.IsNullOrWhiteSpace(search)||search.Length>100)return BadRequest();
-        try{return Json((await customers.SearchAsync(actor,search,null,ct)).Rows);}
+        if(!ModelState.IsValid||string.IsNullOrWhiteSpace(search)||search.Length>100||channel is <1 or >3)return BadRequest();
+        try{return Json((await customers.SearchAsync(actor,search,null,ct,channel==3?null:"KW")).Rows);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }

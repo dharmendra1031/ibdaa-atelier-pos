@@ -71,10 +71,10 @@ public sealed class FreshCustomerService
     private static string? Clean(string? s)=>string.IsNullOrWhiteSpace(s)?null:s.Trim();
     private static void Param(SqlCommand cmd,string name,SqlDbType type,int size,string? value) =>
         cmd.Parameters.Add(name,type,size).Value=(object?)value??DBNull.Value;
-    public async Task<FreshCustomerPage> SearchAsync(FreshAuthIdentity actor,string? search,long? before,CancellationToken ct)
+    public async Task<FreshCustomerPage> SearchAsync(FreshAuthIdentity actor,string? search,long? before,CancellationToken ct,string? countryCode=null)
     {
         search=search?.Trim()??"";
-        if(search.Length>100 || before is <=0) throw new ArgumentException("Invalid search.");
+        if(search.Length>100 || before is <=0 || (countryCode is not null&&!FreshGccCustomerPolicy.Countries.Contains(countryCode))) throw new ArgumentException("Invalid search.");
         var phones=new string?[6];
         for(var n=0;n<phones.Length;n++)
             try{phones[n]=NormalizeMobile(FreshGccCustomerPolicy.Countries[n],search);}catch(ArgumentException){}
@@ -87,11 +87,13 @@ public sealed class FreshCustomerService
             SELECT TOP(26) c.CustomerId,c.Name,c.NameAr,c.Mobile,k.CountryCode
             FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId
             WHERE (@before IS NULL OR c.CustomerId<@before)
+              AND (@countryCode IS NULL OR k.CountryCode=@countryCode)
               AND (@search=N'' OR c.Mobile IN (@phone0,@phone1,@phone2,@phone3,@phone4,@phone5) OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~')
             ORDER BY c.CustomerId DESC;
             """,conn,tx);
         cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
         Param(cmd,"@search",SqlDbType.NVarChar,100,search);
+        Param(cmd,"@countryCode",SqlDbType.Char,2,countryCode);
         for(var n=0;n<phones.Length;n++) Param(cmd,"@phone"+n,SqlDbType.VarChar,16,phones[n]);
         Param(cmd,"@pattern",SqlDbType.NVarChar,201,pattern);
         var rows=new List<FreshCustomerRow>();

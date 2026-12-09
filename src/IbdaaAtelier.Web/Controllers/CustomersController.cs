@@ -25,11 +25,16 @@ public sealed class CustomersController(FreshCustomerService customers) : Contro
         return actor is not null && FreshCustomerService.CanCreate(actor)?View(new FreshCustomerForm()):StatusCode(403);
     }
     [HttpPost("/customers/create"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create(FreshCustomerForm form,CancellationToken ct,bool fromPos=false)
+    public async Task<IActionResult> Create(FreshCustomerForm form,CancellationToken ct,bool fromPos=false,byte? posChannel=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null || !FreshCustomerService.CanCreate(actor)) return StatusCode(403);
         if(!ModelState.IsValid) { ClearNationalId(form); return fromPos?BadRequest(new{errors=new[]{"Invalid customer details. Review required fields. / تحقق من بيانات العميل"}}):View(form); }
+        if(fromPos&&(posChannel is null or <1 or >3||posChannel!=3&&form.CountryCode!="KW"))
+        {
+            ClearNationalId(form);
+            return BadRequest(new{errors=new[]{"Shop and Home Visit require a Kuwait customer. / المحل والزيارة المنزلية لعملاء الكويت فقط"}});
+        }
         try
         {
             var id=await customers.CreateAsync(actor,form,ct);
