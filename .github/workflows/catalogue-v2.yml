@@ -116,3 +116,40 @@ jobs:
           curl -kfsS https://127.0.0.1:5443/login >/dev/null
           python tests/catalogue-v2/browser.py
           if [[ -n "$ORIGINAL_RUN_ID" ]]; then python tests/fresh-images/gallery_v2.py; fi
+          # Stop writes before taking the paired database/image snapshot. Never use a live database.
+          export RESTORE_SNAPSHOT="$work/image-snapshot.json"
+          python tests/catalogue-v2/restored-image.py capture
+          kill "$app_pid"
+          wait "$app_pid" || true
+          app_pid=""
+          docker cp tests/catalogue-v2/backup-restore.sql catalogue-v2-ci:/tmp/backup-restore.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/backup-restore.sql
+          tar -cf "$work/product-images.tar" -C "$work/app" ProductImages
+          mkdir "$work/restored"
+          tar -xf "$work/product-images.tar" -C "$work/restored"
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          app=Path(os.environ["CI_APP_DIR"])
+          restored=app.parent/"restored"/"ProductImages"
+          def hashes(root):
+              return {str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob("*") if p.is_file()}
+          source=hashes(app/"ProductImages")
+          assert source and source==hashes(restored),"Restored image directory mismatch"
+          path=app/"appsettings.json"
+          config=json.loads(path.read_text(encoding="utf-8-sig"))
+          cs=config["ConnectionStrings"]["AtelierDb"]
+          assert cs.count("Database=IbdaaCatalogueV2_CI;")==1
+          config["ConnectionStrings"]["AtelierDb"]=cs.replace("Database=IbdaaCatalogueV2_CI;","Database=IbdaaCatalogueV2_Restore;")
+          config["FreshAuth"]["ImageDirectory"]=str(restored)
+          path.write_text(json.dumps(config),encoding="utf-8")
+          print("PASS: paired image archive restored with identical file hashes")
+          PY
+          (cd "$work/app" && exec dotnet IbdaaAtelier.Web.dll) > "$work/restore-app.log" 2>&1 &
+          app_pid=$!
+          for attempt in $(seq 1 60); do
+            if curl -kfsS https://127.0.0.1:5443/login >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -kfsS https://127.0.0.1:5443/login >/dev/null
+          python tests/catalogue-v2/restored-image.py verify
