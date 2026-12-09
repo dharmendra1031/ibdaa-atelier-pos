@@ -917,3 +917,18 @@ Check(settledReceipt.Refunded==settleOriginal.Amount&&settledReceipt.Outstanding
 await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),settleOrder.Id,settleOriginal.Id,0.001m,"CI cancelled refund","CI-CANCEL-EXTRA",ct),"Cancelled order cannot refund again");
 Console.WriteLine("V2 SETTLED ORDER CANCELLATION ACCEPTANCE PASS");
 
+// Dedicated last order for the four management actions in the real browser.
+var browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:false);
+var browserActionKey=Guid.NewGuid();
+var browserActionQuote=await pos.BookWalkInAsync(actor,browserActionKey,gccIds["KW"],manualCart,ct,preview:true);
+var browserActionFirst=decimal.Round(browserActionQuote.GrandTotal/2,3);
+Check(browserActionFirst>0&&browserActionFirst<browserActionQuote.GrandTotal,"Browser action fixture has two positive payments");
+var browserActionOrder=await pos.BookWalkInAsync(actor,browserActionKey,gccIds["KW"],manualCart,ct,confirmedQuote:browserActionQuote.Quote,
+    payment:new FreshCheckoutPayment(Guid.NewGuid(),browserActionFirst,2,null,"CI-BROWSER-ACTION-FIRST"),
+    secondPayment:new FreshCheckoutPayment(Guid.NewGuid(),browserActionQuote.GrandTotal-browserActionFirst,4,null,"CI-BROWSER-ACTION-SECOND"));
+browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:true);
+Check((await pos.OrderRegisterAsync(actor,null,null,null,null,null,ct)).Rows.First().Id==browserActionOrder.Id,"Latest order is dedicated browser management fixture");
+Console.WriteLine("V2 BROWSER MANAGEMENT FIXTURE READY");
+
