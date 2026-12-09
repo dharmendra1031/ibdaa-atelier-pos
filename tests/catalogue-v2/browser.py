@@ -214,6 +214,11 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#checkout-amount")).to_have_value(expected_total)
     expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000 KWD")
     cashier_tab.locator("#checkout-reference").fill("CI-BROWSER-WAMD")
+    cashier_tab.locator("#checkout-split").check()
+    cashier_tab.locator("#second-method").select_option("2")
+    cashier_tab.locator("#second-reference").fill("CI-BROWSER-SPLIT-KNET")
+    expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000 KWD")
+    expect(cashier_tab.locator("#book-submit")).to_be_enabled()
     separate_collections=[]
     cashier_tab.on("request", lambda r: separate_collections.append(r.url) if "/payments/collect" in r.url else None)
     # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
@@ -259,6 +264,8 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
     assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
     expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("WAMD")
+    expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("KNET")
+    expect(cashier_tab.locator("[data-payment-entry]")).to_have_count(2)
     handover = cashier_tab.locator("form[data-handover]")
     handover.locator("input[name=confirmed]").check()
     handover.locator("button").click()

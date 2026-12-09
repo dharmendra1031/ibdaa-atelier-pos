@@ -93,6 +93,14 @@
 <div class="d-flex gap-2 mt-1"><button type="button" id="checkout-half" class="btn btn-outline-primary btn-sm" aria-pressed="false">50%</button><button type="button" id="checkout-full" class="btn btn-outline-primary btn-sm" aria-pressed="false">@(ar?"كامل":"Full")</button></div>
 <div id="checkout-cash-fields"><label class="d-block mt-2">@(ar?"المبلغ المستلم":"Cash received (KWD)")<input type="number" id="checkout-tendered" class="form-control" min="0.001" step="0.001"/></label><p class="small mb-1">@(ar?"الباقي":"Change"): <strong id="checkout-change">—</strong></p></div>
 <div id="checkout-reference-fields" hidden><label class="d-block mt-2">@(ar?"مرجع عملية الدفع المؤكدة":"Confirmed external payment reference")<input id="checkout-reference" class="form-control" maxlength="100"/></label><p class="small">@(ar?"سجل دفعة مؤكدة فقط.":"Record only an already confirmed external payment.")</p></div>
+@if(canCollect){
+<label class="d-block mt-2"><input type="checkbox" id="checkout-split"/> @(ar?"تقسيم الدفع":"Split payment")</label>
+<div id="checkout-second" class="border rounded p-2 mt-2" hidden>
+<label class="d-block">@(ar?"طريقة الدفع الثانية":"Second payment method")<select id="second-method" class="form-select"><option value="">@(ar?"اختر الدفع":"Choose payment")</option><option value="1">@(ar?"نقداً":"Cash")</option><option value="2">KNET</option><option value="3">@(ar?"بطاقة":"Card")</option><option value="4">WAMD</option><option value="5">@(ar?"تحويل بنكي":"Bank transfer")</option><option value="6">@(ar?"أخرى":"Other")</option></select></label>
+<label class="d-block mt-2">@(ar?"الدفعة الثانية":"Second amount (KWD)")<input type="number" id="second-amount" class="form-control" min="0.001" step="0.001"/></label>
+<div id="second-cash" hidden><label class="d-block mt-2">@(ar?"المبلغ المستلم":"Cash received (KWD)")<input type="number" id="second-tendered" class="form-control" min="0.001" step="0.001"/></label><p class="small mb-1">@(ar?"الباقي":"Change"): <strong id="second-change">—</strong></p></div>
+<div id="second-external" hidden><label class="d-block mt-2">@(ar?"مرجع عملية الدفع المؤكدة":"Confirmed external payment reference")<input id="second-reference" class="form-control" maxlength="100"/></label></div>
+</div>}
 </div>
 <p class="small mt-2">@(ar?"المتبقي":"Outstanding"): <strong id="checkout-balance">—</strong></p>
 </div>

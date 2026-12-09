@@ -25,7 +25,7 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
@@ -34,6 +34,12 @@ public sealed partial class FreshProductService
         {
             if(preview||payment.Key==key)throw new ArgumentException("Invalid checkout payment request.");
             payment=ValidateCheckoutPayment(actor,payment);
+        }
+        if(secondPayment is not null)
+        {
+            if(payment is null||secondPayment.Key==key||secondPayment.Key==payment.Key||secondPayment.Method==payment.Method)
+                throw new ArgumentException("Split payment requires two different methods and request keys.");
+            secondPayment=ValidateCheckoutPayment(actor,secondPayment);
         }
         websiteRef=websiteRef?.Trim();notes=notes?.Trim();
         if(string.IsNullOrEmpty(websiteRef))websiteRef=null;
@@ -77,7 +83,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
             // Keep the delivery quote independent of payment, but bind committed booking retries to the exact payment.
             cmd.Parameters.Add("@checkoutHash",SqlDbType.Binary,32).Value=payment is null?DBNull.Value:
-                (object)System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(payment,BookingJson));
+                (object)System.Security.Cryptography.SHA256.HashData((secondPayment is null?JsonSerializer.SerializeToUtf8Bytes(payment,BookingJson):JsonSerializer.SerializeToUtf8Bytes(new[]{payment,secondPayment},BookingJson)));
             FreshBookedOrder result;
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
@@ -85,7 +91,12 @@ public sealed partial class FreshProductService
             }
             if(payment is not null)
             {
-                try{result=result with{Payment=await CollectInTransactionAsync(conn,tx,actor,result.Id,payment,ct)};}
+                try
+                {
+                    result=result with{Payment=await CollectInTransactionAsync(conn,tx,actor,result.Id,payment,ct)};
+                    if(secondPayment is not null)
+                        result=result with{Payment=await CollectInTransactionAsync(conn,tx,actor,result.Id,secondPayment,ct)};
+                }
                 catch(FreshBookingConflictException) when(!result.Replayed)
                 {throw new ArgumentException("Payment reference or request already used. Review payment details.");}
             }

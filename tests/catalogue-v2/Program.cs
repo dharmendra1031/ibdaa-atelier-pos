@@ -539,3 +539,27 @@ var methodReceipt=(await pos.ReceiptAsync(actor,wamdOrder.Id,ct))!;
 Check(other.Outstanding==0&&methodReceipt.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{4,5,6})&&methodReceipt.Status==1,"New methods reconcile same invoice without changing delivery state");
 Check(FreshReceipt.Method(4)=="WAMD"&&FreshReceipt.Method(5).StartsWith("Bank transfer")&&FreshReceipt.Method(6).StartsWith("Other"),"Receipt displays actual recorded payment methods");
 Console.WriteLine("V2 ADDITIONAL PAYMENT METHODS ACCEPTANCE PASS");
+
+ // A second payment must be committed in the booking transaction, not via a separate HTTP request.
+var splitKey=Guid.NewGuid();
+var splitQuote=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,preview:true);
+var firstAmount=decimal.Round(splitQuote.GrandTotal/2,3);
+var firstSplit=new FreshCheckoutPayment(Guid.NewGuid(),firstAmount,2,null,"CI-SPLIT-FIRST");
+var secondSplit=new FreshCheckoutPayment(Guid.NewGuid(),splitQuote.GrandTotal-firstAmount,4,null,"CI-SPLIT-SECOND");
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Amount=secondSplit.Amount+0.001m}),"Split overpayment rejected");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COUNT_BIG(*) FROM dbo.TransactionRequests WHERE RequestKey IN(@booking,@first,@second);",db);
+    cmd.Parameters.Add("@booking",System.Data.SqlDbType.UniqueIdentifier).Value=splitKey;
+    cmd.Parameters.Add("@first",System.Data.SqlDbType.UniqueIdentifier).Value=firstSplit.Key;
+    cmd.Parameters.Add("@second",System.Data.SqlDbType.UniqueIdentifier).Value=secondSplit.Key;
+    Check((long)(await cmd.ExecuteScalarAsync(ct))! ==0,"Second payment failure rolls back booking and first payment");
+}
+var splitOrder=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit);
+Check(splitOrder.Payment!.Outstanding==0m,"Split checkout completes both payments");
+var splitRetry=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit);
+Check(splitRetry.Replayed&&splitRetry.Id==splitOrder.Id&&splitRetry.Payment!.Replayed,"Split checkout retry is idempotent");
+await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Reference="CI-CHANGED-SECOND"}),"Split retry cannot change second reference");
+Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{2,4}),"Split invoice records both methods exactly once");
+Console.WriteLine("V2 SPLIT CHECKOUT ACCEPTANCE PASS");

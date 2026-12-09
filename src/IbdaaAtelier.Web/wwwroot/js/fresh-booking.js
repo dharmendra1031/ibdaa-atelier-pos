@@ -257,12 +257,17 @@
  const bookingForm=el('book-form');
  function payloadForm(){const form=new FormData(bookingForm);form.set('channel',channel.value);form.set('customerId',customer.value);form.set('payload',JSON.stringify(cart.map(({label,displaySize,displayColour,...line})=>line)));return form;}
  const checkoutMethod=el('checkout-method'),checkoutAmount=el('checkout-amount'),checkoutTendered=el('checkout-tendered'),checkoutReference=el('checkout-reference');
+ const split=el('checkout-split'),secondMethod=el('second-method'),secondAmount=el('second-amount'),secondTendered=el('second-tendered'),secondReference=el('second-reference');
+ const splitActive=()=>!!split?.checked&&!!checkoutMethod.value&&checkoutMethod.value!=='0';
  const fils=value=>Math.round(Number(value)*1000),money=n=>(n/1000).toFixed(3)+' KWD';
  function validCheckout(){
   if(!quoteData||!checkoutMethod.value)return false;
   if(checkoutMethod.value==='0')return true;
   const amount=fils(checkoutAmount.value),total=fils(quoteData.grandTotal);
-  return checkoutAmount.checkValidity()&&Number.isFinite(amount)&&amount>0&&amount<=total&&(checkoutMethod.value==='1'?checkoutTendered.checkValidity()&&Number.isFinite(fils(checkoutTendered.value))&&fils(checkoutTendered.value)>=amount:!!checkoutReference.value.trim());
+  const firstValid=checkoutAmount.checkValidity()&&Number.isFinite(amount)&&amount>0&&amount<=total&&(checkoutMethod.value==='1'?checkoutTendered.checkValidity()&&Number.isFinite(fils(checkoutTendered.value))&&fils(checkoutTendered.value)>=amount:!!checkoutReference.value.trim());
+  if(!firstValid||!splitActive())return firstValid;
+  const second=fils(secondAmount.value);
+  return !!secondMethod.value&&secondMethod.value!==checkoutMethod.value&&secondAmount.checkValidity()&&Number.isFinite(second)&&second>0&&amount+second<=total&&(secondMethod.value==='1'?secondTendered.checkValidity()&&fils(secondTendered.value)>=second:!!secondReference.value.trim());
  }
  function checkoutSync(){
   const method=checkoutMethod.value,total=fils(quoteData?.grandTotal??0),amount=method==='0'?0:fils(checkoutAmount.value);
@@ -273,12 +278,30 @@
   checkoutReference.disabled=locked||!method||method==='0'||method==='1';
   el('checkout-half').setAttribute('aria-pressed',String(!!method&&method!=='0'&&amount===Math.max(1,Math.round(total/2))&&amount!==total));
   el('checkout-full').setAttribute('aria-pressed',String(!!method&&method!=='0'&&amount===total));
-  el('checkout-balance').textContent=Number.isFinite(amount)&&amount>=0&&amount<=total?money(total-amount):'—';
+  const active=splitActive(),second=active?fils(secondAmount.value):0;
+  if(split){
+   split.disabled=locked||!method||method==='0';
+   el('checkout-second').hidden=!active;
+   secondMethod.disabled=secondAmount.disabled=locked||!active;
+   el('second-cash').hidden=secondMethod.value!=='1';el('second-external').hidden=!secondMethod.value||secondMethod.value==='1';
+   secondTendered.disabled=locked||!active||secondMethod.value!=='1';
+   secondReference.disabled=locked||!active||!secondMethod.value||secondMethod.value==='1';
+   const cash=fils(secondTendered.value);el('second-change').textContent=Number.isFinite(cash)&&Number.isFinite(second)&&cash>=second?money(cash-second):'—';
+  }
+  const paid=amount+second;
+  el('checkout-balance').textContent=Number.isFinite(paid)&&paid>=0&&paid<=total?money(total-paid):'—';
   const cash=fils(checkoutTendered.value);el('checkout-change').textContent=Number.isFinite(cash)&&Number.isFinite(amount)&&cash>=amount?money(cash-amount):'—';sync();
  }
- function presetCheckout(n){checkoutAmount.value=(n/1000).toFixed(3);checkoutTendered.value=checkoutAmount.value;checkoutSync();}
- checkoutMethod.onchange=()=>{checkoutReference.value='';if(quoteData&&checkoutMethod.value)presetCheckout(checkoutMethod.value==='0'?0:fils(quoteData.grandTotal));else checkoutSync();};
- checkoutAmount.oninput=()=>{checkoutTendered.value=checkoutAmount.value;checkoutSync();};checkoutTendered.oninput=checkoutReference.oninput=checkoutSync;
+ function fillSecond(){if(splitActive()){secondAmount.value=(Math.max(0,fils(quoteData.grandTotal)-fils(checkoutAmount.value))/1000).toFixed(3);secondTendered.value=secondAmount.value;}}
+ function presetCheckout(n){checkoutAmount.value=(n/1000).toFixed(3);checkoutTendered.value=checkoutAmount.value;fillSecond();checkoutSync();}
+ checkoutMethod.onchange=()=>{checkoutReference.value='';if(split)split.checked=false;if(quoteData&&checkoutMethod.value)presetCheckout(checkoutMethod.value==='0'?0:fils(quoteData.grandTotal));else checkoutSync();};
+ checkoutAmount.oninput=()=>{checkoutTendered.value=checkoutAmount.value;fillSecond();checkoutSync();};checkoutTendered.oninput=checkoutReference.oninput=checkoutSync;
+ if(split){
+  split.onchange=()=>{if(split.checked){secondMethod.value='';secondReference.value='';if(fils(checkoutAmount.value)>=fils(quoteData.grandTotal))presetCheckout(Math.round(fils(quoteData.grandTotal)/2));else fillSecond();}checkoutSync();};
+  secondMethod.onchange=()=>{secondReference.value='';checkoutSync();};
+  secondAmount.oninput=()=>{secondTendered.value=secondAmount.value;checkoutSync();};
+  secondTendered.oninput=secondReference.oninput=checkoutSync;
+ }
  el('checkout-half').onclick=()=>presetCheckout(Math.max(1,Math.round(fils(quoteData.grandTotal)/2)));el('checkout-full').onclick=()=>presetCheckout(fils(quoteData.grandTotal));
  bookingForm.addEventListener('input',e=>{if(!e.target.closest('#checkout-payment')&&!busy&&!uncertain)invalidateQuote();});
  async function requestQuote(open){
@@ -303,7 +326,7 @@
    if(!preview.quote||!Array.isArray(preview.lineDates)||preview.lineDates.length!==cart.length)throw Error('Invalid preview');
    quote=preview.quote;quoteData=preview;quoteSignature=signature;el('cart-delivery-date').textContent=preview.deliveryDate;
    el('delivery-quote-summary').textContent=t('Order delivery: ','تسليم الطلب: ')+preview.deliveryDate+'\n'+preview.lineDates.map(x=>cart[x.lineIndex].label+': '+x.deliveryDate+' · '+(x.tailorId?(ar?(x.tailorNameAr||x.tailorName):x.tailorName):t('No tailoring required','لا يحتاج إلى خياطة'))).join('\n')+'\n'+t('Subtotal: ','المجموع الفرعي: ')+Number(preview.subtotal).toFixed(3)+' KWD\n'+t('Shipping: ','الشحن: ')+Number(preview.shippingCharge).toFixed(3)+' KWD\n'+t('Total: ','الإجمالي: ')+Number(preview.grandTotal).toFixed(3)+' KWD';
-   checkoutMethod.value='';presetCheckout(fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
+   checkoutMethod.value='';if(split)split.checked=false;presetCheckout(fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
    if(open&&!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();
   }catch{if(version===quoteVersion){el('cart-delivery-date').textContent=t('Date unavailable — retry','الموعد غير متاح — أعد المحاولة');message(t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}}
  }
@@ -351,6 +374,11 @@
     frozenBooking.set('paymentKey',root.dataset.paymentKey);frozenBooking.set('paymentAmount',checkoutAmount.value);
     if(checkoutMethod.value==='1')frozenBooking.set('paymentTendered',checkoutTendered.value);
     else frozenBooking.set('paymentReference',checkoutReference.value.trim());
+    if(splitActive()){
+     frozenBooking.set('secondMethod',secondMethod.value);frozenBooking.set('secondKey',crypto.randomUUID());frozenBooking.set('secondAmount',secondAmount.value);
+     if(secondMethod.value==='1')frozenBooking.set('secondTendered',secondTendered.value);
+     else frozenBooking.set('secondReference',secondReference.value.trim());
+    }
    }
   }
   reserveReceiptTab();busy=true;uncertain=true;customer.disabled=true;quoteVersion++;clearTimeout(quoteTimer);drawCart();
