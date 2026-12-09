@@ -63,11 +63,15 @@ try {
             $startupOutput = Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue
             if (![string]::IsNullOrEmpty($startupOutput)) {
                 $match = [regex]::Match($startupOutput, 'Now listening on:\s+(http://127\.0\.0\.1:\d+)')
-                if ($match.Success) { $base = $match.Groups[1].Value; break }
+                if ($match.Success) {
+                    $base = $match.Groups[1].Value
+                    # Host lifetime messages may be flushed after the listening line.
+                    if ($startupOutput -match 'Hosting environment:\s+Production' -and $startupOutput -match 'National ID changes are disabled') { break }
+                }
             }
             Start-Sleep -Milliseconds 200
         }
-        if (!$base) { throw "Extracted Windows application startup $attempt failed." }
+        if (!$base -or $process.HasExited) { throw "Extracted Windows application startup $attempt failed." }
         if ($startupOutput -notmatch 'Hosting environment:\s+Production') { throw 'Expected default Production environment.' }
         if ($startupOutput -notmatch 'National ID changes are disabled') {
             throw 'Expected warning for invalid National ID key.'
