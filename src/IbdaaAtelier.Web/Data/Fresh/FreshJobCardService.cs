@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus,DateTime OrderDue,bool Urgent,string? AlterationReason=null);
-public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method);
+public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method,int Id=0,byte InputType=0,FreshPosChoice[]? Choices=null);
 public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost);
 public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost);
 public sealed record FreshReassignmentTailor(int Id,string Name,string? NameAr);
@@ -52,6 +52,32 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53504){throw new KeyNotFoundException();}
         catch(SqlException ex) when(ex.Number is 53503 or 1205){throw new FreshProductConflictException();}
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid job status.");}
+    }
+
+    public async Task CorrectMeasurementAsync(FreshAuthIdentity actor,long id,string expected,int measurement,string? value,string? reason,CancellationToken ct)
+    {
+        if(!CanUpdate(actor))throw new UnauthorizedAccessException();
+        value=value?.Trim();reason=reason?.Trim();
+        if(id<=0||measurement<=0||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)||string.IsNullOrWhiteSpace(value)||value.Length>500||string.IsNullOrWhiteSpace(reason)||reason.Length>300)
+            throw new ArgumentException("Invalid measurement correction.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshCorrectJobMeasurement",conn,tx){CommandType=CommandType.StoredProcedure};
+            cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+            cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=id;
+            cmd.Parameters.Add("@expected",SqlDbType.Binary,8).Value=Convert.FromHexString(expected);
+            cmd.Parameters.Add("@measurement",SqlDbType.Int).Value=measurement;
+            cmd.Parameters.Add("@value",SqlDbType.NVarChar,500).Value=value;
+            cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
+            await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53504){throw new KeyNotFoundException();}
+        catch(SqlException ex) when(ex.Number is 53503 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid measurement correction.");}
     }
 
     public async Task QualityCheckAsync(FreshAuthIdentity actor,long id,string expected,bool pass,string? reason,CancellationToken ct)
@@ -211,7 +237,9 @@ public sealed class FreshJobCardService
             {
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20),Optional(rd,21)));
                 await rd.NextResultAsync(ct);
-                while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4),rd.IsDBNull(5)?null:rd.GetByte(5)));
+                while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4),rd.IsDBNull(5)?null:rd.GetByte(5),
+                    rd.FieldCount>=9?rd.GetInt32(6):0,rd.FieldCount>=9?rd.GetByte(7):(byte)0,
+                    rd.FieldCount>=9&&!rd.IsDBNull(8)?System.Text.Json.JsonSerializer.Deserialize<FreshPosChoice[]>(rd.GetString(8),new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)):null));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))financials.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetDecimal(2),rd.IsDBNull(3)?null:rd.GetDecimal(3)));
                 if(await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct))referencePhoto=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));

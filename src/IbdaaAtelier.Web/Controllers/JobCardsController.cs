@@ -90,6 +90,20 @@ public sealed class JobCardsController(FreshJobCardService jobs):Controller
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 
+    [HttpPost("/production/correct-measurement"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> CorrectMeasurement(long id,string expected,int measurement,string? value,string? reason,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshJobCardService.CanUpdate(actor))return StatusCode(403);
+        var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+        if(!ModelState.IsValid)return BadRequest(ar?"تحقق من القياس والسبب.":"Check the measurement and reason.");
+        try{await jobs.CorrectMeasurementAsync(actor,id,expected,measurement,value,reason,ct);return RedirectToAction(nameof(Card),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(KeyNotFoundException){return NotFound();}
+        catch(FreshProductConflictException){return Conflict(ar?"تغير العمل أو انتقل للفحص. أعد تحميل البطاقة.":"Job changed or is awaiting/completed QC. Reload the card.");}
+        catch(ArgumentException){return BadRequest(ar?"أدخل قياساً صحيحاً ضمن الحدود وسبب التعديل.":"Enter a valid measurement within its limits and a correction reason.");}
+    }
+
     [HttpPost("/production/quality-check"),ValidateAntiForgeryToken]
     public async Task<IActionResult> QualityCheck(long id,string expected,bool? pass,string? reason,CancellationToken ct)
     {

@@ -229,11 +229,32 @@ var pickupJob=(await pickupJobs.ReadAsync(currentTailor,null,null,ct)).Rows.Sing
 var pickupDetail=await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct);
 Check(pickupDetail.ReferencePhoto?.LocalName=="product-11111111111111111111111111111111.jpg","Assigned job detail uses existing catalogue photo metadata");
 Check((await pickupJobs.ReadAsync(currentTailor,null,null,ct)).ReferencePhoto is null,"Job list does not fetch photo metadata");
+var bookedMeasurement=pickupDetail.Measurements.Single();
+Check(bookedMeasurement.Id==chest.MeasurementId&&bookedMeasurement.Numeric==101m&&bookedMeasurement.Method==2,"Booked measurement identity and method available");
+foreach(var forbidden in new[]{actor,grantedAdmin,cashier})
+    await Reject<UnauthorizedAccessException>(()=>pickupJobs.CorrectMeasurementAsync(forbidden,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"102","CI correction",ct),"Only tailor can correct booked measurement");
+await Reject<ArgumentException>(()=>pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"201","CI invalid value",ct),"Measurement outside configured bounds rejected");
+await Reject<ArgumentException>(()=>pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"102",null,ct),"Measurement reason required");
+await Reject<KeyNotFoundException>(()=>pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,int.MaxValue,"102","CI foreign field",ct),"Foreign measurement rejected");
+await pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"102.25","CI correction",ct);
+await Reject<FreshProductConflictException>(()=>pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"103","CI stale correction",ct),"Stale measurement edit rejected");
+var correctedDetail=await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct);
+Check(correctedDetail.Measurements.Single().Numeric==102.25m&&correctedDetail.Measurements.Single().Method==2&&correctedDetail.Rows.Single().Status==pickupJob.Status,"Correction changes only measurement value");
+pickupJob=correctedDetail.Rows.Single();
+await using(var measurementDb=new SqlConnection(bootstrap))
+{
+    await measurementDb.OpenAsync(ct);
+    await using var audit=new SqlCommand("SELECT COUNT(*) FROM dbo.ActivityLogs WHERE OrderItemId=@item AND UserId=@actor AND Remarks=N'Production.MeasurementCorrected' AND TRY_CONVERT(decimal(9,2),JSON_VALUE(ChangesJson,'$.oldNumeric'))=101 AND TRY_CONVERT(decimal(9,2),JSON_VALUE(ChangesJson,'$.newNumeric'))=102.25 AND JSON_VALUE(ChangesJson,'$.reason')=N'CI correction';",measurementDb);
+    audit.Parameters.Add("@item",System.Data.SqlDbType.BigInt).Value=pickupJob.Id;
+    audit.Parameters.Add("@actor",System.Data.SqlDbType.Int).Value=currentTailor.UserId;
+    Check((int)(await audit.ExecuteScalarAsync(ct))! ==1,"Measurement correction audited exactly once");
+}
 foreach(byte stage in new byte[]{2,3,4})
 {
     await pickupJobs.UpdateAsync(currentTailor,pickupJob.Id,pickupJob.Version,stage,ct);
     pickupJob=(await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct)).Rows.Single();
 }
+await Reject<FreshProductConflictException>(()=>pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"103","CI QC locked",ct),"Measurement cannot change during QC");
 await pickupJobs.QualityCheckAsync(actor,pickupJob.Id,pickupJob.Version,true,null,ct);
 Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid and QC-approved tailoring pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");
@@ -703,6 +724,7 @@ Check(secondJobs.All(x=>x.Id!=firstJob.Id),"Second tailor cannot list another ta
 Check((await jobs.ReadAsync(secondTailor,null,null,ct,search:firstJob.Invoice)).Rows.Count==0,"Cross-tailor search remains scoped");
 await Reject<KeyNotFoundException>(()=>jobs.ReadAsync(secondTailor,firstJob.Id,null,ct),"Cross-tailor job detail and photo metadata denied");
 await Reject<KeyNotFoundException>(()=>jobs.UpdateAsync(secondTailor,firstJob.Id,firstJob.Version,2,ct),"Second tailor cannot update another tailor's job");
+await Reject<KeyNotFoundException>(()=>jobs.CorrectMeasurementAsync(secondTailor,firstJob.Id,firstJob.Version,bookedMeasurement.Id,"103","CI foreign tailor",ct),"Second tailor cannot correct another tailor's job");
 Console.WriteLine("V2 CROSS-TAILOR AUTHORIZATION PASS");
 Console.WriteLine("V2 PAYMENT SETTINGS ACCEPTANCE PASS");
 
