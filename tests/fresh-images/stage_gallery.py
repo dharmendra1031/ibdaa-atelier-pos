@@ -35,10 +35,17 @@ def main():
         shutil.copyfile(files/item["filename"],args.destination/item["filename"])
     if args.v2:
         # These are test-only products with original source codes, not the client's approved catalogue.
-        sql = """SET XACT_ABORT ON;
+        sql = """SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
+SET XACT_ABORT ON;
 IF DB_NAME()<>N'IbdaaCatalogueV2_CI' THROW 52400,'Disposable V2 database only',1;
 BEGIN TRAN;
-DECLARE @images TABLE(ProductCode varchar(30),ImagePath nvarchar(500) PRIMARY KEY,DisplayOrder int,IsPrimary bit);
+DECLARE @images TABLE(ProductCode varchar(30),ImagePath nvarchar(260) PRIMARY KEY,DisplayOrder int,IsPrimary bit);
 INSERT @images VALUES
 """
         sql += ",\n".join(f"('{code}',N'{path}',{order},{primary})" for code,path,order,primary in values)
