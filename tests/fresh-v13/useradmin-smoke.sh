@@ -49,6 +49,6 @@ SQL
 } > useradmin-verify.sql
 run_file useradmin-verify.sql
 
-# Verify V26 audit counts before the HTTP test adds its own login/logout records.
-source "$GITHUB_WORKSPACE/tests/fresh-v13/http-smoke.sh"
+# V13 has a historical schema. The current HTTP application requires V2.
+# Retain the old HTTP scripts as historical references; execute current application tests in catalogue-v2.yml.
 unset lifecycle_password admin_password

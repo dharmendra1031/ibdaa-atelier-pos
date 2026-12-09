@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Verify corrected V13 payload and run isolated SQL Server 2022 tests
+      - name: Verify historical V13 SQL, concurrency and compatible authentication tests
         shell: bash
         run: |
           set -euo pipefail
@@ -34,5 +34,5 @@ jobs:
           tar -xzf "$archive" -C "$work" --no-same-owner
           printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"\n' >> "$work/run_sql_smoke.sh"
           bash -n "$GITHUB_WORKSPACE/tests/fresh-v13/concurrency.sh"
-          printf '\nsource "$GITHUB_WORKSPACE/tests/fresh-v13/single-connection-smoke.sh"\n' >> "$work/run_sql_smoke.sh"
+          # Current application HTTP, single-connection and browser acceptance run in catalogue-v2.yml.
           bash "$work/run_sql_smoke.sh"

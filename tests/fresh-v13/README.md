@@ -1,5 +1,10 @@
 # V13 isolated fresh schema smoke test
 
+## Current test boundary (2026-12-09)
+
+V13 is a historical schema integrity and concurrency suite, not the active application database. Keep the original checksum-verified archive, SQL integrity, financial safety, security/performance, compatible read projections, bootstrap, authentication and staff lifecycle checks. The old V13 HTTP and single-connection publish scripts remain historical references and are no longer chained into this suite: they expect obsolete schema/routes and previously attempted to install V2 procedures on V13 (SQL 54000). Current application SQL, HTTP, browser, role permissions and backup/restore are exercised by `.github/workflows/catalogue-v2.yml`; build, report rendering and Windows package checks by `.github/workflows/ci.yml`. This is an explicit test-scope separation, not a claim that the obsolete HTTP scenarios all have one-for-one V2 replacements. Do not weaken the V2 schema guard or add a second runtime database.
+
+
 This test-only payload contains six input scripts from the V13 local package with SQL Server syntax corrections: 00_fresh_baseline.sql, 01_catalogue_seed_inactive.sql, 03_country_seed.sql, 04_shop_settings_seed.sql, 05_sql_integrity_smoke.sql, run_sql_smoke.sh.
 
 SHA256: e43ef97256d1b3bcd08cfc5d2d3dcaf5ef2fd40eb4d06dd14cff0cbe002b3030
