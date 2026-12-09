@@ -180,6 +180,13 @@ with sync_playwright() as pw:
     expect(tile).to_have_count(1)
     expect(tile.locator("img")).to_be_visible()
     page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=tile.locator("img").element_handle())
+    tile.click()
+    expect(page.locator("#item-dialog")).not_to_be_visible()
+    expect(page.locator("#customer-search-status")).to_have_text("Please select a customer first.")
+    expect(page.locator("#customer-search")).to_be_focused()
+    page.locator("#customer-search").fill("+96555501235")
+    page.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
+    expect(page.locator("#customer-search-status")).to_have_text("")
     with page.expect_response(lambda r: "/pos/booking-item?" in r.url) as response:
         tile.click()
     assert response.value.status == 200

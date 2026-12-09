@@ -30,7 +30,7 @@
 <div class="fresh-item-content">
 <p id="item-loading" role="status" class="small mb-2"></p>
 <div id="item-fields"></div>
-<section class="border-top pt-2 mt-2" aria-live="polite"><h3 class="h6">@(ar?"الخياط والتسليم":"Tailor & delivery")</h3><label id="manual-tailor-field" hidden>@(ar?"الخياط المتاح":"Available tailor")<select id="manual-tailor" class="form-select" aria-describedby="item-schedule"><option value="">@(ar?"اختر الخياط":"Choose tailor")</option></select></label><p id="item-schedule" class="small mb-0" style="white-space:pre-line">—</p></section>
+<section class="border-top pt-2 mt-2" aria-live="polite"><h3 class="h6">@(ar?"الخياط والتسليم":"Tailor & delivery")</h3><label id="manual-tailor-field" hidden>@(ar?"الخياط المتاح":"Available tailor")<select id="manual-tailor" class="form-select" disabled aria-describedby="item-schedule"><option value="">@(ar?"اختر الخياط":"Choose tailor")</option></select></label><p id="item-schedule" class="small mb-0" style="white-space:pre-line">—</p></section>
 </div>
 <footer class="fresh-item-footer">
 <p id="item-error" class="small text-danger mb-2" role="alert" style="white-space:pre-wrap"></p>
@@ -53,7 +53,7 @@
 </div>
 <select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="1" selected>@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
 </div>
-<p id="customer-search-status" class="visually-hidden" role="status"></p>
+<p id="customer-search-status" class="small text-secondary mb-0" role="status"></p>
 <select id="customer-list" hidden aria-label="Customer"></select>
 <div id="selected-customer" class="fresh-selected-customer mt-2" aria-live="polite">
 <div class="min-w-0"><strong id="selected-customer-name">@(ar?"لم يتم اختيار عميل":"No customer selected")</strong><small id="selected-customer-mobile" class="d-block text-secondary" dir="ltr"></small></div>

@@ -112,7 +112,7 @@
   selectedCustomer=row;customer.replaceChildren();option(customer,row.id,name(row)+' — '+row.mobile+' ('+row.countryCode+')');customer.lastElementChild.dataset.country=row.countryCode;customer.value=String(row.id);
   el('selected-customer-name').textContent=name(row);el('selected-customer-mobile').textContent=row.mobile+' · '+row.countryCode;
   const history=el('pos-customer-history');if(history){history.href=history.dataset.base+'?'+new URLSearchParams({id:row.id});history.hidden=false;}
-  closeCustomerResults();searchInput.value=row.mobile;deliveryFields();invalidateQuote();drawCart();return true;
+  closeCustomerResults();searchInput.value=row.mobile;customerStatus.textContent='';deliveryFields();invalidateQuote();drawCart();return true;
  }
  function highlightCustomer(index){if(!customerRows.length)return;customerIndex=(index+customerRows.length)%customerRows.length;for(const [i,b] of Array.from(customerResults.children).entries())b.setAttribute('aria-selected',String(i===customerIndex));const active=customerResults.children[customerIndex];searchInput.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
  async function findCustomers(){
@@ -251,10 +251,10 @@
  field(name(m),method,methodGrid).classList.add('fresh-field-method');}
  }if(numeric.length)el('item-fields').append(methodDetails);refreshMethodSummary();updateLineTotal();sync();}
  const itemDialog=el('item-dialog'),tailorSelect=el('manual-tailor');
- const manualField=el('manual-tailor-field');manualField.hidden=autoTailor||!canAssign;
+ const manualField=el('manual-tailor-field');manualField.hidden=autoTailor||!canAssign;tailorSelect.disabled=true;
  tailorSelect.onchange=()=>{manualChoice=Number(tailorSelect.value)||null;queueItemSchedule();};
  let itemEstimate=null,itemEstimateSignature=null,itemScheduleTimer=null,itemScheduleAbort=null,itemScheduleVersion=0;
- function cancelItemSchedule(){clearTimeout(itemScheduleTimer);itemScheduleAbort?.abort();itemScheduleVersion++;itemEstimate=null;itemEstimateSignature=null;manualReady=false;}
+ function cancelItemSchedule(){clearTimeout(itemScheduleTimer);itemScheduleAbort?.abort();itemScheduleVersion++;itemEstimate=null;itemEstimateSignature=null;manualReady=false;tailorSelect.disabled=true;}
  function queueItemSchedule(){
   cancelItemSchedule();
   const status=el('item-schedule');
@@ -262,10 +262,13 @@
   if(!itemDialog.open||itemLoading||!item)return;
   if(!autoTailor&&!canAssign){status.textContent=t('Ask the administrator to grant Assign Tailor permission.','اطلب من المسؤول صلاحية تعيين الخياط.');return;}
   if(!customer.value){status.textContent=t('Select a customer to calculate delivery.','اختر العميل لحساب التسليم.');return;}
-  if(!el('item-form').checkValidity()||item.fields.some(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value)){
-   status.textContent=t('Complete required measurements.','أكمل القياسات المطلوبة.');return;
+  const invalid=Array.from(el('item-fields').querySelectorAll('input,select,textarea')).find(c=>!c.checkValidity());
+  const missingMethod=item.fields.find(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value);
+  if(invalid||missingMethod){
+   const label=invalid?.closest('label')?.firstChild?.textContent?.trim()||name(missingMethod||item.product);
+   status.textContent=invalid?t('Check required field: ','تحقق من الحقل المطلوب: ')+label:t('Select measurement method: ','اختر طريقة القياس: ')+label;return;
   }
-  if(editingLine<0&&cart.length>=20)return;
+  if(editingLine<0&&cart.length>=20){status.textContent=t('Cart limit reached: remove an item first (maximum 20 lines).','بلغت السلة الحد الأقصى: أزل بنداً أولاً (٢٠ بنداً).');return;}
   const draft=[...cart];if(editingLine<0)draft.push(readItemLine());else draft[editingLine]=readItemLine();
   const index=editingLine<0?draft.length-1:editingLine,form=scheduleForm(draft),signature=JSON.stringify(Array.from(form.entries())),version=itemScheduleVersion;
   if(!autoTailor)form.set('optionsLine',String(index));
@@ -285,6 +288,8 @@
      tailorSelect.replaceChildren();option(tailorSelect,'',t('Choose tailor','اختر الخياط'));
      for(const c of candidates)option(tailorSelect,c.tailorId,(ar?(c.tailorNameAr||c.tailorName):c.tailorName)+' · '+c.firstWorkDate+' · '+c.availableMinutes+' '+t('min free','دقيقة متاحة')+' · '+t('Delivery: ','التسليم: ')+c.deliveryDate);
      tailorSelect.value=manualChoice?String(manualChoice):'';
+     tailorSelect.disabled=candidates.length===0;
+     if(!candidates.length){manualChoice=null;status.textContent=t('No qualified tailor available. Ask the administrator to check skills and working calendar.','لا يوجد خياط مؤهل متاح. اطلب من المسؤول مراجعة المهارات وتقويم العمل.');return;}
      const selected=candidates.find(c=>c.tailorId===manualChoice);
      if(!selected||line.tailorId!==manualChoice){manualChoice=null;tailorSelect.value='';status.textContent=t('Select a qualified tailor to confirm the estimate.','اختر خياطاً مؤهلاً لتأكيد الموعد التقديري.');return;}
      manualReady=true;
@@ -298,7 +303,7 @@
  function closeItem(){if(itemDialog.open)itemDialog.close();clearItem();}
  el('close-item').onclick=closeItem;el('cancel-item').onclick=closeItem;
  itemDialog.addEventListener('cancel',e=>{e.preventDefault();closeItem();});
- async function openItem(){if(!products.value||busy||completed||uncertain)return;el('item-product-name').textContent=products.selectedOptions[0]?.textContent||'';el('item-product-price').textContent='';el('item-error').textContent='';if(!itemDialog.open)itemDialog.showModal();await loadItem('',false,true);}
+ async function openItem(){if(!products.value||busy||completed||uncertain)return;if(!customer.value){clearItem();customerStatus.textContent=t('Please select a customer first.','يرجى اختيار العميل أولاً.');searchInput.focus();return;}if(cart.length>=20){clearItem();message(t('Cart limit reached: remove an item first (maximum 20 lines).','بلغت السلة الحد الأقصى: أزل بنداً أولاً (٢٠ بنداً).'));return;}el('item-product-name').textContent=products.selectedOptions[0]?.textContent||'';el('item-product-price').textContent='';el('item-error').textContent='';if(!itemDialog.open)itemDialog.showModal();await loadItem('',false,true);}
  async function loadItem(size,keep=false,initial=false){
  if(itemLoading)return;
  const version=++loadVersion,id=products.value,previous=keep?item:null;
