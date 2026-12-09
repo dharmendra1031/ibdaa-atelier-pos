@@ -184,16 +184,17 @@ public sealed class PosController(FreshProductService products):Controller
         catch(ArgumentException){return BadRequest();}
     }
     [HttpPost("/payments/refund"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Refund(Guid requestKey,long orderId,long originalPaymentId,decimal amount,string? reason,string? reference,bool confirmed,CancellationToken ct)
+    public async Task<IActionResult> Refund(Guid requestKey,long orderId,long originalPaymentId,decimal amount,string? reason,string? reference,bool confirmed,CancellationToken ct,bool reverse=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanRefund(actor))return StatusCode(403);
         var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
-        if(!ModelState.IsValid||!confirmed)return BadRequest(ar?"أكد رد المبلغ.":"Confirm the refund.");
-        try{var invoice=await products.RefundAsync(actor,requestKey,orderId,originalPaymentId,amount,reason,reference,ct);return RedirectToAction(nameof(Payment),new{invoice});}
+        if(!ModelState.IsValid||!confirmed)return BadRequest(reverse?(ar?"أكد عكس الدفعة.":"Confirm reversal."):(ar?"أكد رد المبلغ.":"Confirm the refund."));
+        try{var invoice=await products.RefundAsync(actor,requestKey,orderId,originalPaymentId,amount,reason,reference,ct,reverse);return RedirectToAction(nameof(Payment),new{invoice});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict(ar?"تغيرت الدفعة أو تم استخدام مرجع الاسترداد. راجع السجل.":"Payment changed or refund reference already used. Review history.");}
-        catch(ArgumentException){return BadRequest(ar?"راجع المبلغ المتاح للاسترداد والسبب والمرجع.":"Check refundable amount, reason and reference.");}
+        catch(ArgumentException){return BadRequest(reverse?(ar?"لا يمكن عكس دفعة تم استردادها أو عكسها. راجع الدفعة الأصلية.":"A refunded or reversed payment cannot be reversed. Review the original payment."):(ar?"راجع المبلغ المتاح للاسترداد والسبب والمرجع.":"Check refundable amount, reason and reference."));}
+        catch(InvalidOperationException ex) when(ex.Message=="Original cash register is closed."){return BadRequest(ar?"الصندوق النقدي الأصلي مغلق. راجع المسؤول.":"The original cash register is closed. Review with the owner.");}
         catch(InvalidOperationException ex) when(ex.Message=="Open your cash register and check available cash."){return BadRequest(ar?"افتح صندوقك النقدي وتحقق من الرصيد المتاح.":"Open your cash register and check available cash.");}
     }
 

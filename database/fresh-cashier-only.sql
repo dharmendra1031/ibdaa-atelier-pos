@@ -19,6 +19,12 @@ IF COL_LENGTH(N'dbo.Products',N'ProductionMinutes') IS NULL
     THROW 54000,'Select the V2 application database.',1;
 BEGIN TRY
  BEGIN TRANSACTION;
+ -- Centralize the signed movement without changing historical refund/expense reversals.
+ EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.FreshFinancialMovement AS
+ SELECT f.*,CONVERT(bit,CASE WHEN f.TransactionType=4 AND original.TransactionType=1 THEN 1 ELSE 0 END) AS IsCollectionReversal,
+ CONVERT(decimal(18,3),CASE WHEN f.TransactionType=4 AND original.TransactionType=1 THEN -f.Amount
+ WHEN f.TransactionType IN(1,4,5) THEN f.Amount WHEN f.TransactionType IN(2,3) THEN -f.Amount ELSE 0 END) AS SignedAmount
+ FROM dbo.FinancialTransactions f LEFT JOIN dbo.FinancialTransactions original ON original.TransactionId=f.ReversalOfTransactionId;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
  @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL
 AS
@@ -246,8 +252,8 @@ BEGIN
  WHERE OrderId=@order AND (CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1))
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
  IF @total IS NULL THROW 52601,''Order unavailable'',1;
- SELECT @net=COALESCE(SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END),0)
- FROM dbo.FinancialTransactions WHERE OrderId=@order;
+ SELECT @net=COALESCE(SUM(SignedAmount),0)
+ FROM dbo.FreshFinancialMovement WHERE OrderId=@order;
  IF @request IS NOT NULL
  BEGIN
  SELECT @transaction=TransactionId FROM dbo.FinancialTransactions WHERE RequestId=@request AND [LineNo]=1 AND OrderId=@order AND TransactionType=1;
@@ -266,7 +272,8 @@ BEGIN
  END
  ELSE
  BEGIN
- IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE PaymentMethod=@method AND ExternalReference=@reference AND TransactionType=1)
+ IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions f WITH(UPDLOCK,HOLDLOCK) WHERE f.PaymentMethod=@method AND f.ExternalReference=@reference AND f.TransactionType=1
+ AND (f.OrderId<>@order OR NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WITH(HOLDLOCK) WHERE x.ReversalOfTransactionId=f.TransactionId AND x.TransactionType=4 AND x.Amount=f.Amount)))
  THROW 52603,''External payment reference already recorded'',1;
  END;
  INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,2,@actor,@fingerprint);
@@ -292,7 +299,7 @@ BEGIN
  IF @operation=0
  BEGIN
    SELECT TOP(1) s.SessionId,s.OpeningCash,COALESCE(s.ExpectedCash,s.OpeningCash+COALESCE(f.Movement,0)),s.CountedCash,s.OpenedAtUtc,s.ClosedAtUtc
-   FROM dbo.CashRegisterSessions s OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4,5) THEN Amount WHEN TransactionType IN(2,3) THEN -Amount ELSE 0 END) AS Movement FROM dbo.FinancialTransactions WHERE RegisterSessionId=s.SessionId AND PaymentMethod=1) f
+   FROM dbo.CashRegisterSessions s OUTER APPLY(SELECT SUM(SignedAmount) AS Movement FROM dbo.FreshFinancialMovement WHERE RegisterSessionId=s.SessionId AND PaymentMethod=1) f
    WHERE s.OpenedByUserId=@actor ORDER BY s.SessionId DESC;
    RETURN;
  END;
@@ -320,8 +327,8 @@ BEGIN
  END
  ELSE
  BEGIN
-   SELECT @expected=@opening+COALESCE(SUM(CASE WHEN TransactionType IN(1,4,5) THEN Amount WHEN TransactionType IN(2,3) THEN -Amount ELSE 0 END),0)
-   FROM dbo.FinancialTransactions WHERE RegisterSessionId=@session AND PaymentMethod=1;
+   SELECT @expected=@opening+COALESCE(SUM(SignedAmount),0)
+   FROM dbo.FreshFinancialMovement WHERE RegisterSessionId=@session AND PaymentMethod=1;
    UPDATE dbo.CashRegisterSessions SET ClosedAtUtc=SYSUTCDATETIME(),ClosedByUserId=@actor,ExpectedCash=@expected,CountedCash=@cash WHERE SessionId=@session AND ClosedAtUtc IS NULL;
    IF @@ROWCOUNT<>1 THROW 52703,''Register already closed'',1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
@@ -497,11 +504,11 @@ BEGIN
    CROSS APPLY(SELECT COUNT_BIG(*) AS Total,COUNT_BIG(CASE WHEN i.ProductionStatus<>5 THEN 1 END) AS Unready FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) items;
   IF @money=1
   BEGIN
-   SELECT @collection=COALESCE(SUM(CASE WHEN f.TransactionType IN(1,4) THEN f.Amount WHEN f.TransactionType=2 THEN -f.Amount ELSE 0 END),0)
-   FROM @scope s JOIN dbo.FinancialTransactions f ON f.OrderId=s.Id WHERE f.CreatedAtUtc>=@day AND f.CreatedAtUtc<@end;
+   SELECT @collection=COALESCE(SUM(f.SignedAmount),0)
+   FROM @scope s JOIN dbo.FreshFinancialMovement f ON f.OrderId=s.Id WHERE f.CreatedAtUtc>=@day AND f.CreatedAtUtc<@end;
    SELECT @outstanding=COALESCE(SUM(CASE WHEN o.GrandTotal>COALESCE(f.Net,0) THEN o.GrandTotal-COALESCE(f.Net,0) ELSE 0 END),0)
    FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id
-   OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+   OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(SignedAmount)) Net FROM dbo.FreshFinancialMovement WHERE OrderId=o.OrderId) f
    WHERE o.OrderStatus<>7;
   END;
  END;
@@ -552,7 +559,7 @@ BEGIN
  o.RowVersion,CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5) THEN 1 ELSE 0 END),
  CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions f WHERE f.OrderId=o.OrderId) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND (i.ProductType NOT IN(2,3) OR i.ProductionStatus<>1)) AND NOT EXISTS(SELECT 1 FROM dbo.Shipments sh WHERE sh.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=o.OrderId AND r.Status=2) THEN 1 ELSE 0 END)
  FROM dbo.Orders o
- OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+ OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(SignedAmount)) Net FROM dbo.FreshFinancialMovement WHERE OrderId=o.OrderId) f
  WHERE (@before IS NULL OR o.OrderId<@before)
  AND ((@mask&1)=1 OR o.CashierId=@actor)
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''))
@@ -576,13 +583,13 @@ BEGIN
  WHERE o.InvoiceNumber=@invoice AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''))
  AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
  SELECT o.OrderId,o.InvoiceNumber,o.GrandTotal,COALESCE(f.Net,0),CASE WHEN o.OrderStatus=7 THEN 0 ELSE o.GrandTotal-COALESCE(f.Net,0) END,o.OrderStatus,o.FulfillmentType,CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
- FROM dbo.Orders o OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) AS Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+ FROM dbo.Orders o OUTER APPLY(SELECT SUM(SignedAmount) AS Net FROM dbo.FreshFinancialMovement WHERE OrderId=o.OrderId) f
  WHERE o.OrderId=@order;
  SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,LineTotal,ProductionStatus
  FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
  SELECT f.TransactionType,f.PaymentMethod,f.Amount,f.CreatedAtUtc,f.TransactionId,
- CONVERT(decimal(18,3),CASE WHEN f.TransactionType=1 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WHERE x.OrderId=@order AND x.TransactionType IN(2,4) AND (x.ReversalOfTransactionId IS NULL OR x.TransactionType=4)) THEN f.Amount-COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WHERE x.ReversalOfTransactionId=f.TransactionId AND x.TransactionType=2),0) ELSE 0 END)
- FROM dbo.FinancialTransactions f WHERE f.OrderId=@order AND f.TransactionType IN(1,2,4) ORDER BY f.TransactionId;
+ CONVERT(decimal(18,3),CASE WHEN f.TransactionType=1 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WHERE x.OrderId=@order AND x.TransactionType IN(2,4) AND (x.ReversalOfTransactionId IS NULL OR (x.TransactionType=4 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.TransactionId=x.ReversalOfTransactionId AND original.TransactionType=1)))) THEN f.Amount-COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WHERE x.ReversalOfTransactionId=f.TransactionId AND x.TransactionType IN(2,4)),0) ELSE 0 END),f.IsCollectionReversal
+ FROM dbo.FreshFinancialMovement f WHERE f.OrderId=@order AND f.TransactionType IN(1,2,4) ORDER BY f.TransactionId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShopHandover @actor int,@version int,@order bigint
@@ -596,7 +603,7 @@ BEGIN
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
  IF @invoice IS NULL THROW 52601,''Order unavailable'',1;
  IF @status=6 AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=@order AND EventType=142 AND Remarks=N''Order.ShopHandover'') BEGIN SELECT @invoice;RETURN;END;
- SELECT @net=COALESCE(SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END),0) FROM dbo.FinancialTransactions WHERE OrderId=@order;
+ SELECT @net=COALESCE(SUM(SignedAmount),0) FROM dbo.FreshFinancialMovement WHERE OrderId=@order;
  IF @status NOT IN(1,2,3) OR @fulfillment<>1 OR @net<>@total OR NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order) OR EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order AND ProductionStatus<>5) THROW 52603,''Order not ready for pickup'',1;
  UPDATE dbo.Orders SET OrderStatus=6 WHERE OrderId=@order;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OldStatus,NewStatus,Remarks) VALUES(@actor,142,7,@order,@order,@status,6,N''Order.ShopHandover'');
@@ -612,7 +619,7 @@ BEGIN
  CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END),
  s.ShipmentId,s.TrackingNumber,s.CourierReference,s.Weight,s.Pieces,s.ShippingCost,s.Status,CONVERT(binary(8),s.RowVersion)
  FROM dbo.Orders o JOIN dbo.Countries c ON c.CountryId=o.CountryId
- OUTER APPLY(SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) AS Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
+ OUTER APPLY(SELECT SUM(SignedAmount) AS Net FROM dbo.FreshFinancialMovement WHERE OrderId=o.OrderId) f
  OUTER APPLY(SELECT TOP(1) * FROM dbo.Shipments WHERE OrderId=o.OrderId ORDER BY ShipmentId DESC) s
  WHERE o.OrderId=@order AND o.FulfillmentType=2 AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1))
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs WHERE OrderId=o.OrderId AND EventType=118 AND Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
@@ -635,7 +642,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM dbo.Shipments s JOIN dbo.ActivityLogs a ON a.EntityId=s.ShipmentId AND a.OrderId=s.OrderId AND a.EventType=144 WHERE s.ShipmentId=@shipment AND s.OrderId=@order AND a.UserId=@actor AND s.TrackingNumber=@tracking AND s.CourierReference=@reference AND s.Weight=@weight AND s.Pieces=@pieces AND s.ShippingCost=@cost) THROW 53603,''Shipment request conflict'',1;
  RETURN;
  END;
- SELECT @net=COALESCE(SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END),0) FROM dbo.FinancialTransactions WHERE OrderId=@order;
+ SELECT @net=COALESCE(SUM(SignedAmount),0) FROM dbo.FreshFinancialMovement WHERE OrderId=@order;
  IF @status NOT IN(1,2,3) OR @cod=1 OR @net<>@total OR @address IS NULL OR ISJSON(@address)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order) OR EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order AND ProductionStatus<>5) OR EXISTS(SELECT 1 FROM dbo.Shipments WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order OR TrackingNumber=@tracking OR CourierReference=@reference) THROW 53603,''Paid ready order with no existing shipment required'',1;
  DECLARE @now datetime2(0)=SYSUTCDATETIME();
  INSERT dbo.Shipments(OrderId,CountryId,ShipmentRequestKey,CourierReference,TrackingNumber,AddressSnapshotJson,Weight,Pieces,ShippingCost,CODAmount,Status,CreatedAtUtc,ShippedAtUtc)
@@ -681,7 +688,7 @@ BEGIN
  FROM (SELECT DISTINCT COALESCE(NULLIF(LTRIM(RTRIM(tu.NameAr)),N''''),tu.Name) AS Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N'''')
  FROM dbo.Orders o LEFT JOIN dbo.ShopSettings s ON s.SettingsId=1 LEFT JOIN dbo.Users u ON u.UserId=o.CashierId WHERE o.OrderId=@order;
  SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,UnitPrice,LineTotal,COALESCE(SizeNameAr,N''''),COALESCE(ColorNameAr,N'''') FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
- SELECT TransactionId,TransactionType,PaymentMethod,Amount,CreatedAtUtc,TenderedAmount,ChangeAmount FROM dbo.FinancialTransactions WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
+ SELECT TransactionId,TransactionType,PaymentMethod,Amount,CreatedAtUtc,TenderedAmount,ChangeAmount,IsCollectionReversal FROM dbo.FreshFinancialMovement WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshTailorMaster
@@ -986,13 +993,14 @@ BEGIN
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshRefundPayment
- @actor int,@version int,@key uniqueidentifier,@order bigint,@original bigint,@amount decimal(18,3),@reason nvarchar(300),@reference varchar(100)=NULL
+ @actor int,@version int,@key uniqueidentifier,@order bigint,@original bigint,@amount decimal(18,3),@reason nvarchar(300),@reference varchar(100)=NULL,@reverse bit=0
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON;
  SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N''''); SET @reference=NULLIF(LTRIM(RTRIM(@reference)),'''');
- IF @@TRANCOUNT=0 OR @key IS NULL OR ISNULL(@order,0)<=0 OR ISNULL(@original,0)<=0 OR ISNULL(@amount,0)<=0 OR @reason IS NULL THROW 52612,''Invalid refund details'',1;
+ IF @@TRANCOUNT=0 OR @key IS NULL OR ISNULL(@order,0)<=0 OR ISNULL(@original,0)<=0 OR ISNULL(@amount,0)<=0 OR @reason IS NULL OR @reverse IS NULL OR (@reverse=1 AND @reference IS NOT NULL) THROW 52612,''Invalid refund details'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&4194339)=4194339 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 52611,''Refund permission required'',1;
+ DECLARE @kind tinyint=CASE WHEN @reverse=1 THEN 4 ELSE 2 END,@requestType tinyint=CASE WHEN @reverse=1 THEN 4 ELSE 3 END;
  DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',(SELECT @order AS orderId,@original AS originalId,@amount AS amount,@reason AS reason,@reference AS reference FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32);
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
  DECLARE @invoice varchar(30),@status tinyint,@paid decimal(18,3),@method tinyint,@session bigint,@opening decimal(18,3),@cash decimal(18,3);
@@ -1000,21 +1008,33 @@ BEGIN
  IF @invoice IS NULL THROW 52611,''Order unavailable'',1;
  IF @request IS NOT NULL
  BEGIN
-   IF @storedActor<>@actor OR @storedType<>3 OR @storedHash<>@fingerprint OR NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE RequestId=@request AND OrderId=@order AND TransactionType=2 AND ReversalOfTransactionId=@original) THROW 52613,''Request conflict'',1;
+   IF @storedActor<>@actor OR @storedType<>@requestType OR @storedHash<>@fingerprint OR NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE RequestId=@request AND OrderId=@order AND TransactionType=@kind AND ReversalOfTransactionId=@original) THROW 52613,''Request conflict'',1;
    SELECT @invoice; RETURN;
  END;
  IF @status NOT IN(1,2,3) THROW 52612,''Order not eligible for refund'',1;
- SELECT @paid=Amount,@method=PaymentMethod FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE TransactionId=@original AND OrderId=@order AND TransactionType=1;
- IF @paid IS NULL OR @method NOT BETWEEN 1 AND 6 OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(HOLDLOCK) WHERE OrderId=@order AND TransactionType IN(2,4) AND (ReversalOfTransactionId IS NULL OR TransactionType=4)) THROW 52612,''Payment requires reconciliation'',1;
- IF @amount>@paid-COALESCE((SELECT SUM(Amount) FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE ReversalOfTransactionId=@original AND TransactionType=2),0)
- OR @amount>COALESCE((SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) FROM dbo.FinancialTransactions WHERE OrderId=@order),0) THROW 52612,''Refund exceeds refundable amount'',1;
- IF @method=1
+ DECLARE @originalSession bigint,@adjusted decimal(18,3);
+ SELECT @paid=Amount,@method=PaymentMethod,@originalSession=RegisterSessionId FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE TransactionId=@original AND OrderId=@order AND TransactionType=1;
+ IF @paid IS NULL OR @method NOT BETWEEN 1 AND 6 OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions f WITH(HOLDLOCK) WHERE f.OrderId=@order AND f.TransactionType IN(2,4) AND (f.ReversalOfTransactionId IS NULL OR (f.TransactionType=4 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.TransactionId=f.ReversalOfTransactionId AND original.TransactionType=1)))) THROW 52612,''Payment requires reconciliation'',1;
+ SELECT @adjusted=COALESCE(SUM(Amount),0) FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE ReversalOfTransactionId=@original AND TransactionType IN(2,4);
+ IF (@reverse=1 AND (@adjusted<>0 OR @amount<>@paid)) OR @amount>@paid-@adjusted
+ OR @amount>COALESCE((SELECT SUM(SignedAmount) FROM dbo.FreshFinancialMovement WHERE OrderId=@order),0) THROW 52612,''Refund exceeds refundable amount'',1;
+ IF @reverse=1
+ BEGIN
+   -- A correction is not a cash payout. Correct only the original still-open cash session.
+   IF @method=1
+   BEGIN
+     IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&6144)=6144) THROW 52611,''Cash register permission required'',1;
+     SELECT @session=SessionId FROM dbo.CashRegisterSessions WITH(UPDLOCK,HOLDLOCK) WHERE SessionId=@originalSession AND ClosedAtUtc IS NULL;
+     IF @session IS NULL THROW 52614,''Original cash register is closed'',1;
+   END;
+ END
+ ELSE IF @method=1
  BEGIN
    IF @reference IS NOT NULL THROW 52612,''Cash refund cannot have external reference'',1;
    IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&6144)=6144) THROW 52611,''Cash register permission required'',1;
    SELECT @session=SessionId,@opening=OpeningCash FROM dbo.CashRegisterSessions WITH(UPDLOCK,HOLDLOCK) WHERE OpenedByUserId=@actor AND ClosedAtUtc IS NULL;
    IF @session IS NULL THROW 52614,''Open own register first'',1;
-   SELECT @cash=@opening+COALESCE(SUM(CASE WHEN TransactionType IN(1,4,5) THEN Amount WHEN TransactionType IN(2,3) THEN -Amount ELSE 0 END),0) FROM dbo.FinancialTransactions WITH(HOLDLOCK) WHERE RegisterSessionId=@session AND PaymentMethod=1;
+   SELECT @cash=@opening+COALESCE(SUM(SignedAmount),0) FROM dbo.FreshFinancialMovement WITH(HOLDLOCK) WHERE RegisterSessionId=@session AND PaymentMethod=1;
    IF @cash<@amount THROW 52614,''Insufficient register cash'',1;
  END
  ELSE
@@ -1022,13 +1042,13 @@ BEGIN
    IF @reference IS NULL THROW 52612,''Confirmed external refund reference required'',1;
    IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE PaymentMethod=@method AND TransactionType=2 AND ExternalReference=@reference) THROW 52613,''Refund reference already recorded'',1;
  END;
- INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,3,@actor,@fingerprint);
+ INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,@requestType,@actor,@fingerprint);
  SET @request=SCOPE_IDENTITY();
  INSERT dbo.FinancialTransactions(RequestId,[LineNo],OrderId,RegisterSessionId,TransactionType,PaymentMethod,Amount,ReversalOfTransactionId,ApprovedByUserId,ExternalReference,Remarks)
- VALUES(@request,1,@order,@session,2,@method,@amount,@original,@actor,@reference,@reason);
+ VALUES(@request,1,@order,@session,@kind,@method,@amount,@original,@actor,@reference,@reason);
  DECLARE @refund bigint=SCOPE_IDENTITY();
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks,ChangesJson)
- VALUES(@actor,150,7,@refund,@order,N''Order.PaymentRefunded'',(SELECT @original AS originalPayment,@amount AS amount,@reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ VALUES(@actor,CASE WHEN @reverse=1 THEN 151 ELSE 150 END,7,@refund,@order,CASE WHEN @reverse=1 THEN N''Order.PaymentReversed'' ELSE N''Order.PaymentRefunded'' END,(SELECT @original AS originalPayment,@amount AS amount,@reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  SELECT @invoice;
 END;';
 

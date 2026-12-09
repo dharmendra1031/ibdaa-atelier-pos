@@ -18,6 +18,6 @@
 <tr><th>Net paid / المدفوع</th><td data-receipt-paid="@Money(Model.Received)">@Money(Model.Received)</td></tr><tr><th>Refunded / المسترد</th><td>@Money(Model.Refunded)</td></tr><tr><th>Balance / المتبقي</th><td data-receipt-balance="@Money(Model.Outstanding)">@Money(Model.Outstanding)</td></tr>
 </tbody></table>
 <p>@Model.PaymentStatus</p>
-<table class="table table-sm"><thead><tr><th>Payment / الدفع</th><th>Date / التاريخ</th><th>KWD</th></tr></thead><tbody>@foreach(var p in Model.Payments){<tr><td>@(p.Kind==2?"Refund / استرداد ":"") @FreshReceipt.Method(p.Method)</td><td>@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm")</td><td>@Money(p.Kind==2?-p.Amount:p.Amount)</td></tr>}</tbody></table>
+<table class="table table-sm"><thead><tr><th>Payment / الدفع</th><th>Date / التاريخ</th><th>KWD</th></tr></thead><tbody>@foreach(var p in Model.Payments){<tr><td>@(p.Kind==2?"Refund / استرداد ":p.Kind==4?"Reversal / عكس ":"") @FreshReceipt.Method(p.Method)</td><td>@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm")</td><td>@Money(p.SignedAmount)</td></tr>}</tbody></table>
 <p class="mt-3" style="white-space:pre-wrap">@Model.Brand.Footer</p>
 </section>

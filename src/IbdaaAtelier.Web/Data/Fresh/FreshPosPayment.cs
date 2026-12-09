@@ -3,7 +3,10 @@ using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 public sealed record FreshPaymentItem(string Name,string NameAr,string Size,string Colour,int Quantity,decimal Total,byte Stage);
-public sealed record FreshPaymentEntry(byte Kind,byte Method,decimal Amount,DateTime At,long Id=0,decimal Refundable=0);
+public sealed record FreshPaymentEntry(byte Kind,byte Method,decimal Amount,DateTime At,long Id=0,decimal Refundable=0,bool IsCollectionReversal=false)
+{
+    public decimal SignedAmount=>Kind==2||IsCollectionReversal?-Amount:Amount;
+}
 public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,decimal Received,decimal Outstanding,byte Status,byte Fulfillment,bool AllReady)
 {
     public IReadOnlyList<FreshPaymentItem> Items {get;init;}=[];
@@ -54,7 +57,7 @@ public sealed partial class FreshProductService
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))items.Add(new(rd.GetString(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetInt32(4),rd.GetDecimal(5),rd.GetByte(6)));
                 await rd.NextResultAsync(ct);
-                while(await rd.ReadAsync(ct))payments.Add(new(rd.GetByte(0),rd.GetByte(1),rd.GetDecimal(2),rd.GetDateTime(3),rd.FieldCount>=6?rd.GetInt64(4):0,rd.FieldCount>=6?rd.GetDecimal(5):0));
+                while(await rd.ReadAsync(ct))payments.Add(new(rd.GetByte(0),rd.GetByte(1),rd.GetDecimal(2),rd.GetDateTime(3),rd.FieldCount>=6?rd.GetInt64(4):0,rd.FieldCount>=6?rd.GetDecimal(5):0,rd.FieldCount>=7&&rd.GetBoolean(6)));
                 row=row with{Items=items,Payments=payments};
             }
         }
@@ -63,7 +66,7 @@ public sealed partial class FreshProductService
     public static bool CanRefund(FreshAuthIdentity actor)=>
         (actor.Role is FreshRole.Owner or FreshRole.Admin)&&CanCollect(actor)&&FreshAuthorization.Can(actor,FreshPermission.ViewAllOrders)&&FreshAuthorization.Can(actor,FreshPermission.ApproveRefund);
 
-    public async Task<string> RefundAsync(FreshAuthIdentity actor,Guid key,long order,long original,decimal amount,string? reason,string? reference,CancellationToken ct)
+    public async Task<string> RefundAsync(FreshAuthIdentity actor,Guid key,long order,long original,decimal amount,string? reason,string? reference,CancellationToken ct,bool reverse=false)
     {
         if(!CanRefund(actor))throw new UnauthorizedAccessException();
         reason=reason?.Trim();reference=string.IsNullOrWhiteSpace(reference)?null:reference.Trim().ToUpperInvariant();
@@ -76,6 +79,7 @@ public sealed partial class FreshProductService
             Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;cmd.Parameters.Add("@original",SqlDbType.BigInt).Value=original;
+            cmd.Parameters.Add("@reverse",SqlDbType.Bit).Value=reverse;
             var money=cmd.Parameters.Add("@amount",SqlDbType.Decimal);money.Precision=18;money.Scale=3;money.Value=amount;
             cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
             cmd.Parameters.Add("@reference",SqlDbType.VarChar,100).Value=(object?)reference??DBNull.Value;
@@ -84,7 +88,7 @@ public sealed partial class FreshProductService
         }
         catch(SqlException ex) when(ex.Number==52611){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 52613 or 1205){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number==52614){throw new InvalidOperationException("Open your cash register and check available cash.");}
+        catch(SqlException ex) when(ex.Number==52614){throw new InvalidOperationException(reverse?"Original cash register is closed.":"Open your cash register and check available cash.");}
         catch(SqlException ex) when(ex.Number==52612){throw new ArgumentException("Refund is invalid or exceeds available amount.");}
     }
 

@@ -11,7 +11,10 @@ public sealed record FreshReceiptLine(string Name,string NameAr,string Size,stri
     public string SizeAr {get;init;}="";
     public string ColourAr {get;init;}="";
 }
-public sealed record FreshReceiptPayment(long Id,byte Kind,byte Method,decimal Amount,DateTime At,decimal? Tendered,decimal? Change);
+public sealed record FreshReceiptPayment(long Id,byte Kind,byte Method,decimal Amount,DateTime At,decimal? Tendered,decimal? Change,bool IsCollectionReversal=false)
+{
+    public decimal SignedAmount=>Kind==2||IsCollectionReversal?-Amount:Amount;
+}
 public sealed record FreshReceipt(string Invoice,string Customer,string CustomerAr,string Mobile,DateTime Created,DateTime Due,decimal Subtotal,decimal Discount,decimal Shipping,decimal Total,byte Status,IReadOnlyList<FreshReceiptLine> Lines,IReadOnlyList<FreshReceiptPayment> Payments)
 {
     public FreshReceiptBrand Brand {get;init;}=FreshReceiptBrand.Default;
@@ -22,7 +25,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
     public string TailorNames {get;init;}="";
     public string TailorNamesAr {get;init;}="";
     public decimal Refunded=>Payments.Where(p=>p.Kind==2).Sum(p=>p.Amount);
-    public decimal Received=>Payments.Where(p=>p.Kind is 1 or 4).Sum(p=>p.Amount)-Refunded;
+    public decimal Received=>Payments.Sum(p=>p.SignedAmount);
     public decimal Outstanding=>Status==7?0:Math.Max(0,Total-Received);
     public static string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);
     public static string Method(byte method)=>method switch {1=>"Cash / نقداً",2=>"KNET",3=>"Card / بطاقة",4=>"WAMD",5=>"Bank transfer / تحويل بنكي",6=>"Other / أخرى",_=>"Unknown / غير معروف"};
@@ -51,7 +54,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item",string.IsNullOrWhiteSpace(l.SizeAr)?l.Size:l.SizeAr,string.IsNullOrWhiteSpace(l.ColourAr)?l.Colour:l.ColourAr);
         if(Discount>0)data.Lines.Rows.Add(++n,"Order discount","خصم الطلب","",1,Money(-Discount),Money(-Discount),"","","Discount","","");
         if(Shipping>0)data.Lines.Rows.Add(++n,"Delivery charge","رسوم التوصيل","",1,Money(Shipping),Money(Shipping),"","","Shipping","","");
-        foreach(var p in Payments)data.Payments.Rows.Add(p.Id,(p.Kind==2?"REFUND ":"")+Method(p.Method),Money(p.Kind==2?-p.Amount:p.Amount),p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture),p.Tendered is decimal tender?Money(tender):"",p.Change is decimal change?Money(change):"");
+        foreach(var p in Payments)data.Payments.Rows.Add(p.Id,(p.Kind==2?"REFUND ":p.Kind==4?"REVERSAL ":"")+Method(p.Method),Money(p.SignedAmount),p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture),p.Tendered is decimal tender?Money(tender):"",p.Change is decimal change?Money(change):"");
         return data;
     }
 }
@@ -141,7 +144,7 @@ public sealed partial class FreshProductService
                     await r.NextResultAsync(ct);
                     while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)){SizeAr=r.GetString(7),ColourAr=r.GetString(8)});
                     await r.NextResultAsync(ct);
-                    while(await r.ReadAsync(ct))payments.Add(new(r.GetInt64(0),r.GetByte(1),r.GetByte(2),r.GetDecimal(3),r.GetDateTime(4),r.IsDBNull(5)?null:r.GetDecimal(5),r.IsDBNull(6)?null:r.GetDecimal(6)));
+                    while(await r.ReadAsync(ct))payments.Add(new(r.GetInt64(0),r.GetByte(1),r.GetByte(2),r.GetDecimal(3),r.GetDateTime(4),r.IsDBNull(5)?null:r.GetDecimal(5),r.IsDBNull(6)?null:r.GetDecimal(6),r.FieldCount>=8&&r.GetBoolean(7)));
                 }
             }
             await tx.CommitAsync(ct);return receipt;

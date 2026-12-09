@@ -815,3 +815,22 @@ Check(refunded.Payments.Single(x=>x.Id==refundOriginal.Id).Refundable==refundOri
 Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Received==refunded.Received,"Receipt reconciles refund");
 Check((await pos.OrderRegisterAsync(actor,splitOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single().Received==refunded.Received,"Order register reconciles refund");
 Console.WriteLine("V2 LINKED PAYMENT REFUND ACCEPTANCE PASS");
+
+var reverseOriginal=refunded.Payments.Single(x=>x.Kind==1&&x.Method==4);
+await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),splitOrder.Id,refundOriginal.Id,refundOriginal.Amount,"CI refunded reversal",null,ct,reverse:true),"Partially refunded payment cannot be reversed");
+await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),splitOrder.Id,reverseOriginal.Id,reverseOriginal.Amount-0.001m,"CI partial reversal",null,ct,reverse:true),"Reversal must equal original payment");
+await Reject<UnauthorizedAccessException>(()=>pos.RefundAsync(cashier,Guid.NewGuid(),splitOrder.Id,reverseOriginal.Id,reverseOriginal.Amount,"CI forbidden reversal",null,ct,reverse:true),"Cashier cannot reverse payment");
+var reverseKey=Guid.NewGuid();
+await pos.RefundAsync(actor,reverseKey,splitOrder.Id,reverseOriginal.Id,reverseOriginal.Amount,"CI wrong payment",null,ct,reverse:true);
+await pos.RefundAsync(actor,reverseKey,splitOrder.Id,reverseOriginal.Id,reverseOriginal.Amount,"CI wrong payment",null,ct,reverse:true);
+var reversed=(await pos.PaymentOrderAsync(actor,splitOrder.InvoiceNumber,ct))!;
+Check(reversed.Received==refunded.Received-reverseOriginal.Amount&&reversed.Outstanding==refunded.Outstanding+reverseOriginal.Amount&&reversed.Payments.Count==refunded.Payments.Count+1,"Reversal reduces received exactly once and restores outstanding");
+Check(reversed.Payments.Last().Kind==4&&reversed.Payments.Last().IsCollectionReversal&&reversed.Payments.Last().SignedAmount==-reverseOriginal.Amount,"Reversal is distinct from refund and has negative movement");
+Check(reversed.Payments.Single(x=>x.Id==reverseOriginal.Id).Refundable==0,"Reversed payment cannot be refunded");
+await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),splitOrder.Id,reverseOriginal.Id,reverseOriginal.Amount,"CI duplicate reversal",null,ct,reverse:true),"Different request cannot reverse payment twice");
+var reverseReceipt=(await pos.ReceiptAsync(actor,splitOrder.Id,ct))!;
+Check(reverseReceipt.Received==reversed.Received&&reverseReceipt.Refunded==refundAmount,"Receipt net and actual refunds reconcile separately");
+Check((await pos.OrderRegisterAsync(actor,splitOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single().Received==reversed.Received,"Order register reconciles reversal");
+var corrected=await pos.CollectAsync(actor,Guid.NewGuid(),splitOrder.Id,reverseOriginal.Amount,4,null,"CI-SPLIT-SECOND",ct);
+Check(corrected.Received==refunded.Received,"Corrected payment can reuse the reversed reference on the same order");
+Console.WriteLine("V2 PAYMENT REVERSAL ACCEPTANCE PASS");
