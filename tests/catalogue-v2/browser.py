@@ -43,6 +43,19 @@ with sync_playwright() as pw:
     expect(page).to_have_url(BASE + "/dashboard", timeout=15000)
     expect(page.locator("dialog[open]")).to_have_count(0)
     print("PASS: native login inline error and direct dashboard without extra popup")
+    goto("/settings")
+    methods=page.locator('form[data-setup="payment-methods"]')
+    expect(methods.locator('input[type=checkbox]:checked')).to_have_count(6)
+    methods.locator('#payment-method-3').uncheck()
+    methods.locator('#payment-method-5').uncheck()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        methods.get_by_role("button",name="Save payment methods").click()
+    expect(methods.locator('input[type=checkbox]:checked')).to_have_count(4)
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    goto("/pos")
+    assert page.locator("#checkout-method option").evaluate_all("(options)=>options.map(o=>o.value)") == ["","1","2","4","6","0"]
+    assert page.locator("#second-method option").evaluate_all("(options)=>options.map(o=>o.value)") == ["","1","2","4","6"]
+    print("PASS: admin payment switches control both checkout selectors")
     goto("/users?create=true")
     editor = page.locator('[data-user-editor="true"]')
     expect(editor).to_be_visible()
@@ -287,6 +300,24 @@ with sync_playwright() as pw:
     expect(page.locator("[data-skill]").filter(has_text="Browser Category Edited").locator('input[type=checkbox]')).to_be_checked()
     expect(page.locator("dialog[open]")).to_have_count(0)
     print("PASS: tailor working hours and category skills saved together")
+    assert cashier_ctx.request.get(BASE+"/settings",max_redirects=0).status==403
+    goto("/settings")
+    methods=page.locator('form[data-setup="payment-methods"]')
+    for checkbox in methods.locator('input[type=checkbox]').all(): checkbox.uncheck()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        methods.get_by_role("button",name="Save payment methods").click()
+    expect(methods.locator('input[type=checkbox]:checked')).to_have_count(0)
+    assert cashier_tab.goto(BASE+"/pos").status==200
+    assert cashier_tab.locator("#checkout-method option").evaluate_all("(options)=>options.map(o=>o.value)")==["","0"]
+    expect(cashier_tab.locator("#checkout-split")).to_have_count(0)
+    assert cashier_tab.goto(BASE+"/payments?invoice="+invoice).status==200
+    expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("WAMD")
+    assert cashier_tab.goto(BASE+"/cash-register").status==200
+    for checkbox in methods.locator('input[type=checkbox]').all(): checkbox.check()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        methods.get_by_role("button",name="Save payment methods").click()
+    expect(methods.locator('input[type=checkbox]:checked')).to_have_count(6)
+    print("PASS: all methods off leaves unpaid checkout, historical payments and cash register available")
     admin_ctx, admin_tab = role_session("ci-admin")
     # This fixture intentionally has its delegated privileges revoked by the SQL test.
     for restricted_path in ("/products", "/users", "/pos", "/customers"):

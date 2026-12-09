@@ -28,13 +28,15 @@ public sealed class PosController(FreshProductService products):Controller
     }
 
     [HttpGet("/pos")]
-    public IActionResult Booking(int? productId=null)
+    public async Task<IActionResult> Booking(CancellationToken ct,int? productId=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||productId is <=0)return BadRequest();
         ViewData["ProductId"]=productId;
-        return View(Guid.NewGuid());
+        try{ViewData["PaymentMethods"]=FreshProductService.CanCollect(actor)?await products.EnabledPaymentMethodsAsync(actor,ct):Array.Empty<int>();return View(Guid.NewGuid());}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpGet("/pos/booking-customers")]
     public async Task<IActionResult> BookingCustomers(string? search,[FromServices] FreshCustomerService customers,CancellationToken ct)
@@ -127,7 +129,7 @@ public sealed class PosController(FreshProductService products):Controller
         if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
         if(string.IsNullOrWhiteSpace(invoice))return View("Payment",null);
-        try{ViewData["CanHandover"]=FreshProductService.CanHandover(actor);ViewData["CanShip"]=FreshProductService.CanShip(actor);ViewData["CanPrintReceipt"]=FreshProductService.CanPrintReceipt(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
+        try{ViewData["PaymentMethods"]=await products.EnabledPaymentMethodsAsync(actor,ct);ViewData["CanHandover"]=FreshProductService.CanHandover(actor);ViewData["CanShip"]=FreshProductService.CanShip(actor);ViewData["CanPrintReceipt"]=FreshProductService.CanPrintReceipt(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }

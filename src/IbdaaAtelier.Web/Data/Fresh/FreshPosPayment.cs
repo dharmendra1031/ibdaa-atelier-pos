@@ -105,6 +105,7 @@ public sealed partial class FreshProductService
         }
         catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==52603){throw new FreshBookingConflictException();}
+        catch(SqlException ex) when(ex.Number==52605){throw new ArgumentException("Payment method disabled. Reload the page to review enabled methods.");}
         catch(SqlException ex) when(ex.Number is 52602 or 52604){throw new ArgumentException(ex.Number==52604?"Open your cash register first.":"Payment exceeds outstanding or is invalid.");}
     }
 }

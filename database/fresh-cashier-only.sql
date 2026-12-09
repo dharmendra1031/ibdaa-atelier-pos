@@ -244,6 +244,9 @@ BEGIN
  IF @transaction IS NULL THROW 52603,''Missing committed payment'',1;
  SELECT @transaction,@invoice,@total,@net,@total-@net,CAST(1 AS bit); RETURN;
  END;
+ DECLARE @methodPath nvarchar(50)=CONCAT(''$.paymentMethods.'',CASE @method WHEN 1 THEN ''cash'' WHEN 2 THEN ''knet'' WHEN 3 THEN ''card'' WHEN 4 THEN ''wamd'' WHEN 5 THEN ''bankTransfer'' WHEN 6 THEN ''other'' END);
+ IF NOT EXISTS(SELECT 1 FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1 AND COALESCE(JSON_VALUE(SettingsJson,@methodPath),''true'')=''true'')
+   THROW 52605,''Payment method disabled'',1;
  IF @status=7 OR @net<0 OR @total-@net<@amount THROW 52602,''Cancelled order or amount exceeds outstanding'',1;
  IF @method=1
  BEGIN
@@ -318,17 +321,24 @@ END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShopSetup
  @actor int,@version int,@operation tinyint=0,@expected varbinary(8)=NULL,
- @store varchar(20)=NULL,@brand nvarchar(max)=NULL
+ @store varchar(20)=NULL,@brand nvarchar(max)=NULL,@paymentMethods nvarchar(max)=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,5) THROW 52901,''Invalid setup request'',1;
+ IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,5,6,7) THROW 52901,''Invalid setup request'',1;
+ IF @operation=7
+ BEGIN
+   IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND ((PermissionMask&34)=34 OR (Role IN(1,2) AND (PermissionMask&524288)=524288)) AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
+     THROW 52902,''Payment settings read permission required'',1;
+   SELECT COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}'') FROM dbo.ShopSettings WHERE SettingsId=1;
+   RETURN;
+ END;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&524288)=524288 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 52902,''Settings permission required'',1;
  IF @operation=0
  BEGIN
    SELECT StoreCode,CONVERT(binary(8),RowVersion),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.calendarConfirmed'')=''true'' THEN 1 ELSE 0 END AS bit),
-   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N'''')
+   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}'')
    FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
@@ -350,6 +360,15 @@ BEGIN
       OR (SELECT COUNT(*) FROM OPENJSON(@brand))<>7 OR (SELECT COUNT(DISTINCT [key]) FROM OPENJSON(@brand))<>7 THROW 52901,''Invalid receipt branding'',1;
    UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.receipt'',JSON_QUERY(@brand)) WHERE SettingsId=1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.ReceiptBrand'',(SELECT JSON_QUERY(@settings,''$.receipt'') AS oldBrand,JSON_QUERY(@brand) AS newBrand FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ END
+ ELSE IF @operation=6
+ BEGIN
+   IF @paymentMethods IS NULL OR ISJSON(@paymentMethods)<>1 THROW 52901,''Invalid payment methods'',1;
+   IF (SELECT COUNT(*) FROM OPENJSON(@paymentMethods))<>6 OR (SELECT COUNT(DISTINCT [key]) FROM OPENJSON(@paymentMethods))<>6
+     OR EXISTS(SELECT 1 FROM OPENJSON(@paymentMethods) WHERE [key] COLLATE Latin1_General_100_BIN2 NOT IN(''cash'',''knet'',''card'',''wamd'',''bankTransfer'',''other'') OR [type]<>3)
+     THROW 52901,''Invalid payment methods'',1;
+   UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.paymentMethods'',JSON_QUERY(@paymentMethods)) WHERE SettingsId=1;
+   INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.PaymentMethods'',(SELECT JSON_QUERY(@settings,''$.paymentMethods'') AS oldMethods,JSON_QUERY(@paymentMethods) AS newMethods FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  END
 END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshDeliverySettings

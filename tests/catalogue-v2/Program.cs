@@ -563,3 +563,38 @@ Check(splitRetry.Replayed&&splitRetry.Id==splitOrder.Id&&splitRetry.Payment!.Rep
 await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Reference="CI-CHANGED-SECOND"}),"Split retry cannot change second reference");
 Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{2,4}),"Split invoice records both methods exactly once");
 Console.WriteLine("V2 SPLIT CHECKOUT ACCEPTANCE PASS");
+
+ // Shop-level configuration is enforced by the existing payment procedure, including stale clients.
+var paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+Check(paymentSettings.PaymentMethods.SequenceEqual(new[]{1,2,3,4,5,6}),"Existing databases default all payment methods on");
+await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[1,2]);
+Check((await pos.EnabledPaymentMethodsAsync(cashier,ct)).SequenceEqual(new[]{1,2}),"Cashier reads only enabled methods");
+await Reject<UnauthorizedAccessException>(()=>pos.ShopSetupAsync(cashier,6,paymentSettings.Version,null,ct,paymentMethods:[4]),"Cashier cannot configure payment methods");
+await Reject<FreshProductConflictException>(()=>pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[4]),"Stale payment settings rejected");
+Check((await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit)).Payment!.Replayed,"Disabling a method preserves successful checkout replay");
+await Reject<ArgumentException>(()=>pos.CollectAsync(actor,Guid.NewGuid(),concurrentOrder.Id,0.001m,4,null,"CI-DISABLED-WAMD",ct),"Disabled method rejected in balance collection");
+var disabledKey=Guid.NewGuid();
+var disabledQuote=await pos.BookWalkInAsync(actor,disabledKey,gccIds["KW"],alterationCart,ct,preview:true);
+var enabledPart=firstSplit with{Key=Guid.NewGuid(),Reference="CI-DISABLED-FIRST"};
+var disabledPart=secondSplit with{Key=Guid.NewGuid(),Reference="CI-DISABLED-SECOND"};
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,disabledKey,gccIds["KW"],alterationCart,ct,confirmedQuote:disabledQuote.Quote,payment:enabledPart,secondPayment:disabledPart),"Disabled second payment rolls back checkout");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COUNT_BIG(*) FROM dbo.TransactionRequests WHERE RequestKey IN(@booking,@first,@second);",db);
+    cmd.Parameters.Add("@booking",System.Data.SqlDbType.UniqueIdentifier).Value=disabledKey;
+    cmd.Parameters.Add("@first",System.Data.SqlDbType.UniqueIdentifier).Value=enabledPart.Key;
+    cmd.Parameters.Add("@second",System.Data.SqlDbType.UniqueIdentifier).Value=disabledPart.Key;
+    Check((long)(await cmd.ExecuteScalarAsync(ct))! ==0,"Disabled split leaves no financial or booking requests");
+}
+paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[]);
+Check((await pos.EnabledPaymentMethodsAsync(cashier,ct)).Length==0,"All methods can be disabled");
+var unpaidKey=Guid.NewGuid();
+var unpaidQuote=await pos.BookWalkInAsync(actor,unpaidKey,gccIds["KW"],alterationCart,ct,preview:true);
+var unpaidWithMethodsOff=await pos.BookWalkInAsync(actor,unpaidKey,gccIds["KW"],alterationCart,ct,confirmedQuote:unpaidQuote.Quote);
+Check(unpaidWithMethodsOff.Payment is null,"Unpaid booking available with all methods off");
+Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{2,4}),"Historical invoice payment methods preserved");
+paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[1,2,3,4,5,6]);
+Console.WriteLine("V2 PAYMENT SETTINGS ACCEPTANCE PASS");

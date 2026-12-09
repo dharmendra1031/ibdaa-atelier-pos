@@ -231,12 +231,12 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost("/settings/save"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,bool confirmed,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null)
+    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,bool confirmed,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null,int[]? paymentMethods=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        if(!ModelState.IsValid||operation is not (1 or 5)||operation==5&&!confirmed)return BadRequest("Invalid setup request.");
-        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null);return RedirectToAction(nameof(ShopProfile));}
+        if(!ModelState.IsValid||operation is not (1 or 5 or 6)||operation==5&&!confirmed||operation==6&&!Request.Form.ContainsKey("paymentMethodsSubmitted"))return BadRequest("Invalid setup request.");
+        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null,operation==6?paymentMethods??[]:null);return RedirectToAction(nameof(ShopProfile));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){return Conflict("Shop settings changed. Reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

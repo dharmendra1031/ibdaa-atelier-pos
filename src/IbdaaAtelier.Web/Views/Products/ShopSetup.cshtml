@@ -29,5 +29,15 @@
 <button class="btn btn-primary mt-2">@(ar?"حفظ بيانات الإيصال":"Save receipt details")</button>
 <p class="small text-secondary mt-2">@(ar?"تستخدم الطباعة بيانات المتجر الحالية دون تغيير مبالغ الطلبات السابقة.":"Prints use current shop details; historical order amounts remain unchanged.")</p>
 </form>
+<h2 class="h5 mt-4">@T("Payment methods","طرق الدفع")</h2>
+<p class="small">@T("Only enabled methods are available for new payments at POS and balance collection.","تظهر طرق الدفع المفعلة فقط عند تسجيل دفعات جديدة.")</p>
+<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="payment-methods">
+<input type="hidden" name="operation" value="6"/><input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="paymentMethodsSubmitted" value="true"/>
+@for(byte method=1;method<=6;method++){
+var label=IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(method).Split(" / ");
+<div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="payment-method-@method" name="paymentMethods" value="@method" checked="@Model.PaymentMethods.Contains(method)"/><label class="form-check-label" for="payment-method-@method">@(ar?label.Last():label[0])</label></div>
+}
+<button class="btn btn-primary mt-2">@T("Save payment methods","حفظ طرق الدفع")</button>
+</form>
 <a asp-action="DeliverySettings" class="mt-3">@(ar?"إعدادات التوصيل":"Delivery settings")</a>
 </section>

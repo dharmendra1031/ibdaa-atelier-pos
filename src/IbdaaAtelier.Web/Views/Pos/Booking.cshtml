@@ -1,7 +1,7 @@
 @model Guid
 @using System.Globalization
 @using IbdaaAtelier.Web.Data.Fresh
-@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);}
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")"
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
 <div class="fresh-pos-workspace">
@@ -86,17 +86,17 @@
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
 <div id="checkout-payment" class="border-top mt-2 pt-2">
 <label class="d-block">@(ar?"الدفع":"Payment")<select id="checkout-method" class="form-select"><option value="">@(ar?"اختر الدفع":"Choose payment")</option>
-@if(canCollect){<option value="1">@(ar?"نقداً":"Cash")</option><option value="2">KNET</option><option value="3">@(ar?"بطاقة":"Card")</option><option value="4">WAMD</option><option value="5">@(ar?"تحويل بنكي":"Bank transfer")</option><option value="6">@(ar?"أخرى":"Other")</option>}
+@foreach(var method in methods){var label=FreshReceipt.Method((byte)method).Split(" / ");<option value="@method">@(ar?label.Last():label[0])</option>}
 <option value="0">@(ar?"حفظ بدون دفع":"Book unpaid")</option></select></label>
 <div id="checkout-paid-fields" hidden>
 <label class="d-block mt-2">@(ar?"الدفعة":"Amount (KWD)")<input type="number" id="checkout-amount" class="form-control" min="0.001" step="0.001"/></label>
 <div class="d-flex gap-2 mt-1"><button type="button" id="checkout-half" class="btn btn-outline-primary btn-sm" aria-pressed="false">50%</button><button type="button" id="checkout-full" class="btn btn-outline-primary btn-sm" aria-pressed="false">@(ar?"كامل":"Full")</button></div>
 <div id="checkout-cash-fields"><label class="d-block mt-2">@(ar?"المبلغ المستلم":"Cash received (KWD)")<input type="number" id="checkout-tendered" class="form-control" min="0.001" step="0.001"/></label><p class="small mb-1">@(ar?"الباقي":"Change"): <strong id="checkout-change">—</strong></p></div>
 <div id="checkout-reference-fields" hidden><label class="d-block mt-2">@(ar?"مرجع عملية الدفع المؤكدة":"Confirmed external payment reference")<input id="checkout-reference" class="form-control" maxlength="100"/></label><p class="small">@(ar?"سجل دفعة مؤكدة فقط.":"Record only an already confirmed external payment.")</p></div>
-@if(canCollect){
+@if(canCollect&&methods.Length>1){
 <label class="d-block mt-2"><input type="checkbox" id="checkout-split"/> @(ar?"تقسيم الدفع":"Split payment")</label>
 <div id="checkout-second" class="border rounded p-2 mt-2" hidden>
-<label class="d-block">@(ar?"طريقة الدفع الثانية":"Second payment method")<select id="second-method" class="form-select"><option value="">@(ar?"اختر الدفع":"Choose payment")</option><option value="1">@(ar?"نقداً":"Cash")</option><option value="2">KNET</option><option value="3">@(ar?"بطاقة":"Card")</option><option value="4">WAMD</option><option value="5">@(ar?"تحويل بنكي":"Bank transfer")</option><option value="6">@(ar?"أخرى":"Other")</option></select></label>
+<label class="d-block">@(ar?"طريقة الدفع الثانية":"Second payment method")<select id="second-method" class="form-select"><option value="">@(ar?"اختر الدفع":"Choose payment")</option>@foreach(var method in methods){var label=FreshReceipt.Method((byte)method).Split(" / ");<option value="@method">@(ar?label.Last():label[0])</option>}</select></label>
 <label class="d-block mt-2">@(ar?"الدفعة الثانية":"Second amount (KWD)")<input type="number" id="second-amount" class="form-control" min="0.001" step="0.001"/></label>
 <div id="second-cash" hidden><label class="d-block mt-2">@(ar?"المبلغ المستلم":"Cash received (KWD)")<input type="number" id="second-tendered" class="form-control" min="0.001" step="0.001"/></label><p class="small mb-1">@(ar?"الباقي":"Change"): <strong id="second-change">—</strong></p></div>
 <div id="second-external" hidden><label class="d-block mt-2">@(ar?"مرجع عملية الدفع المؤكدة":"Confirmed external payment reference")<input id="second-reference" class="form-control" maxlength="100"/></label></div>
