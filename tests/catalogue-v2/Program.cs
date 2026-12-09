@@ -666,3 +666,59 @@ Check((await pos.BookWalkInAsync(actor,manualKey,gccIds["KW"],manualCart,ct,conf
 await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],manualCart,ct,preview:true),"Automatic mode rejects explicit tailor override");
 Console.WriteLine("V2 MANUAL TAILOR ASSIGNMENT ACCEPTANCE PASS");
 Console.WriteLine("V2 PAYMENT SETTINGS ACCEPTANCE PASS");
+
+// Verify priority and cursor with existing bookings in the disposable CI database only.
+var priorityRows=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows;
+var priorityOld=priorityRows.Single(x=>x.Invoice==atomicOrder.InvoiceNumber);
+var priorityToday=priorityRows.Single(x=>x.Invoice==wamdOrder.InvoiceNumber);
+var priorityUrgent=priorityRows.Single(x=>x.Invoice==splitOrder.InvoiceNumber);
+var kuwaitDate=DateTime.UtcNow.AddHours(3).Date;
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var fixture=new SqlCommand("""
+        UPDATE dbo.OrderItems SET DeliveryDate=CASE WHEN OrderItemId=@old THEN @yesterday WHEN OrderItemId=@todayId THEN @today ELSE @future END
+        WHERE OrderItemId IN(@old,@todayId,@urgent);
+        INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks)
+        SELECT @actor,148,7,OrderId,OrderId,N'Order.UrgentDeliveryApproved' FROM dbo.OrderItems WHERE OrderItemId=@urgent;
+        SELECT CONVERT(bigint,SCOPE_IDENTITY());
+        """,db);
+    fixture.Parameters.AddWithValue("@old",priorityOld.Id);
+    fixture.Parameters.AddWithValue("@todayId",priorityToday.Id);
+    fixture.Parameters.AddWithValue("@urgent",priorityUrgent.Id);
+    fixture.Parameters.AddWithValue("@actor",actor.UserId);
+    fixture.Parameters.Add("@yesterday",System.Data.SqlDbType.Date).Value=kuwaitDate.AddDays(-1);
+    fixture.Parameters.Add("@today",System.Data.SqlDbType.Date).Value=kuwaitDate;
+    fixture.Parameters.Add("@future",System.Data.SqlDbType.Date).Value=kuwaitDate.AddDays(5);
+    var logId=(long)(await fixture.ExecuteScalarAsync(ct))!;
+    try
+    {
+        var ordered=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.ToList();
+        var oldIndex=ordered.FindIndex(x=>x.Id==priorityOld.Id);
+        var todayIndex=ordered.FindIndex(x=>x.Id==priorityToday.Id);
+        var urgentIndex=ordered.FindIndex(x=>x.Id==priorityUrgent.Id);
+        Check(oldIndex>=0&&oldIndex<todayIndex&&todayIndex<urgentIndex&&ordered[urgentIndex].Urgent,"Tailor prioritizes overdue, today and urgent before normal work");
+        Check(ordered.Skip(urgentIndex+1).All(x=>x.OrderStatus is not (>=1 and <=3)||x.Status is not (>=1 and <=3)||x.Due.Date>kuwaitDate),"No actionable overdue or due-today work below urgent");
+        var next=(await jobs.ReadAsync(currentTailor,null,priorityOld.Id,ct)).Rows;
+        Check(next.Select(x=>x.Id).SequenceEqual(ordered.Skip(oldIndex+1).Select(x=>x.Id)),"Tailor priority cursor preserves later jobs without duplicates");
+        var adminRows=(await jobs.ReadAsync(actor,null,null,ct)).Rows;
+        Check(adminRows.Select(x=>x.Id).SequenceEqual(adminRows.Select(x=>x.Id).OrderByDescending(x=>x)),"Staff production register retains original newest-first order");
+    }
+    finally
+    {
+        await using var restore=new SqlCommand("""
+            UPDATE dbo.OrderItems SET DeliveryDate=CASE WHEN OrderItemId=@old THEN @oldDue WHEN OrderItemId=@todayId THEN @todayDue ELSE @urgentDue END
+            WHERE OrderItemId IN(@old,@todayId,@urgent);
+            DELETE dbo.ActivityLogs WHERE LogId=@log;
+            """,db);
+        restore.Parameters.AddWithValue("@old",priorityOld.Id);
+        restore.Parameters.AddWithValue("@todayId",priorityToday.Id);
+        restore.Parameters.AddWithValue("@urgent",priorityUrgent.Id);
+        restore.Parameters.AddWithValue("@log",logId);
+        restore.Parameters.Add("@oldDue",System.Data.SqlDbType.Date).Value=priorityOld.Due;
+        restore.Parameters.Add("@todayDue",System.Data.SqlDbType.Date).Value=priorityToday.Due;
+        restore.Parameters.Add("@urgentDue",System.Data.SqlDbType.Date).Value=priorityUrgent.Due;
+        await restore.ExecuteNonQueryAsync(ct);
+    }
+}
+Console.WriteLine("V2 TAILOR JOB PRIORITY ACCEPTANCE PASS");

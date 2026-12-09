@@ -776,13 +776,15 @@ END;';
 AS
 BEGIN
  SET NOCOUNT ON;
- DECLARE @role tinyint,@mask bigint;
+ DECLARE @role tinyint,@mask bigint,@today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME()));
  IF @@TRANCOUNT=0 THROW 53502,''Transaction required'',1;
  SELECT @role=Role,@mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
  IF @role IS NULL OR NOT ((@role=5 AND (@mask&8192)=8192) OR (@role IN(1,2) AND (@mask&1)=1) OR (@role=4 AND (@mask&128)=128)) THROW 53502,''Job card permission required'',1;
  -- Measurement projections are scoped to the same authorized item.
  IF @item IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7) THROW 53501,''Job card unavailable'',1;
- SELECT TOP(100) i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr,o.CustomerName,o.CustomerNameAr,CONVERT(binary(8),i.RowVersion),o.OrderStatus,o.DeliveryDate,
+ -- Rank all authorized jobs before paging, keeping the existing item-ID cursor.
+ ;WITH scoped(Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason) AS (
+ SELECT i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr,o.CustomerName,o.CustomerNameAr,CONVERT(binary(8),i.RowVersion),o.OrderStatus,o.DeliveryDate,
  CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks=N''Order.UrgentDeliveryApproved'') THEN 1 ELSE 0 END),
  CASE WHEN qc.Remarks=N''Production.Alteration'' THEN JSON_VALUE(qc.ChangesJson,N''$.reason'') END
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
@@ -790,8 +792,18 @@ BEGIN
  WHERE a.OrderId=i.OrderId AND a.OrderItemId=i.OrderItemId AND a.EventType=139
  AND a.Remarks IN(N''Production.Alteration'',N''Production.QCPassed'') AND i.ProductionStatus IN(3,4) AND o.OrderStatus IN(1,2,3)
  ORDER BY a.LogId DESC) qc
- WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND (@item IS NULL OR i.OrderItemId=@item) AND (@before IS NULL OR i.OrderItemId<@before)
- ORDER BY i.OrderItemId DESC;
+ WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND (@item IS NULL OR i.OrderItemId=@item)),
+ ranked AS (
+ SELECT *,ROW_NUMBER() OVER(ORDER BY
+ CASE WHEN @role<>5 THEN 0 WHEN OrderStatus IN(1,2,3) AND Status IN(1,2,3) THEN
+ CASE WHEN Due<@today THEN 0 WHEN Due=@today THEN 1 WHEN Urgent=1 THEN 2 ELSE 3 END
+ WHEN OrderStatus IN(1,2,3) AND Status=4 THEN 4 ELSE 5 END,
+ CASE WHEN @role=5 THEN Due END ASC,Id DESC) AS JobRank
+ FROM scoped)
+ SELECT TOP(100) Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason
+ FROM ranked
+ WHERE @before IS NULL OR (@role<>5 AND Id<@before) OR (@role=5 AND JobRank>(SELECT JobRank FROM ranked WHERE Id=@before))
+ ORDER BY JobRank;
  SELECT m.MeasurementName,m.MeasurementNameAr,m.Unit,m.NumericValue,m.TextValue,m.MeasurementMethod
  FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.MeasurementId;

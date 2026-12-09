@@ -9,6 +9,8 @@
 <section class="card p-3" data-job-card="@r.Id">
 <div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>
 <h1 class="h3">@ViewData["Title"] — @r.Invoice</h1>
+@if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date<DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-danger" data-overdue-job="true">@(ar?"تجاوز العمل موعد التسليم":"Overdue — delivery date has passed")</p>}
+else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-warning" data-due-today="true">@(ar?"موعد التسليم اليوم":"Due today")</p>}
 @if(r.Urgent && r.OrderStatus is >=1 and <=3){<p class="alert alert-warning" data-urgent-order="true">@(ar?"عاجل — تم اعتماد موعد أقرب":"Urgent — earlier delivery approved")</p>}
 @if(ViewData["CanApproveSchedule"] is true && r.OrderStatus is >=1 and <=3){
 <form method="post" asp-action="ChangeDelivery" asp-antiforgery="true" data-delivery-change="true" class="d-print-none border rounded p-3 mb-3">
