@@ -7,12 +7,13 @@
  }
  for(const [selector,inputs] of groups){
   const rows=Array.from(document.querySelectorAll(selector));
+  const empty=Array.from(document.querySelectorAll('[data-filter-empty]')).find(x=>x.dataset.filterEmpty===selector);
   const filter=()=>{for(const row of rows)row.hidden=!inputs.every(input=>{
    const value=input.value.trim();
    if(!value)return true;
    const attribute=input.dataset.filterAttribute;
    return attribute?row.getAttribute(attribute)===value:row.textContent.toLocaleLowerCase().includes(value.toLocaleLowerCase());
-  });};
+  });if(empty)empty.hidden=rows.some(row=>!row.hidden);};
   for(const input of inputs)input.addEventListener('input',filter);
   filter();
  }

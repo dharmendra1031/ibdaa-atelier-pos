@@ -374,6 +374,12 @@ with sync_playwright() as pw:
     assert tailor_tab.goto(BASE + "/production").status == 200
     row = tailor_tab.locator("tr[data-job-invoice]").filter(has_text=invoice)
     expect(row).to_have_count(1)
+    tailor_tab.locator("#job-search").fill("CI-NO-MATCHING-JOB-999")
+    expect(tailor_tab.locator("[data-filter-empty]")).to_be_visible()
+    expect(row).not_to_be_visible()
+    tailor_tab.locator("#job-search").fill("")
+    expect(tailor_tab.locator("[data-filter-empty]")).not_to_be_visible()
+    expect(row).to_be_visible()
     row.get_by_role("link", name="Job card", exact=True).click()
     job_url = tailor_tab.url
     expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "1")
@@ -386,6 +392,10 @@ with sync_playwright() as pw:
     assert tailor_ctx.request.get(BASE + "/pos", max_redirects=0).status == 403
     assert tailor_ctx.request.get(BASE + "/customers", max_redirects=0).status == 403
     assert cashier_tab.goto(job_url).status == 200
+    cashier_tab.locator("form[data-qc] button[value=false]").click()
+    expect(cashier_tab.locator("#qc-guidance")).to_have_text("Enter the alteration reason before returning the job to the tailor.")
+    expect(cashier_tab.locator("#qc-reason")).to_be_focused()
+    expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "4")
     cashier_tab.locator("form[data-qc] button[value=true]").click()
     expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "5")
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)

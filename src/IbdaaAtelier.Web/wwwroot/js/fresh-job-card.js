@@ -1,1 +1,14 @@
 document.getElementById('print-job-card')?.addEventListener('click',()=>window.print());
+
+const qc=document.querySelector('form[data-qc]');
+if(qc){
+ const reason=qc.querySelector('#qc-reason'),status=qc.querySelector('#qc-guidance'),ar=document.documentElement.lang.startsWith('ar');
+ reason.addEventListener('input',()=>status.textContent='');
+ qc.addEventListener('submit',event=>{
+  if(event.submitter?.value==='false'&&!reason.value.trim()){
+   event.preventDefault();
+   status.textContent=ar?'أدخل سبب التعديل قبل إعادة العمل للخياط.':'Enter the alteration reason before returning the job to the tailor.';
+   reason.focus();
+  }
+ });
+}

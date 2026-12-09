@@ -32,12 +32,24 @@
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="next" value="@(r.Status+1)"/>
 <button class="btn btn-success">@(ar?"تحديث إلى":"Mark") @Stage((byte)(r.Status+1))</button>
 </form>}
-@if(r.Status==4){<p class="text-success">@(ar?"بانتظار فحص الجودة":"Waiting for cashier quality check.")</p>}
+@if(r.OrderStatus is >=1 and <=3){
+<p class="small text-secondary d-print-none" data-job-guidance>@(r.Status switch{
+1=>ar?"الخطوة التالية: يستلم الخياط العمل.":"Next: assigned tailor receives the job.",
+2=>ar?"الخطوة التالية: يبدأ الخياط الخياطة.":"Next: assigned tailor starts tailoring.",
+3=>ar?"الخطوة التالية: ينهي الخياط العمل ويرسله للفحص.":"Next: assigned tailor finishes work and marks it ready for QC.",
+4=>ar?"الخطوة التالية: فحص الجودة بواسطة الموظف المخول.":"Next: quality check by authorized staff.",
+5=>ar?"اجتاز الفحص. راجع الطلب للدفع والتسليم.":"QC passed. Review the order for payment and delivery.",
+_=>""})</p>
+@if(r.Status is >=1 and <=3 && ViewData["CanUpdate"] is not true){<p class="small text-secondary d-print-none">@(ar?"تحديث مرحلة الخياطة من مسؤولية الخياط المسند إليه العمل والمخول بالتحديث.":"Production updates require the assigned tailor with update permission.")</p>}
+@if(r.Status==4 && ViewData["CanQC"] is not true){<p class="small text-secondary d-print-none">@(ar?"بانتظار فحص الجودة من الموظف المخول.":"Waiting for authorized quality check.")</p>}
+}
+else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في مرحلة إنتاج نشطة. لا يمكن تحديث العمل هنا.":"Order is outside active production. Job updates are unavailable.")</p>}
 @if(ViewData["CanQC"] is true && r.OrderStatus is >=1 and <=3 && r.Status is 4 or 5){
 <form method="post" asp-action="QualityCheck" asp-antiforgery="true" data-qc="true" class="d-print-none border rounded p-3 mb-3">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
 <label class="form-label" for="qc-reason">@(ar?"ملاحظات الفحص أو سبب التعديل (مطلوب عند الإرجاع)":"QC notes / alteration reason (required for return)")</label>
-<textarea id="qc-reason" name="reason" maxlength="500" class="form-control mb-2"></textarea>
+<textarea id="qc-reason" name="reason" maxlength="500" class="form-control mb-2" aria-describedby="qc-guidance"></textarea>
+<p id="qc-guidance" role="status" class="small text-secondary mb-2"></p>
 @if(r.Status==4){<button class="btn btn-success" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
 <button class="btn btn-outline-warning" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>
 </form>}
