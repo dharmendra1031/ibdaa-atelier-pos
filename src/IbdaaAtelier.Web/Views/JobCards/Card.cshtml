@@ -90,7 +90,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 <tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td><td>@(m.Numeric.HasValue?IbdaaAtelier.Web.Data.Fresh.FreshMeasurementMethod.Label(m.Method,ar):"—")</td></tr>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && m.Id>0 && (m.InputType is 1 or 2 || (m.InputType==3 && m.Choices is {Length:>0}))){
 <tr class="d-print-none"><td colspan="3">
-<details><summary class="text-primary">@(ar?"تعديل القياس":"Edit measurement") — @(ar?m.NameAr:m.Name)</summary>
+<details><summary class="text-primary py-2">@(ar?"تعديل القياس":"Edit measurement") — @(ar?m.NameAr:m.Name)</summary>
 <form method="post" asp-action="CorrectMeasurement" asp-antiforgery="true" data-measurement-correction class="border rounded p-3 my-2">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="measurement" value="@m.Id"/>
 <label class="d-block">@(ar?"القيمة الصحيحة":"Corrected value")
@@ -105,7 +105,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 }else{<input name="value" class="form-control" value="@m.Text" maxlength="500" required/>}
 </label>
 <label class="d-block mt-2">@(ar?"سبب التصحيح":"Correction reason")<input name="reason" maxlength="300" class="form-control" required/></label>
-<button class="btn btn-primary mt-2">@(ar?"حفظ القياس":"Save measurement")</button>
+<button class="btn btn-primary mt-2 w-100">@(ar?"حفظ القياس":"Save measurement")</button>
 </form></details></td></tr>
 }
 }
