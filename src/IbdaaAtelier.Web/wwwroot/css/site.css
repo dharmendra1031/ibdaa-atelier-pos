@@ -1720,16 +1720,27 @@ h1, h2, h3, .section-title { color: var(--atelier-ink); }
 .fresh-kpi strong small {font-size:.7rem;font-weight:500;}
 
 /* Operational registers, form readability and amount panels. */
-.fresh-register-filter{display:grid;grid-template-columns:minmax(180px,2fr) repeat(3,minmax(130px,1fr)) auto auto;align-items:end;gap:10px;margin-bottom:12px;}
-.fresh-register-filter label{min-width:0;display:block;font-size:.85rem;}
+.fresh-register-filter{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));align-items:end;gap:10px;margin-bottom:12px;}
+.fresh-register-filter label{min-width:0;display:block;font-size:.85rem;overflow-wrap:anywhere;}
 .fresh-register-filter .form-control,.fresh-register-filter .form-select{margin-top:5px;}
 .fresh-empty{padding:18px;border:1px dashed var(--atelier-border);border-radius:8px;color:var(--atelier-muted);text-align:center;}
 .fresh-status{display:inline-block;border:1px solid var(--atelier-border);border-radius:6px;padding:4px 8px;color:var(--atelier-muted);white-space:nowrap;}
 .fresh-status-active{color:var(--atelier-primary);border-color:var(--atelier-primary);}
 .fresh-purchase-lines{min-width:950px;}.fresh-purchase-lines td:first-child{min-width:230px;}.fresh-purchase-lines input{min-width:90px;}
-.fresh-payment-summary .col{padding:14px;border:1px solid var(--atelier-border);border-radius:8px;margin:4px;min-width:135px;}.fresh-payment-summary p{font-size:1.3rem;color:var(--atelier-primary);margin:6px 0 0;}
+.fresh-payment-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px;margin-inline:0;}
+.fresh-payment-summary .col{padding:14px;border:1px solid var(--atelier-border);border-radius:8px;min-width:0;background:var(--atelier-bg);}
+.fresh-payment-summary p{font-size:1.3rem;color:var(--atelier-primary);margin:6px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
 .fresh-main h2[id]{scroll-margin-top:100px;}
-@media(max-width:1100px){.fresh-register-filter{grid-template-columns:repeat(auto-fit,minmax(140px,1fr));}}
+@media screen{
+ .fresh-main :is(form[data-qc],form[data-delivery-change],form[data-labour],form[data-shipment-create],form[data-shipment-update],#fresh-payment) label{overflow-wrap:anywhere;}
+ .fresh-main :is(form[data-delivery-change],form[data-labour],form[data-shipment-create],form[data-shipment-update],#fresh-payment) :is(label.d-block,input.form-control,select.form-select){margin-block-end:8px;}
+ .fresh-main form[data-qc] .btn{margin-block-end:6px;white-space:normal;}
+ .fresh-main [data-job-card],.fresh-main [data-tracking],.fresh-main #payment-result,.fresh-main pre{overflow-wrap:anywhere;}
+ .fresh-main [data-register-id]+dl{background:var(--atelier-bg);border:1px solid var(--atelier-border);border-radius:8px;padding:14px;margin-inline:0;}
+ .fresh-main [data-register-id]+dl dd{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+ .fresh-main form[method="get"].d-flex>input[name="invoice"]{flex:1 1 180px;min-width:0;}
+ .fresh-main form[method="get"].d-flex:has(>input[name="invoice"]){flex-wrap:wrap;}
+}
 
 .fresh-category-buttons{display:flex;gap:8px;flex-wrap:wrap;}
 [data-atelier-theme="website"] .fresh-category-buttons button[aria-pressed="true"]{background:var(--atelier-primary);color:#0A0A0A;border-color:var(--atelier-primary);}
