@@ -94,7 +94,7 @@ public sealed partial class FreshProductService
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
                 result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4),preview?rd.GetString(5):null,preview?JsonSerializer.Deserialize<FreshBookingLineDate[]>(rd.GetString(6),BookingJson):null,preview?rd.GetDecimal(7):null,preview?rd.GetDecimal(8):null);
-                if(preview)result=result with{AutomaticTailorAssignment=rd.GetBoolean(9),TailorCandidates=JsonSerializer.Deserialize<FreshTailorCandidate[]>(rd.GetString(10),BookingJson)};
+                if(preview)result=result with{AutomaticTailorAssignment=rd.GetBoolean(9),TailorCandidates=rd.IsDBNull(10)?[]:JsonSerializer.Deserialize<FreshTailorCandidate[]>(rd.GetString(10),BookingJson)??[]};
             }
             if(payment is not null)
             {

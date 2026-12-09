@@ -618,6 +618,8 @@ paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[1,2,3,4,5,6]);
 var assignmentSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 Check(assignmentSetup.AutomaticTailorAssignment&&await pos.AutomaticTailorAssignmentAsync(cashier,ct),"Automatic tailor assignment defaults on");
+var autoOptions=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],capacityCart,ct,preview:true,scheduleOnly:true,optionsLine:0);
+Check(autoOptions.AutomaticTailorAssignment&&autoOptions.TailorCandidates is {Length:0},"Automatic mode returns empty candidate array without SQL NULL failure");
 await pos.ShopSetupAsync(actor,8,assignmentSetup.Version,null,ct,automaticTailorAssignment:false);
 Check(!await pos.AutomaticTailorAssignmentAsync(actor,ct),"Manual assignment setting saved");
 await Reject<UnauthorizedAccessException>(()=>pos.ShopSetupAsync(cashier,8,assignmentSetup.Version,null,ct,automaticTailorAssignment:true),"Cashier cannot change assignment settings");

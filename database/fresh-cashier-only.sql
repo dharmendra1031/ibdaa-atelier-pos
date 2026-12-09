@@ -192,7 +192,7 @@ BEGIN
  DECLARE @quote varchar(64)=CONVERT(varchar(64),HASHBYTES(''SHA2_256'',CONCAT(CONVERT(varchar(64),@fingerprint,2),N''|'',@actor,N''|'',@key,N''|'',@countryCode,N''|'',@total,N''|'',CONVERT(char(10),@orderDue,23),N''|'',@lineDates,N''|'',@address)),2);
  IF @preview=1
  BEGIN
-   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,@candidateJson;
+   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,COALESCE(@candidateJson,N''[]'');
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,''Delivery quote requires fresh confirmation'',1;
