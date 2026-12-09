@@ -69,6 +69,10 @@
 <input type="hidden" name="requestKey" value="@Model"/>
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
 <label class="d-block mt-2">@(ar?"طريقة التسليم":"Fulfillment")<select name="fulfillment" id="order-fulfillment" class="form-select"><option value="1">@(ar?"استلام من المحل":"Shop pickup")</option><option value="2">@(ar?"التوصيل / الشحن":"Delivery / shipping")</option></select></label>
+<div id="pos-address-summary" hidden class="border rounded p-2 mt-2 mb-2">
+<div class="d-flex align-items-center justify-content-between gap-2"><strong class="small">@(ar?"عنوان التسليم":"Delivery address")</strong><button type="button" id="edit-order-address" class="btn btn-outline-primary btn-sm" aria-controls="order-details-panel">@(ar?"تغيير / تعديل":"Change / Edit")</button></div>
+<p id="pos-address-text" class="small mb-0 mt-1" aria-live="polite"></p>
+</div>
 <div id="order-details-panel" hidden class="border rounded p-2 mb-2">
 <input type="hidden" name="savedAddress" id="saved-address" value="false"/>
 <p id="gcc-address" hidden class="small mt-2">@(ar?"سيتم استخدام عنوان العميل المسجل. تحقق منه في سجل العملاء قبل الحفظ.":"For GCC shipping, verify the saved customer address in Customer Master before booking.")</p>
@@ -78,7 +82,7 @@
 <div class="col-6"><label>@(ar?"القطعة":"Block")<input name="block" maxlength="150" class="form-control"/></label></div>
 <div class="col-6"><label>@(ar?"الشارع":"Street")<input name="street" maxlength="150" class="form-control"/></label></div>
 <div class="col-6"><label>@(ar?"المنزل":"House/building")<input name="house" maxlength="150" class="form-control"/></label></div>
-<p class="small">@(ar?"تضاف رسوم التوصيل المحددة في الإعدادات عند الحفظ.":"Configured delivery charge is added on save.")</p>
+<div class="col-12"><button id="use-order-address" type="button" class="btn btn-outline-primary btn-sm">@(ar?"استخدام العنوان":"Use address")</button></div>
 </div>
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
 </div>
