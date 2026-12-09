@@ -10,6 +10,7 @@ def main():
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--destination", type=Path, required=True)
     parser.add_argument("--sql", type=Path, required=True)
+    parser.add_argument("--v2", action="store_true", help="Stage active image mappings on disposable V2 gallery fixture products")
     args = parser.parse_args()
     expected = manifest()
     report = json.loads((args.package/"report.json").read_text())
@@ -32,6 +33,34 @@ def main():
     args.destination.mkdir(parents=True,exist_ok=False)
     for item in expected:
         shutil.copyfile(files/item["filename"],args.destination/item["filename"])
+    if args.v2:
+        # These are test-only products with original source codes, not the client's approved catalogue.
+        sql = """SET XACT_ABORT ON;
+IF DB_NAME()<>N'IbdaaCatalogueV2_CI' THROW 52400,'Disposable V2 database only',1;
+BEGIN TRAN;
+DECLARE @images TABLE(ProductCode varchar(30),ImagePath nvarchar(500) PRIMARY KEY,DisplayOrder int,IsPrimary bit);
+INSERT @images VALUES
+"""
+        sql += ",\n".join(f"('{code}',N'{path}',{order},{primary})" for code,path,order,primary in values)
+        sql += """;
+IF EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode IN(SELECT ProductCode FROM @images))
+    THROW 52401,'Gallery fixture already exists',1;
+INSERT dbo.Categories(Name,NameAr,IsActive) VALUES(N'Original gallery CI fixture',N'فئة صور الاختبار',1);
+DECLARE @category int=CONVERT(int,SCOPE_IDENTITY());
+INSERT dbo.Products(CategoryId,ProductCode,Name,NameAr,ProductType,RegularPrice,ProductionMinutes,IsActive)
+SELECT DISTINCT @category,ProductCode,N'Gallery fixture '+ProductCode,N'اختبار الصور '+ProductCode,2,1.000,60,1 FROM @images;
+INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)
+SELECT p.ProductId,i.ImagePath,i.DisplayOrder,i.IsPrimary,1 FROM @images i JOIN dbo.Products p ON p.ProductCode=i.ProductCode;
+IF (SELECT COUNT(*) FROM dbo.Products WHERE CategoryId=@category)<>45 OR
+   (SELECT COUNT(*) FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId WHERE p.CategoryId=@category)<>191 OR
+   (SELECT COUNT(*) FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId WHERE p.CategoryId=@category AND i.IsPrimary=1)<>45
+    THROW 52403,'V2 gallery fixture count mismatch',1;
+COMMIT;
+PRINT 'PASS: V2 test-only 45 source codes, 191 original image mappings, 45 primary images';
+"""
+        args.sql.write_text(sql,encoding="utf-8")
+        print("PASS: staged 192 original files after independent byte-hash and decode verification")
+        return
     sql = """SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
 SET ANSI_PADDING ON;
