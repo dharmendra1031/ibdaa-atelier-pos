@@ -28,6 +28,24 @@ with sync_playwright() as pw:
         expect(page.locator("dialog[open]")).to_have_count(0)
     def select_field(section_locator, label):
         return section_locator.locator("label").filter(has=page.locator("span.form-label").get_by_text(label, exact=True)).locator("select")
+    def check_dialog_actions(tab, dialog, actions):
+        original = tab.viewport_size
+        try:
+            for width, height in ((800, 600), (390, 844)):
+                tab.set_viewport_size({"width": width, "height": height})
+                for action in actions:
+                    expect(tab.locator(action)).to_be_visible()
+                    assert tab.locator(action).evaluate("""(button, selector) => {
+                        const b = button.getBoundingClientRect();
+                        const d = document.querySelector(selector).getBoundingClientRect();
+                        return b.width > 0 && b.height > 0 &&
+                            b.top >= Math.max(0, d.top) - 1 &&
+                            b.bottom <= Math.min(innerHeight, d.bottom) + 1 &&
+                            b.left >= Math.max(0, d.left) - 1 &&
+                            b.right <= Math.min(innerWidth, d.right) + 1;
+                    }""", dialog), f"{action} outside dialog at {width}x{height}"
+        finally:
+            tab.set_viewport_size(original)
     goto("/login")
     # Native login: inline error on failure; direct navigation on success, without feedback dialogs.
     page.locator("#UserName").fill("catalogue-owner")
@@ -174,6 +192,8 @@ with sync_playwright() as pw:
     expect(page.locator("#item-fields input[id^=measurement-]")).to_have_value("100")
     expect(page.locator("#item-error")).to_have_text("")
     expect(page.locator("#add-line")).to_be_enabled()
+    check_dialog_actions(page, "#item-dialog", ["#cancel-item", "#add-line"])
+    print("PASS: product dialog actions remain within desktop and mobile viewports")
     page.locator("#cancel-item").click()
     page.locator("#product-search").fill("CI-BAD-CHOICES")
     bad = page.locator(".fresh-product-tile").filter(has_text="CI-BAD-CHOICES")
@@ -309,6 +329,9 @@ with sync_playwright() as pw:
     cashier_tab.locator("#second-reference").fill("CI-BROWSER-SPLIT-KNET")
     expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000 KWD")
     expect(cashier_tab.locator("#book-submit")).to_be_enabled()
+    check_dialog_actions(cashier_tab, "#delivery-quote-dialog", ["#close-delivery-quote", "#book-submit"])
+    expect(cashier_tab.locator("#book-submit")).to_be_enabled()
+    print("PASS: split-payment confirmation actions remain within desktop and mobile viewports")
     separate_collections=[]
     cashier_tab.on("request", lambda r: separate_collections.append(r.url) if "/payments/collect" in r.url else None)
     # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
