@@ -519,3 +519,23 @@ Check(atomicReplay.Replayed&&atomicReplay.Id==atomicOrder.Id&&atomicReplay.Payme
 await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment with{Key=Guid.NewGuid(),Reference="CI-OTHER-KNET"}),"Checkout retry cannot change payment identity");
 Check((await pos.ReceiptAsync(actor,atomicOrder.Id,ct))!.Payments.Count==1,"Checkout has exactly one recorded payment");
 Console.WriteLine("V2 ATOMIC CHECKOUT ACCEPTANCE PASS");
+
+ // New external payment methods reuse the same transaction and validation, without gateway claims.
+var wamdKey=Guid.NewGuid();
+var wamdQuote=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,preview:true);
+var wamdAmount=decimal.Round(wamdQuote.GrandTotal/3,3);
+var wamdPay=new FreshCheckoutPayment(Guid.NewGuid(),wamdAmount,4,null,"CI-WAMD-001");
+var wamdOrder=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,confirmedQuote:wamdQuote.Quote,payment:wamdPay);
+Check(wamdOrder.Payment!.Outstanding==wamdQuote.GrandTotal-wamdAmount,"WAMD checkout records advance atomically");
+Check((await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,confirmedQuote:wamdQuote.Quote,payment:wamdPay)).Payment!.Replayed,"WAMD checkout retry is idempotent");
+var remaining=wamdOrder.Payment.Outstanding;
+var bankAmount=decimal.Round(remaining/2,3);
+await Reject<ArgumentException>(()=>pos.CollectAsync(actor,Guid.NewGuid(),wamdOrder.Id,bankAmount,5,null,null,ct),"Bank transfer requires confirmed reference");
+await Reject<ArgumentException>(()=>pos.CollectAsync(actor,Guid.NewGuid(),wamdOrder.Id,bankAmount,4,bankAmount,"CI-WAMD-CASH",ct),"WAMD rejects cash tender");
+await Reject<ArgumentException>(()=>pos.CollectAsync(actor,Guid.NewGuid(),wamdOrder.Id,bankAmount,7,null,"CI-UNSUPPORTED",ct),"Unsupported payment method rejected");
+var bank=await pos.CollectAsync(actor,Guid.NewGuid(),wamdOrder.Id,bankAmount,5,null,"CI-BANK-001",ct);
+var other=await pos.CollectAsync(actor,Guid.NewGuid(),wamdOrder.Id,bank.Outstanding,6,null,"CI-OTHER-001",ct);
+var methodReceipt=(await pos.ReceiptAsync(actor,wamdOrder.Id,ct))!;
+Check(other.Outstanding==0&&methodReceipt.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{4,5,6})&&methodReceipt.Status==1,"New methods reconcile same invoice without changing delivery state");
+Check(FreshReceipt.Method(4)=="WAMD"&&FreshReceipt.Method(5).StartsWith("Bank transfer")&&FreshReceipt.Method(6).StartsWith("Other"),"Receipt displays actual recorded payment methods");
+Console.WriteLine("V2 ADDITIONAL PAYMENT METHODS ACCEPTANCE PASS");

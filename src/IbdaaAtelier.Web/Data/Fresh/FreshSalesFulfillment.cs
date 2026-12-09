@@ -25,7 +25,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
     public decimal Received=>Payments.Where(p=>p.Kind is 1 or 4).Sum(p=>p.Amount)-Refunded;
     public decimal Outstanding=>Status==7?0:Math.Max(0,Total-Received);
     public static string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);
-    public static string Method(byte method)=>method switch {1=>"Cash / نقداً",2=>"KNET",3=>"Card / بطاقة",_=>"Other / أخرى"};
+    public static string Method(byte method)=>method switch {1=>"Cash / نقداً",2=>"KNET",3=>"Card / بطاقة",4=>"WAMD",5=>"Bank transfer / تحويل بنكي",6=>"Other / أخرى",_=>"Unknown / غير معروف"};
     public string PaymentStatus=>Status==7?"CANCELLED / ملغى":Outstanding==0?"PAID / مدفوع":Received<=0?"UNPAID / غير مدفوع":"PARTIALLY PAID / مدفوع جزئياً";
     public InvoiceDataSet Prepare(string schema)
     {

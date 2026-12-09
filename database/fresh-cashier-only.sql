@@ -222,9 +222,9 @@ END;';
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @key IS NULL OR @order<=0 OR @amount IS NULL OR @amount<=0 OR @method IS NULL OR @method NOT IN(1,2,3)
+ IF @@TRANCOUNT=0 OR @key IS NULL OR @order<=0 OR @amount IS NULL OR @amount<=0 OR @method IS NULL OR @method NOT IN(1,2,3,4,5,6)
  OR (@method=1 AND (@tendered IS NULL OR @tendered<@amount OR @reference IS NOT NULL))
- OR (@method IN(2,3) AND (@tendered IS NOT NULL OR NULLIF(LTRIM(RTRIM(@reference)),'''') IS NULL))
+ OR (@method IN(2,3,4,5,6) AND (@tendered IS NOT NULL OR NULLIF(LTRIM(RTRIM(@reference)),'''') IS NULL))
  THROW 52602,''Invalid payment input'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&34)=34 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 52601,''Payment permission required'',1;

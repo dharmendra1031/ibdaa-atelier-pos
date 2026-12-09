@@ -76,7 +76,7 @@ public sealed partial class FreshProductService
         var reference=string.IsNullOrWhiteSpace(payment.Reference)?null:payment.Reference.Trim().ToUpperInvariant();
         static bool Money(decimal value)=>value>=0&&value<=999999999999999.999m&&decimal.Round(value,3)==value;
         var amount=payment.Amount;var method=payment.Method;var tendered=payment.Tendered;
-        if(payment.Key==Guid.Empty||!Money(amount)||amount<=0||method is <1 or >3||
+        if(payment.Key==Guid.Empty||!Money(amount)||amount<=0||method is <1 or >6||
            (method==1&&(tendered is null||!Money(tendered.Value)||tendered.Value<amount||reference is not null))||
            (method!=1&&(tendered is not null||reference is null||reference.Length>100||reference.Any(c=>c<33||c>126))))
             throw new ArgumentException("Invalid payment details.");

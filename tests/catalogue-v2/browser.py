@@ -209,11 +209,11 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#cart-delivery-date")).to_have_text(re.compile(r"^\d{4}-\d{2}-\d{2}$"), timeout=15000)
     cashier_tab.locator("#preview-delivery").click()
     expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
-    cashier_tab.locator("#checkout-method").select_option("2")
+    cashier_tab.locator("#checkout-method").select_option("4")
     expected_total = cashier_tab.locator("#cart-total").inner_text()
     expect(cashier_tab.locator("#checkout-amount")).to_have_value(expected_total)
     expect(cashier_tab.locator("#checkout-balance")).to_have_text("0.000 KWD")
-    cashier_tab.locator("#checkout-reference").fill("CI-BROWSER-KNET")
+    cashier_tab.locator("#checkout-reference").fill("CI-BROWSER-WAMD")
     separate_collections=[]
     cashier_tab.on("request", lambda r: separate_collections.append(r.url) if "/payments/collect" in r.url else None)
     # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
@@ -258,6 +258,7 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "5")
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
     assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
+    expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("WAMD")
     handover = cashier_tab.locator("form[data-handover]")
     handover.locator("input[name=confirmed]").check()
     handover.locator("button").click()
