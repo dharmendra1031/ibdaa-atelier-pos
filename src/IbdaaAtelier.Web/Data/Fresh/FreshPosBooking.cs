@@ -17,19 +17,21 @@ public static class FreshMeasurementMethod
         _=>ar?"طريقة غير معروفة":"Unknown method"
     };
 }
-public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements);
+public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,[property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? TailorId=null);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
-public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null);
+public sealed record FreshTailorCandidate(int LineIndex,int TailorId,string TailorName,string? TailorNameAr,DateOnly FirstWorkDate,int AvailableMinutes,int RequiredMinutes,DateOnly DeliveryDate);
+public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null,bool AutomaticTailorAssignment=true,FreshTailorCandidate[]? TailorCandidates=null);
 public sealed class FreshBookingQuoteException:Exception{}
 public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
+        if(optionsLine.HasValue&&(!scheduleOnly||optionsLine<0||optionsLine>19))throw new ArgumentException("Invalid tailor options request.");
         if(scheduleOnly&&(!preview||confirmedQuote is not null||payment is not null||secondPayment is not null))throw new ArgumentException("Schedule estimate is read-only.");
         if(scheduleOnly){websiteRef=area=block=street=house=notes=null;savedAddress=false;}
         if(payment is not null)
@@ -59,7 +61,7 @@ public sealed partial class FreshProductService
         FreshBookingLine[] lines;
         try{lines=JsonSerializer.Deserialize<FreshBookingLine[]>(payload,BookingJson)??[];}
         catch(JsonException){throw new ArgumentException("Invalid cart.");}
-        if(lines.Length is <1 or >20||lines.Any(l=>l is null||l.ProductId<=0||l.Quantity is <1 or >20||l.SizeId is <=0||l.ColourId is <=0||
+        if(lines.Length is <1 or >20||lines.Any(l=>l is null||l.ProductId<=0||l.Quantity is <1 or >20||l.SizeId is <=0||l.ColourId is <=0||l.TailorId is <=0||
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
             l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
             throw new ArgumentException("Invalid cart.");
@@ -83,6 +85,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@savedAddress",SqlDbType.Bit).Value=savedAddress;
             cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
             cmd.Parameters.Add("@scheduleOnly",SqlDbType.Bit).Value=scheduleOnly;
+            cmd.Parameters.Add("@optionsLine",SqlDbType.Int).Value=(object?)optionsLine??DBNull.Value;
             cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
             // Keep the delivery quote independent of payment, but bind committed booking retries to the exact payment.
             cmd.Parameters.Add("@checkoutHash",SqlDbType.Binary,32).Value=payment is null?DBNull.Value:
@@ -91,6 +94,7 @@ public sealed partial class FreshProductService
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
                 result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4),preview?rd.GetString(5):null,preview?JsonSerializer.Deserialize<FreshBookingLineDate[]>(rd.GetString(6),BookingJson):null,preview?rd.GetDecimal(7):null,preview?rd.GetDecimal(8):null);
+                if(preview)result=result with{AutomaticTailorAssignment=rd.GetBoolean(9),TailorCandidates=JsonSerializer.Deserialize<FreshTailorCandidate[]>(rd.GetString(10),BookingJson)};
             }
             if(payment is not null)
             {
@@ -126,6 +130,8 @@ public sealed partial class FreshProductService
                 "Saudi National Address invalid"=>"Correct the customer's Saudi National Address in Customer Master.",
                 "Oman National ID required"=>"Oman customer National ID is missing.",
                 "Kuwait shipping requires area, block, street and house"=>"Enter area, block, street and house in Delivery details.",
+                "Manual tailor required"=>"Select a qualified tailor for every item before booking.",
+                "Automatic assignment enabled"=>"Tailor assignment setting changed. Reload POS.",
                 "Required measurement missing"=>"Required measurement missing. Edit the item in the cart.",
                 "Product or price changed; reload cart"=>"Product or price changed. Edit the cart and confirm the updated price.",
                 _=>ex.Number switch{52504=>"Working calendar or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",_=>"Invalid product, price or measurement; review cart."}

@@ -2,7 +2,7 @@
 @using System.Globalization
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
-<section id="fresh-booking" data-ar="@(ar?"true":"false")"
+<section id="fresh-booking" data-ar="@(ar?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
@@ -30,7 +30,7 @@
 <div class="fresh-item-content">
 <p id="item-loading" role="status" class="small mb-2"></p>
 <div id="item-fields"></div>
-<section class="border-top pt-2 mt-2" aria-live="polite"><h3 class="h6">@(ar?"الخياط والتسليم":"Tailor & delivery")</h3><p id="item-schedule" class="small mb-0" style="white-space:pre-line">—</p></section>
+<section class="border-top pt-2 mt-2" aria-live="polite"><h3 class="h6">@(ar?"الخياط والتسليم":"Tailor & delivery")</h3><label id="manual-tailor-field" hidden>@(ar?"الخياط المتاح":"Available tailor")<select id="manual-tailor" class="form-select" aria-describedby="item-schedule"><option value="">@(ar?"اختر الخياط":"Choose tailor")</option></select></label><p id="item-schedule" class="small mb-0" style="white-space:pre-line">—</p></section>
 </div>
 <footer class="fresh-item-footer">
 <p id="item-error" class="small text-danger mb-2" role="alert" style="white-space:pre-wrap"></p>

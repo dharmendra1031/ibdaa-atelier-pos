@@ -14,6 +14,7 @@ public sealed record FreshReceiptBrand(string Name,string NameAr,string Address,
 public sealed record FreshShopSetupPage(string StoreCode,string Version,bool CalendarConfirmed,FreshReceiptBrand Brand)
 {
     public int[] PaymentMethods {get;init;}=[1,2,3,4,5,6];
+    public bool AutomaticTailorAssignment {get;init;}=true;
 }
 
 public sealed partial class FreshProductService
@@ -40,13 +41,29 @@ public sealed partial class FreshProductService
         }
         catch(SqlException ex) when(ex.Number==52902){throw new UnauthorizedAccessException();}
     }
-    public async Task<FreshShopSetupPage?> ShopSetupAsync(FreshAuthIdentity actor,byte operation,string? expected,string? store,CancellationToken ct,FreshReceiptBrand? brand=null,int[]? paymentMethods=null)
+    public async Task<bool> AutomaticTailorAssignmentAsync(FreshAuthIdentity actor,CancellationToken ct)
+    {
+        if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var cmd=new SqlCommand("dbo.FreshShopSetup",conn,tx){CommandType=CommandType.StoredProcedure};
+        Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+        cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=9;
+        try
+        {
+            var value=await cmd.ExecuteScalarAsync(ct);
+            if(value is not bool automatic)throw new ArgumentException("Shop settings missing.");
+            await tx.CommitAsync(ct);return automatic;
+        }
+        catch(SqlException ex) when(ex.Number==52902){throw new UnauthorizedAccessException();}
+    }
+    public async Task<FreshShopSetupPage?> ShopSetupAsync(FreshAuthIdentity actor,byte operation,string? expected,string? store,CancellationToken ct,FreshReceiptBrand? brand=null,int[]? paymentMethods=null,bool? automaticTailorAssignment=null)
     {
         if(!CanManageSettings(actor))throw new UnauthorizedAccessException();
         static bool ValidCode(string? value)=>value is {Length:>=1 and <=20}&&value.All(c=>char.IsAsciiLetterUpper(c)||char.IsAsciiDigit(c)||c is '_' or '-');
         store=store?.Trim().ToUpperInvariant();
         brand=brand?.Normalize();
-        if(operation is not (0 or 1 or 5 or 6)||(operation==6&&(paymentMethods is null||paymentMethods.Any(x=>x is <1 or >6)||paymentMethods.Distinct().Count()!=paymentMethods.Length))||(operation==5&&(brand is null||!brand.Valid))||(operation!=0&&(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))||
+        if(operation is not (0 or 1 or 5 or 6 or 8)||(operation==8&&automaticTailorAssignment is null)||(operation==6&&(paymentMethods is null||paymentMethods.Any(x=>x is <1 or >6)||paymentMethods.Distinct().Count()!=paymentMethods.Length))||(operation==5&&(brand is null||!brand.Valid))||(operation!=0&&(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))||
            (operation==1&&!ValidCode(store)))
             throw new ArgumentException("Invalid shop configuration.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
@@ -60,13 +77,14 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@brand",SqlDbType.NVarChar,-1).Value=brand is null?DBNull.Value:(object)System.Text.Json.JsonSerializer.Serialize(new {name=brand.Name,nameAr=brand.NameAr,address=brand.Address,addressAr=brand.AddressAr,mobile=brand.Mobile,email=brand.Email,footer=brand.Footer});
             if(operation==6)cmd.Parameters.Add("@paymentMethods",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(
                 PaymentMethodKeys.Select((key,i)=>new{key,enabled=paymentMethods!.Contains(i+1)}).ToDictionary(x=>x.key,x=>x.enabled));
+            if(operation==8)cmd.Parameters.Add("@automaticTailorAssignment",SqlDbType.Bit).Value=automaticTailorAssignment!.Value;
             FreshShopSetupPage? result=null;
             if(operation==0){
                 await using var rd=await cmd.ExecuteReaderAsync(ct);
                 if(!await rd.ReadAsync(ct))throw new ArgumentException("Shop settings missing.");
                 var code=rd.GetString(0);var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(1));var confirmed=rd.GetBoolean(2);
                 var receiptBrand=FreshReceiptBrand.Read(rd,3);
-                result=new(code,version,confirmed,receiptBrand){PaymentMethods=ReadPaymentMethods(rd.GetString(10))};
+                result=new(code,version,confirmed,receiptBrand){PaymentMethods=ReadPaymentMethods(rd.GetString(10)),AutomaticTailorAssignment=rd.GetBoolean(11)};
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
         }

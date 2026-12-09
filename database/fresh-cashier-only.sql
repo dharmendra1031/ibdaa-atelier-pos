@@ -20,7 +20,7 @@ IF COL_LENGTH(N'dbo.Products',N'ProductionMinutes') IS NULL
 BEGIN TRY
  BEGIN TRANSACTION;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -28,6 +28,7 @@ BEGIN
  THROW 52501,''Invalid booking'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&14)=14)
  THROW 52502,''Permission required'',1;
+ IF @optionsLine IS NOT NULL AND (@scheduleOnly<>1 OR @optionsLine NOT BETWEEN 0 AND 19) THROW 52501,''Invalid tailor options request'',1;
  IF @scheduleOnly IS NULL OR (@scheduleOnly=1 AND (ISNULL(@preview,0)<>1 OR @confirmedQuote IS NOT NULL OR @checkoutHash IS NOT NULL)) THROW 52501,''Schedule estimate is read-only'',1;
  SET @webRef=NULLIF(LTRIM(RTRIM(@webRef)),'''');SET @notes=NULLIF(LTRIM(RTRIM(@notes)),N'''');
  IF @channel IS NULL OR @channel NOT IN(1,2,3) OR @fulfillment IS NULL OR @fulfillment NOT IN(1,2) OR (@scheduleOnly=0 AND ((@channel<>3 AND @webRef IS NOT NULL) OR (@channel=3 AND @webRef IS NULL)
@@ -46,6 +47,8 @@ BEGIN
  SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
  IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127
  THROW 52504,''Configure the working calendar first'',1;
+ DECLARE @automatic bit=CASE WHEN JSON_VALUE(@settings,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END;
+ IF @automatic=0 AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
  DECLARE @holidays nvarchar(max)=JSON_QUERY(@settings,''$.holidays'');
  IF @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)
  THROW 52504,''Calendar format not supported'',1;
@@ -76,11 +79,14 @@ BEGIN
    IF (@mask & @daybit)<>0 AND NOT EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date) SET @elapsed+=1;
  END;
  SET @baseline=@date;
- DECLARE @lines TABLE(n int PRIMARY KEY,product int,qty int,sizeId int NULL,colourId int NULL,quoted decimal(18,3),measurements nvarchar(max));
- INSERT @lines SELECT CONVERT(int,j.[key]),x.productId,x.quantity,x.sizeId,x.colourId,x.quotedPrice,x.measurements FROM OPENJSON(@payload) j
- CROSS APPLY OPENJSON(j.[value]) WITH(productId int,quantity int,sizeId int,colourId int,quotedPrice decimal(18,3),measurements nvarchar(max) AS JSON) x;
+ DECLARE @lines TABLE(n int PRIMARY KEY,product int,qty int,sizeId int NULL,colourId int NULL,quoted decimal(18,3),measurements nvarchar(max),chosenTailor int NULL);
+ INSERT @lines SELECT CONVERT(int,j.[key]),x.productId,x.quantity,x.sizeId,x.colourId,x.quotedPrice,x.measurements,x.tailorId FROM OPENJSON(@payload) j
+ CROSS APPLY OPENJSON(j.[value]) WITH(productId int,quantity int,sizeId int,colourId int,quotedPrice decimal(18,3),measurements nvarchar(max) AS JSON,tailorId int) x;
  IF (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
  THROW 52501,''Invalid cart'',1;
+ IF @automatic=1 AND EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NOT NULL) THROW 52501,''Automatic assignment enabled'',1;
+ IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NULL AND (@optionsLine IS NULL OR n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
+ IF @optionsLine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM @lines WHERE n=@optionsLine) THROW 52501,''Invalid tailor options request'',1;
  IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
  WHERE p.ProductId IS NULL OR p.ProductType NOT IN(2,3) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
  OR (p.ProductType=3 AND (l.sizeId IS NOT NULL OR l.colourId IS NOT NULL))
@@ -127,29 +133,30 @@ BEGIN
  -- Refresh locked calendar/capacity, never interpret an unknown leave schema as available.
  UPDATE t SET cap=u.DailyWorkMinutes,offMask=u.WeeklyOffMask,leave=u.LeaveJson FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id;
  DELETE t FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id WHERE u.IsActive=0 OR u.Role<>5 OR (u.PermissionMask&24576)<>24576 OR t.cap IS NULL OR t.cap<=0 OR (t.leave IS NOT NULL AND (LEFT(LTRIM(t.leave),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(t.leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)));
- DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date;
+ DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date,@chosen int,@firstFree int;
  DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @best TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @schedule TABLE(n int PRIMARY KEY,tailor int NULL,work int NULL,due date NOT NULL);
+ DECLARE @candidates TABLE(n int,id int,firstDay date,available int,required int,due date,PRIMARY KEY(n,id));
  DECLARE @planned TABLE(n int,tailor int,day date,minutes smallint,PRIMARY KEY(n,day));
  WHILE @n<(SELECT COUNT(*) FROM @lines)
  BEGIN
-   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId FROM @lines WHERE n=@n;
+   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId,@chosen=chosenTailor FROM @lines WHERE n=@n;
    SELECT @category=CategoryId,@type=ProductType,@estimated=ProductionMinutes FROM dbo.Products WHERE ProductId=@product;
    SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @due=@baseline;
    DELETE @best;
    IF @type IN(2,3)
    BEGIN
      DECLARE eligible CURSOR LOCAL FAST_FORWARD FOR SELECT t.id,t.cap,t.offMask,t.leave,COALESCE(s.MinutesPerPiece,@estimated)*@qty
-       FROM @tailors t JOIN dbo.TailorSkills s ON s.TailorId=t.id AND s.CategoryId=@category AND s.IsActive=1 ORDER BY t.id;
+       FROM @tailors t JOIN dbo.TailorSkills s ON s.TailorId=t.id AND s.CategoryId=@category AND s.IsActive=1 WHERE @chosen IS NULL OR t.id=@chosen OR (@automatic=0 AND @optionsLine=@n) ORDER BY t.id;
      OPEN eligible;FETCH NEXT FROM eligible INTO @candidate,@cap,@off,@leave,@work;
      WHILE @@FETCH_STATUS=0
      BEGIN
        DELETE @trial;
-       SET @remaining=@work;SET @date=@today;
+       SET @remaining=@work;SET @date=@today;SET @firstFree=NULL;
        IF @remaining>0
        BEGIN
-         WHILE @remaining>0 AND DATEDIFF(day,@today,@date)<180 AND (@finish IS NULL OR @date<@finish)
+         WHILE @remaining>0 AND DATEDIFF(day,@today,@date)<180 AND ((@automatic=0 AND @optionsLine=@n) OR @finish IS NULL OR @date<@finish)
          BEGIN
            SET @date=DATEADD(day,1,@date);
            SET @daybit=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
@@ -159,10 +166,11 @@ BEGIN
              SELECT @used=COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WHERE TailorId=@candidate AND WorkDate=@date AND Status IN(1,2);
              SELECT @used+=COALESCE(SUM(CONVERT(int,minutes)),0) FROM @planned WHERE tailor=@candidate AND day=@date;
              SET @take=CASE WHEN @cap-@used<@remaining THEN @cap-@used ELSE @remaining END;
-             IF @take>0 BEGIN INSERT @trial VALUES(@date,@take);SET @remaining-=@take;END;
+             IF @take>0 BEGIN IF @firstFree IS NULL SET @firstFree=@cap-@used;INSERT @trial VALUES(@date,@take);SET @remaining-=@take;END;
            END;
          END;
-         IF @remaining=0 AND (@finish IS NULL OR @date<@finish)
+         IF @remaining=0 AND @automatic=0 AND @optionsLine=@n INSERT @candidates SELECT @n,@candidate,MIN(day),@firstFree,@work,CASE WHEN @date>@baseline THEN @date ELSE @baseline END FROM @trial;
+         IF @remaining=0 AND (@chosen IS NULL OR @chosen=@candidate) AND (@finish IS NULL OR @date<@finish)
          BEGIN
            SET @finish=@date;SET @tailor=@candidate;SET @bestWork=@work;
            DELETE @best;INSERT @best SELECT day,minutes FROM @trial;
@@ -180,10 +188,11 @@ BEGIN
    SET @n+=1;
  END;
  DECLARE @lineDates nvarchar(max)=(SELECT s.n AS lineIndex,CONVERT(char(10),s.due,23) AS deliveryDate,s.tailor AS tailorId,u.Name AS tailorName,u.NameAr AS tailorNameAr FROM @schedule s LEFT JOIN dbo.Users u ON u.UserId=s.tailor ORDER BY s.n FOR JSON PATH);
+ DECLARE @candidateJson nvarchar(max)=(SELECT c.n AS lineIndex,c.id AS tailorId,u.Name AS tailorName,u.NameAr AS tailorNameAr,CONVERT(char(10),c.firstDay,23) AS firstWorkDate,c.available AS availableMinutes,c.required AS requiredMinutes,CONVERT(char(10),c.due,23) AS deliveryDate FROM @candidates c JOIN dbo.Users u ON u.UserId=c.id ORDER BY c.due,c.id FOR JSON PATH);
  DECLARE @quote varchar(64)=CONVERT(varchar(64),HASHBYTES(''SHA2_256'',CONCAT(CONVERT(varchar(64),@fingerprint,2),N''|'',@actor,N''|'',@key,N''|'',@countryCode,N''|'',@total,N''|'',CONVERT(char(10),@orderDue,23),N''|'',@lineDates,N''|'',@address)),2);
  IF @preview=1
  BEGIN
-   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping;
+   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,@candidateJson;
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,''Delivery quote requires fresh confirmation'',1;
@@ -322,11 +331,17 @@ END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShopSetup
  @actor int,@version int,@operation tinyint=0,@expected varbinary(8)=NULL,
- @store varchar(20)=NULL,@brand nvarchar(max)=NULL,@paymentMethods nvarchar(max)=NULL
+ @store varchar(20)=NULL,@brand nvarchar(max)=NULL,@paymentMethods nvarchar(max)=NULL,@automaticTailorAssignment bit=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,5,6,7) THROW 52901,''Invalid setup request'',1;
+ IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,5,6,7,8,9) THROW 52901,''Invalid setup request'',1;
+ IF @operation=9
+ BEGIN
+   IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&14)=14 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 52902,''Booking permission required'',1;
+   SELECT CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit) FROM dbo.ShopSettings WHERE SettingsId=1;
+   RETURN;
+ END;
  IF @operation=7
  BEGIN
    IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND ((PermissionMask&34)=34 OR (Role IN(1,2) AND (PermissionMask&524288)=524288)) AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
@@ -339,7 +354,7 @@ BEGIN
  IF @operation=0
  BEGIN
    SELECT StoreCode,CONVERT(binary(8),RowVersion),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.calendarConfirmed'')=''true'' THEN 1 ELSE 0 END AS bit),
-   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}'')
+   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}''),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit)
    FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
@@ -370,6 +385,12 @@ BEGIN
      THROW 52901,''Invalid payment methods'',1;
    UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.paymentMethods'',JSON_QUERY(@paymentMethods)) WHERE SettingsId=1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.PaymentMethods'',(SELECT JSON_QUERY(@settings,''$.paymentMethods'') AS oldMethods,JSON_QUERY(@paymentMethods) AS newMethods FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ END
+ ELSE IF @operation=8
+ BEGIN
+   IF @automaticTailorAssignment IS NULL THROW 52901,''Invalid tailor assignment setting'',1;
+   UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.automaticTailorAssignment'',@automaticTailorAssignment) WHERE SettingsId=1;
+   INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.TailorAssignment'',(SELECT @automaticTailorAssignment AS automatic FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  END
 END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshDeliverySettings
