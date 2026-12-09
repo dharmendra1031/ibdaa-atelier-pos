@@ -378,11 +378,15 @@ with sync_playwright() as pw:
     order_row = cashier_tab.locator(f'[data-register-invoice="{invoice}"]')
     expect(order_row.locator("[data-urgent-open]")).to_have_count(0)
     order_list_url = cashier_tab.url
-    with cashier_ctx.expect_event("request", predicate=lambda r: "/pos/receipt-pdf?" in r.url, timeout=30000) as list_pdf:
-        order_row.locator("[data-order-invoice-print]").click()
+    # A target=_blank link may start its first navigation before Playwright
+    # exposes the frame. Observe the new Page separately from the PDF request.
+    expect(order_row.locator("[data-order-invoice-print]")).to_have_attribute("target", "_blank")
+    with cashier_ctx.expect_page(timeout=30000) as invoice_page:
+        with cashier_ctx.expect_event("request", predicate=lambda r: "/pos/receipt-pdf?" in r.url, timeout=30000) as list_pdf:
+            order_row.locator("[data-order-invoice-print]").click()
     list_query = parse_qs(urlparse(list_pdf.value.url).query)
     assert list_query["paper"] == ["80mm"] and list_query["id"] == [str(booking_data["id"])]
-    assert list_pdf.value.frame.page != cashier_tab
+    assert invoice_page.value != cashier_tab, "Order list invoice must open in a separate tab"
     expect(cashier_tab).to_have_url(order_list_url)
     print("PASS: Order List invoice opens same RDLC in a new tab and cashier has no urgent approval action")
     assert page.goto(BASE + "/orders?search=" + invoice).status == 200
