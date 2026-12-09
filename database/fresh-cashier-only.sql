@@ -478,7 +478,8 @@ BEGIN
  SELECT @alertDays=TRY_CONVERT(int,JSON_VALUE(SettingsJson,''$.deliveryAlertDays'')) FROM dbo.ShopSettings WHERE SettingsId=1;
  IF @alertDays IS NULL OR @alertDays NOT BETWEEN 0 AND 30 SET @alertDays=2;
  DECLARE @alertEnd date=DATEADD(day,@alertDays,@today);
- DECLARE @newJobs bigint=NULL,@approaching bigint=NULL,@overdue bigint=NULL;
+ DECLARE @newJobs bigint=NULL,@approaching bigint=NULL,@overdue bigint=NULL,
+ @receivedJobs bigint=NULL,@tailoringJobs bigint=NULL,@urgentJobs bigint=NULL,@overdueJobs bigint=NULL,@dueTodayJobs bigint=NULL,@reworkJobs bigint=NULL;
  DECLARE @scope TABLE(Id bigint PRIMARY KEY);
  IF @orders=1
  INSERT @scope SELECT o.OrderId FROM dbo.Orders o
@@ -505,10 +506,20 @@ BEGIN
   END;
  END;
  IF @jobs=1
- SELECT @newJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=1 THEN 1 END),@assigned=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) THEN 1 END),@qc=COUNT_BIG(CASE WHEN i.ProductionStatus=4 THEN 1 END)
+ SELECT @newJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=1 THEN 1 END),@assigned=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) THEN 1 END),@qc=COUNT_BIG(CASE WHEN i.ProductionStatus=4 THEN 1 END),
+  @receivedJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=2 THEN 1 END),
+  @tailoringJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=3 THEN 1 END),
+  @urgentJobs=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) AND urgent.Flag=1 THEN 1 END),
+  @overdueJobs=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) AND i.DeliveryDate<@today THEN 1 END),
+  @dueTodayJobs=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) AND i.DeliveryDate=@today THEN 1 END),
+  @reworkJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=3 AND qc.Remarks=N''Production.Alteration'' AND NULLIF(JSON_VALUE(qc.ChangesJson,N''$.reason''),N'''') IS NOT NULL THEN 1 END)
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ OUTER APPLY(SELECT TOP(1) 1 AS Flag FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks=N''Order.UrgentDeliveryApproved'' ORDER BY a.LogId DESC) urgent
+ OUTER APPLY(SELECT TOP(1) a.Remarks,a.ChangesJson FROM dbo.ActivityLogs a WHERE a.OrderId=i.OrderId AND a.OrderItemId=i.OrderItemId AND a.EventType=139
+ AND a.Remarks IN(N''Production.Alteration'',N''Production.QCPassed'') AND i.ProductionStatus=3 ORDER BY a.LogId DESC) qc
  WHERE i.AssignedTailorId=@actor AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3);
- SELECT @all,@new,@open,@due,@ready,@assigned,@qc,@collection,@outstanding,@newJobs,@approaching,@overdue,@alertDays;
+ SELECT @all,@new,@open,@due,@ready,@assigned,@qc,@collection,@outstanding,@newJobs,@approaching,@overdue,@alertDays,
+ @receivedJobs,@tailoringJobs,@urgentJobs,@overdueJobs,@dueTodayJobs,@reworkJobs;
  SELECT TOP(12) o.InvoiceNumber,o.DeliveryDate,o.OrderStatus,o.SalesChannel,
  CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
  FROM @scope s JOIN dbo.Orders o ON o.OrderId=s.Id ORDER BY o.OrderId DESC;

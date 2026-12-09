@@ -55,15 +55,29 @@ else{
 </section>}
 @if(dashboard?.AssignedJobs is long assigned){
 <section class="mb-4" data-dashboard-tailor="true">
-<h2 class="h5 mb-3">@(ar?"مهامي":"My assigned work")</h2>
+<div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+<h2 class="h5 mb-0">@(ar?"مهامي":"My assigned work")</h2>
+<a asp-controller="JobCards" asp-action="Index" class="btn btn-primary" data-my-jobs-link>@(ar?"عرض أعمالي":"View my jobs")</a>
+</div>
 <div role="status" class="alert @(dashboard.NewJobs>0?"alert-warning":"alert-secondary")" data-new-job-alert="true">
 <strong data-kpi="new-jobs">@dashboard.NewJobs</strong> @(ar?"أعمال جديدة بانتظار الاستلام":"New assigned jobs awaiting receipt")
-<a asp-controller="JobCards" asp-action="Index" class="ms-2">@(ar?"عرض أعمالي":"View my jobs")</a>
 </div>
+<h3 class="h6">@(ar?"أولوية العمل":"Work priorities")</h3>
+<div class="fresh-kpi-grid mb-3">
+<div class="fresh-kpi"><small>@(ar?"متأخر":"Overdue")</small><strong data-kpi="tailor-overdue" class="@(dashboard.OverdueJobs>0?"text-danger":"")">@dashboard.OverdueJobs</strong></div>
+<div class="fresh-kpi"><small>@(ar?"مستحق اليوم":"Due today")</small><strong data-kpi="tailor-due-today">@dashboard.DueTodayJobs</strong></div>
+<div class="fresh-kpi"><small>@(ar?"عاجل":"Urgent")</small><strong data-kpi="tailor-urgent" class="@(dashboard.UrgentJobs>0?"text-warning":"")">@dashboard.UrgentJobs</strong></div>
+<div class="fresh-kpi"><small>@(ar?"تعديل مطلوب":"Alteration required")</small><strong data-kpi="tailor-rework" class="@(dashboard.ReworkJobs>0?"text-warning":"")">@dashboard.ReworkJobs</strong></div>
+</div>
+<p class="small text-secondary">@(ar?"قد يظهر العمل نفسه في أكثر من تنبيه.":"A job may appear in more than one priority count.")</p>
+<h3 class="h6">@(ar?"مراحل العمل":"Work stages")</h3>
 <div class="fresh-kpi-grid">
-<div class="fresh-kpi"><small>@(ar?"قيد العمل":"Open assigned jobs")</small><strong data-kpi="assigned">@assigned</strong></div>
+<div class="fresh-kpi"><small>@(ar?"الأعمال المفتوحة (بما فيها الجديدة)":"Open assigned jobs (including new)")</small><strong data-kpi="assigned">@assigned</strong></div>
+<div class="fresh-kpi"><small>@(ar?"مستلم":"Received")</small><strong data-kpi="tailor-received">@dashboard.ReceivedJobs</strong></div>
+<div class="fresh-kpi"><small>@(ar?"قيد الخياطة":"In tailoring")</small><strong data-kpi="tailor-in-progress">@dashboard.TailoringJobs</strong></div>
 <div class="fresh-kpi"><small>@(ar?"بانتظار الفحص":"Awaiting QC")</small><strong data-kpi="qc">@dashboard.QcJobs</strong></div>
 </div></section>}
+@if(Model.Role!=FreshRole.Tailor){
 <h2 class="h5 mb-3">@(ar?"العمليات اليومية":"Daily operations")</h2>
 <div class="fresh-dashboard-grid">
 @if(FreshProductService.CanBook(Model)){
@@ -79,6 +93,7 @@ else{
 @if(FreshProductService.CanManageSettings(Model)){
 <a class="fresh-module-card" asp-controller="Products" asp-action="ShopProfile"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"بيانات المتجر والإيصال":"Store profile and receipt details")</small></a>}
 </div>
+}
 
 @if(dashboard?.TodayOrders is not null){
 <section class="card p-3 mt-4">

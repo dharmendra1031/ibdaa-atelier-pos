@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshDashboardOrder(string Invoice,DateTime Due,byte Status,byte Channel,bool Ready);
-public sealed record FreshDashboard(bool AllOrders,long? TodayOrders,long? OpenOrders,long? DueOrders,long? ReadyOrders,long? AssignedJobs,long? QcJobs,decimal? TodayNetCollection,decimal? Outstanding,IReadOnlyList<FreshDashboardOrder> Recent,long? NewJobs,long? Approaching,long? Overdue,IReadOnlyList<FreshDashboardOrder> DueAlerts,int AlertDays);
+public sealed record FreshDashboard(bool AllOrders,long? TodayOrders,long? OpenOrders,long? DueOrders,long? ReadyOrders,long? AssignedJobs,long? QcJobs,decimal? TodayNetCollection,decimal? Outstanding,IReadOnlyList<FreshDashboardOrder> Recent,long? NewJobs,long? Approaching,long? Overdue,IReadOnlyList<FreshDashboardOrder> DueAlerts,int AlertDays,long? ReceivedJobs=null,long? TailoringJobs=null,long? UrgentJobs=null,long? OverdueJobs=null,long? DueTodayJobs=null,long? ReworkJobs=null);
 
 public sealed partial class FreshProductService
 {
@@ -25,7 +25,7 @@ public sealed partial class FreshProductService
                 if(!await reader.ReadAsync(ct))throw new InvalidOperationException("Missing dashboard summary.");
                 long? Count(int i)=>reader.IsDBNull(i)?null:reader.GetInt64(i);
                 decimal? Money(int i)=>reader.IsDBNull(i)?null:reader.GetDecimal(i);
-                result=new(reader.GetBoolean(0),Count(1),Count(2),Count(3),Count(4),Count(5),Count(6),Money(7),Money(8),rows,Count(9),Count(10),Count(11),alerts,reader.GetInt32(12));
+                result=new(reader.GetBoolean(0),Count(1),Count(2),Count(3),Count(4),Count(5),Count(6),Money(7),Money(8),rows,Count(9),Count(10),Count(11),alerts,reader.GetInt32(12),Count(13),Count(14),Count(15),Count(16),Count(17),Count(18));
                 await reader.NextResultAsync(ct);
                 while(await reader.ReadAsync(ct))rows.Add(new(reader.GetString(0),reader.GetDateTime(1),reader.GetByte(2),reader.GetByte(3),reader.GetBoolean(4)));
                 await reader.NextResultAsync(ct);

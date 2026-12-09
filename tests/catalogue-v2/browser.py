@@ -371,7 +371,15 @@ with sync_playwright() as pw:
     print("PASS: real Cashier POS single confirmation, saved payment, no extra popup, separate invoice request and unchanged POS route")
 
     tailor_ctx, tailor_tab = role_session("ci-tailor-edited")
-    assert tailor_tab.goto(BASE + "/production").status == 200
+    assert tailor_tab.goto(BASE + "/dashboard").status == 200
+    expect(tailor_tab.locator("[data-dashboard-tailor]")).to_be_visible()
+    for key in ("new-jobs", "assigned", "qc", "tailor-received", "tailor-in-progress", "tailor-urgent", "tailor-overdue", "tailor-due-today", "tailor-rework"):
+        expect(tailor_tab.locator(f'[data-kpi="{key}"]')).to_be_visible()
+    expect(tailor_tab.locator("[data-dashboard-orders]")).to_have_count(0)
+    expect(tailor_tab.locator('[data-kpi="collection"], [data-kpi="outstanding"]')).to_have_count(0)
+    rework_before=int(tailor_tab.locator('[data-kpi="tailor-rework"]').inner_text())
+    tailor_tab.locator("[data-my-jobs-link]").click()
+    expect(tailor_tab).to_have_url(BASE + "/production")
     row = tailor_tab.locator("tr[data-job-invoice]").filter(has_text=invoice)
     expect(row).to_have_count(1)
     tailor_tab.locator("#job-search").fill("CI-NO-MATCHING-JOB-999")
@@ -410,6 +418,14 @@ with sync_playwright() as pw:
     cashier_tab.locator("#qc-reason").fill("CI browser sleeve correction")
     cashier_tab.locator("form[data-qc] button[value=false]").click()
     expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "3")
+    assert tailor_tab.goto(BASE + "/dashboard").status == 200
+    expect(tailor_tab.locator('[data-kpi="tailor-rework"]')).to_have_text(str(rework_before+1))
+    tailor_tab.locator('button.language-button[value="ar-KW"]').click()
+    expect(tailor_tab.locator("html")).to_have_attribute("dir", "rtl")
+    assert tailor_tab.goto(BASE + "/dashboard").status == 200
+    expect(tailor_tab.locator("[data-dashboard-tailor]")).to_contain_text("تعديل مطلوب")
+    expect(tailor_tab.locator('[data-kpi="tailor-rework"]')).to_have_text(str(rework_before+1))
+    tailor_tab.locator('button.language-button[value="en-US"]').click()
     assert tailor_tab.goto(BASE + "/production").status == 200
     expect(row.locator("[data-rework-job]")).to_have_text("Alteration required")
     row.get_by_role("link", name="Job card", exact=True).click()
@@ -430,6 +446,9 @@ with sync_playwright() as pw:
     assert tailor_tab.goto(job_url).status == 200
     expect(tailor_tab.locator("[data-alteration-instructions]")).to_have_count(0)
     expect(tailor_tab.locator("[data-job-guidance]")).to_have_text("Work completed — QC passed.")
+    assert tailor_tab.goto(BASE + "/dashboard").status == 200
+    expect(tailor_tab.locator('[data-kpi="tailor-rework"]')).to_have_text(str(rework_before))
+    print("PASS: tailor dashboard counters, RTL, assigned rework notification and clearance after QC")
     print("PASS: tailor sees QC rework in English and Arabic, resubmits and sees work completed after QC")
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
     assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
