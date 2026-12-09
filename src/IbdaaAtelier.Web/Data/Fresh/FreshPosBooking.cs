@@ -25,11 +25,13 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
+        if(scheduleOnly&&(!preview||confirmedQuote is not null||payment is not null||secondPayment is not null))throw new ArgumentException("Schedule estimate is read-only.");
+        if(scheduleOnly){websiteRef=area=block=street=house=notes=null;savedAddress=false;}
         if(payment is not null)
         {
             if(preview||payment.Key==key)throw new ArgumentException("Invalid checkout payment request.");
@@ -44,10 +46,10 @@ public sealed partial class FreshProductService
         websiteRef=websiteRef?.Trim();notes=notes?.Trim();
         if(string.IsNullOrEmpty(websiteRef))websiteRef=null;
         if(string.IsNullOrEmpty(notes))notes=null;
-        if(channel is <1 or >3||fulfillment is <1 or >2||(channel==3?websiteRef is null:websiteRef is not null)||websiteRef?.Length>100||websiteRef?.Any(c=>c<32||c>126)==true||notes?.Length>500)
+        if(channel is <1 or >3||fulfillment is <1 or >2||(!scheduleOnly&&(channel==3?websiteRef is null:websiteRef is not null))||websiteRef?.Length>100||websiteRef?.Any(c=>c<32||c>126)==true||notes?.Length>500)
             throw new ArgumentException("Invalid sales channel or website reference.");
         string? address=null;
-        if(fulfillment==2&&!savedAddress)
+        if(!scheduleOnly&&fulfillment==2&&!savedAddress)
         {
             var fields=new[]{area,block,street,house};
             if(fields.Any(x=>string.IsNullOrWhiteSpace(x)||x.Length>150))throw new ArgumentException("Shipping requires area, block, street and house.");
@@ -80,6 +82,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@notes",SqlDbType.NVarChar,500).Value=(object?)notes??DBNull.Value;
             cmd.Parameters.Add("@savedAddress",SqlDbType.Bit).Value=savedAddress;
             cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
+            cmd.Parameters.Add("@scheduleOnly",SqlDbType.Bit).Value=scheduleOnly;
             cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
             // Keep the delivery quote independent of payment, but bind committed booking retries to the exact payment.
             cmd.Parameters.Add("@checkoutHash",SqlDbType.Binary,32).Value=payment is null?DBNull.Value:

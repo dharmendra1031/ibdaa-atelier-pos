@@ -347,6 +347,13 @@ var closed=(await pos.RegisterAsync(cashier,0,null,null,null,ct))!;
 Check(closed.ClosedUtc is not null&&closed.Expected==27m&&closed.Counted==26m,"V2 register close retains shortage and retry is safe");
 await Reject<UnauthorizedAccessException>(()=>pos.RegisterAsync(currentTailor,0,null,null,null,ct),"Tailor cannot view register");
 
+var estimateKey=Guid.NewGuid();
+var estimate=await pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,preview:true,scheduleOnly:true);
+Check(estimate.Id==0&&estimate.Quote==""&&estimate.LineDates?.Length==1&&estimate.ShippingCharge==5m,"GCC schedule estimate works before website reference and address confirmation");
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,scheduleOnly:true),"Schedule-only request cannot commit");
+await Reject<FreshBookingQuoteException>(()=>pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,websiteRef:"CI-ESTIMATE",savedAddress:true,confirmedQuote:estimate.Quote),"Schedule estimate cannot authorize real booking");
+var localEstimate=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],alterationCart,ct,fulfillment:2,preview:true,scheduleOnly:true);
+Check(localEstimate.Id==0&&localEstimate.Quote==""&&localEstimate.LineDates?.Length==1,"Kuwait schedule estimate works before delivery address");
 var webKey=Guid.NewGuid();
 foreach(var invalidChannel in new byte[]{1,2})
     await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],alterationCart,ct,channel:invalidChannel,fulfillment:2,savedAddress:true,preview:true),"GCC booking rejects non-Website channel");

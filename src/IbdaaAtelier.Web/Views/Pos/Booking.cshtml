@@ -30,6 +30,7 @@
 <div class="fresh-item-content">
 <p id="item-loading" role="status" class="small mb-2"></p>
 <div id="item-fields"></div>
+<section class="border-top pt-2 mt-2" aria-live="polite"><h3 class="h6">@(ar?"الخياط والتسليم":"Tailor & delivery")</h3><p id="item-schedule" class="small mb-0" style="white-space:pre-line">—</p></section>
 </div>
 <footer class="fresh-item-footer">
 <p id="item-error" class="small text-danger mb-2" role="alert" style="white-space:pre-wrap"></p>
@@ -60,9 +61,9 @@
 </div>
 </div>
 <div class="d-flex justify-content-between align-items-center gap-2 mt-2"><h2 class="h5 mb-0">@(ar?"السلة":"Order cart")</h2><span id="cart-count" class="small text-secondary"></span></div>
-<div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
-<div class="fresh-checkout-footer"><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
-<p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span></p>
+<div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"التسليم":"Delivery")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
+<div class="fresh-checkout-footer"><div class="small d-flex justify-content-between"><span>@(ar?"المجموع الفرعي":"Subtotal")</span><span id="cart-subtotal" dir="ltr">0.000</span></div><div class="small d-flex justify-content-between"><span>@(ar?"رسوم التوصيل":"Delivery charge")</span><span id="cart-shipping" dir="ltr">0.000</span></div><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
+<p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span> <small id="cart-estimate-label" class="text-secondary"></small></p>
 <button type="button" id="open-order-details" aria-controls="order-details-panel" aria-expanded="false" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Delivery details")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>

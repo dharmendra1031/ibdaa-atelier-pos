@@ -20,7 +20,7 @@ IF COL_LENGTH(N'dbo.Products',N'ProductionMinutes') IS NULL
 BEGIN TRY
  BEGIN TRANSACTION;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
@@ -28,9 +28,10 @@ BEGIN
  THROW 52501,''Invalid booking'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&14)=14)
  THROW 52502,''Permission required'',1;
+ IF @scheduleOnly IS NULL OR (@scheduleOnly=1 AND (ISNULL(@preview,0)<>1 OR @confirmedQuote IS NOT NULL OR @checkoutHash IS NOT NULL)) THROW 52501,''Schedule estimate is read-only'',1;
  SET @webRef=NULLIF(LTRIM(RTRIM(@webRef)),'''');SET @notes=NULLIF(LTRIM(RTRIM(@notes)),N'''');
- IF @channel IS NULL OR @channel NOT IN(1,2,3) OR @fulfillment IS NULL OR @fulfillment NOT IN(1,2) OR (@channel<>3 AND @webRef IS NOT NULL) OR (@channel=3 AND @webRef IS NULL)
- OR @savedAddress IS NULL OR (@fulfillment=1 AND (@address IS NOT NULL OR @savedAddress=1)) OR (@fulfillment=2 AND ((@savedAddress=0 AND (@address IS NULL OR ISJSON(@address)<>1 OR LEFT(@address,1)<>''{'')) OR (@savedAddress=1 AND @address IS NOT NULL))) THROW 52501,''Invalid order channel or fulfillment'',1;
+ IF @channel IS NULL OR @channel NOT IN(1,2,3) OR @fulfillment IS NULL OR @fulfillment NOT IN(1,2) OR (@scheduleOnly=0 AND ((@channel<>3 AND @webRef IS NOT NULL) OR (@channel=3 AND @webRef IS NULL)
+ OR @savedAddress IS NULL OR (@fulfillment=1 AND (@address IS NOT NULL OR @savedAddress=1)) OR (@fulfillment=2 AND ((@savedAddress=0 AND (@address IS NULL OR ISJSON(@address)<>1 OR LEFT(@address,1)<>''{'')) OR (@savedAddress=1 AND @address IS NOT NULL))))) THROW 52501,''Invalid order channel or fulfillment'',1;
  DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',CONCAT(@customer,N''|'',@actor,N''|'',@payload,CASE WHEN @channel=1 AND @fulfillment=1 AND @notes IS NULL THEN N'''' ELSE CONCAT(N''|'',@channel,N''|'',@fulfillment,N''|'',(SELECT @webRef AS webRef,@address AS address,@notes AS notes,CASE WHEN @savedAddress=1 THEN 1 END AS savedAddress FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)) END)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),@order bigint;
  DECLARE @requestFingerprint binary(32)=CASE WHEN @checkoutHash IS NULL THEN @fingerprint ELSE HASHBYTES(''SHA2_256'',@fingerprint+@checkoutHash) END;
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
@@ -55,8 +56,8 @@ BEGIN
  IF @fulfillment=1 AND @countryCode<>''KW'' THROW 52504,''GCC customer requires delivery shipping'',1;
  IF @channel<>3 AND @countryCode<>''KW'' THROW 52504,''GCC customer requires Website channel'',1;
  IF @fulfillment=2 AND @shipping IS NULL THROW 52504,''Country shipping charge not configured'',1;
- IF @fulfillment=2 AND @countryCode=''KW'' AND (@savedAddress=1 OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.area''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.block''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.street''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.house''))),'''') IS NULL) THROW 52501,''Kuwait shipping requires area, block, street and house'',1;
- IF @fulfillment=2 AND @countryCode<>''KW''
+ IF @scheduleOnly=0 AND @fulfillment=2 AND @countryCode=''KW'' AND (@savedAddress=1 OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.area''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.block''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.street''))),'''') IS NULL OR NULLIF(LTRIM(RTRIM(JSON_VALUE(@address,''$.house''))),'''') IS NULL) THROW 52501,''Kuwait shipping requires area, block, street and house'',1;
+ IF @scheduleOnly=0 AND @fulfillment=2 AND @countryCode<>''KW''
  BEGIN
   IF @savedAddress<>1 OR @customerAddress IS NULL OR ISJSON(@customerAddress)<>1 OR EXISTS(SELECT 1 FROM (VALUES(''$.city''),(''$.district''),(''$.street''),(''$.buildingNumber'')) a(path) WHERE NULLIF(LTRIM(RTRIM(JSON_VALUE(@customerAddress,a.path))),'''') IS NULL) THROW 52501,''Complete the GCC customer address first'',1;
   IF @countryCode=''SA'' AND (COALESCE(JSON_VALUE(@customerAddress,''$.buildingNumber''),'''') COLLATE Latin1_General_100_BIN2 NOT LIKE ''[0-9][0-9][0-9][0-9]'' OR COALESCE(JSON_VALUE(@customerAddress,''$.postalCode''),'''') COLLATE Latin1_General_100_BIN2 NOT LIKE ''[0-9][0-9][0-9][0-9][0-9]'' OR COALESCE(JSON_VALUE(@customerAddress,''$.additionalNumber''),'''') COLLATE Latin1_General_100_BIN2 NOT LIKE ''[0-9][0-9][0-9][0-9]'' OR COALESCE(JSON_VALUE(@customerAddress,''$.shortAddress''),'''') COLLATE Latin1_General_100_BIN2 NOT LIKE ''[A-Z][A-Z][A-Z][A-Z][0-9][0-9][0-9][0-9]'') THROW 52501,''Saudi National Address invalid'',1;
@@ -64,7 +65,7 @@ BEGIN
   SET @address=@customerAddress;
  END;
  IF @fulfillment=1 SET @shipping=0;
- IF @webRef IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE WebsiteOrderRef=@webRef) THROW 52503,''Website order already booked'',1;
+ IF @scheduleOnly=0 AND @webRef IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE WebsiteOrderRef=@webRef) THROW 52503,''Website order already booked'',1;
  DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@date date,@daybit int,@baseline date,@elapsed int=0;
  SET @date=@today;
  WHILE @elapsed<@days
@@ -182,7 +183,7 @@ BEGIN
  DECLARE @quote varchar(64)=CONVERT(varchar(64),HASHBYTES(''SHA2_256'',CONCAT(CONVERT(varchar(64),@fingerprint,2),N''|'',@actor,N''|'',@key,N''|'',@countryCode,N''|'',@total,N''|'',CONVERT(char(10),@orderDue,23),N''|'',@lineDates,N''|'',@address)),2);
  IF @preview=1
  BEGIN
-   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),@quote,@lineDates,@subtotal,@shipping;
+   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping;
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,''Delivery quote requires fresh confirmation'',1;

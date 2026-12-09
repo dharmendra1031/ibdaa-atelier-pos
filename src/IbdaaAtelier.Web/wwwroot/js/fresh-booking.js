@@ -30,17 +30,32 @@
    if(line.measurements.length)details.push(t('Measurements: ','القياسات: ')+line.measurements.length);
 
    if(details.length){const note=document.createElement('div');note.className='small text-secondary';note.textContent=details.join(' · ');tr.cells[0].append(note);}
+   const dateCell=document.createElement('td');dateCell.dataset.lineDelivery=String(i);dateCell.className='small';tr.insertBefore(dateCell,tr.cells[2]);
    const td=document.createElement('td');
    const edit=document.createElement('button');edit.type='button';edit.className='btn btn-sm btn-outline-primary me-1';edit.textContent=t('Edit','تعديل');edit.disabled=busy||completed||uncertain;edit.onclick=()=>editLine(i);
    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent=t('Remove','حذف');remove.disabled=busy||completed||uncertain;remove.onclick=()=>{cart.splice(i,1);invalidateQuote();drawCart();};
    td.append(edit,remove);tr.append(td);body.append(tr);
   });
-  el('cart-total').textContent=(total/1000).toFixed(3);scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
+  el('cart-subtotal').textContent=(total/1000).toFixed(3);refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
  }
  const channel=el('order-channel'),fulfillment=el('order-fulfillment');
- let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, quoteSignature=null, bookedOrder=null, receiptTab=null;
+ let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, cartEstimate=null, quoteSignature=null, bookedOrder=null, receiptTab=null;
+ function refreshCartSchedule(){
+  const data=quoteData||cartEstimate;
+  for(const cell of el('cart-lines').querySelectorAll('[data-line-delivery]')){
+   const line=data?.lineDates?.find(x=>x.lineIndex===Number(cell.dataset.lineDelivery));
+   cell.textContent=line?line.deliveryDate:'—';
+   if(line?.tailorId){const note=document.createElement('small');note.className='d-block text-secondary';note.textContent=ar?(line.tailorNameAr||line.tailorName):line.tailorName;cell.append(note);}
+  }
+  const subtotal=cart.reduce((sum,line)=>sum+Math.round(line.quotedPrice*1000)*line.quantity,0)/1000;
+  el('cart-subtotal').textContent=Number(data?.subtotal??subtotal).toFixed(3);
+  const shipping=data?.shippingCharge??(!cart.length||fulfillment.value==='1'?0:null);
+  el('cart-shipping').textContent=shipping===null?'—':Number(shipping).toFixed(3);
+  el('cart-total').textContent=data?Number(data.grandTotal).toFixed(3):shipping===null?'—':subtotal.toFixed(3);
+  el('cart-estimate-label').textContent=cartEstimate&&!quoteData?t('(estimate)','(تقديري)'):'';
+ }
  function invalidateQuote(){
-  quote=null;quoteData=null;quoteSignature=null;quoteVersion++;clearTimeout(quoteTimer);el('delivery-quote').hidden=true;
+  quote=null;quoteData=null;cartEstimate=null;quoteSignature=null;refreshCartSchedule();quoteVersion++;clearTimeout(quoteTimer);el('delivery-quote').hidden=true;
   if(el('delivery-quote-dialog').open&&!busy&&!uncertain)el('delivery-quote-dialog').close();
   el('cart-delivery-date').textContent=!cart.length?'—':!customer.value||!channel.value?t('Select customer and channel','اختر العميل وقناة البيع'):t('Calculating…','جار الحساب…');
   if(cart.length&&customer.value&&channel.value&&!busy&&!completed&&!uncertain)quoteTimer=setTimeout(()=>requestQuote(false),150);
@@ -224,7 +239,36 @@
  field(name(m),method,methodGrid).classList.add('fresh-field-method');}
  }if(numeric.length)el('item-fields').append(methodDetails);refreshMethodSummary();updateLineTotal();sync();}
  const itemDialog=el('item-dialog');
- function clearItem(){editingLine=-1;delete el('add-line').dataset.acceptPrice;el('add-line').textContent=t('Add to cart','إضافة للسلة');++loadVersion;itemLoading=false;item=null;products.value='';for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed','false');render();}
+ let itemEstimate=null,itemEstimateSignature=null,itemScheduleTimer=null,itemScheduleAbort=null,itemScheduleVersion=0;
+ function cancelItemSchedule(){clearTimeout(itemScheduleTimer);itemScheduleAbort?.abort();itemScheduleVersion++;itemEstimate=null;itemEstimateSignature=null;}
+ function queueItemSchedule(){
+  cancelItemSchedule();
+  const status=el('item-schedule');
+  status.textContent='—';
+  if(!itemDialog.open||itemLoading||!item)return;
+  if(!customer.value){status.textContent=t('Select a customer to calculate delivery.','اختر العميل لحساب التسليم.');return;}
+  if(!el('item-form').checkValidity()||item.fields.some(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value)){
+   status.textContent=t('Complete required measurements.','أكمل القياسات المطلوبة.');return;
+  }
+  if(editingLine<0&&cart.length>=20)return;
+  const draft=[...cart];if(editingLine<0)draft.push(readItemLine());else draft[editingLine]=readItemLine();
+  const index=editingLine<0?draft.length-1:editingLine,form=scheduleForm(draft),signature=JSON.stringify(Array.from(form.entries())),version=itemScheduleVersion;
+  status.textContent=t('Calculating delivery…','جار حساب التسليم…');
+  itemScheduleTimer=setTimeout(async()=>{
+   const controller=new AbortController();itemScheduleAbort=controller;
+   try{
+    const response=await fetch(bookingForm.action,{method:'POST',body:form,credentials:'same-origin',signal:controller.signal});
+    if(version!==itemScheduleVersion||!itemDialog.open)return;
+    if(!response.ok){const detail=await response.text();if(version===itemScheduleVersion)status.textContent=response.headers.get('content-type')?.includes('text/plain')?detail:t('Delivery estimate unavailable.','موعد التسليم غير متاح.');return;}
+    const data=await response.json();if(version!==itemScheduleVersion||!itemDialog.open)return;
+    const line=data.lineDates?.find(x=>x.lineIndex===index);
+    if(data.id!==0||data.quote||!line||data.lineDates.length!==draft.length)throw Error('Invalid estimate');
+    itemEstimate=data;itemEstimateSignature=signature;
+    status.textContent=(line.tailorId?t('Suggested tailor: ','الخياط المقترح: ')+(ar?(line.tailorNameAr||line.tailorName):line.tailorName)+'\n':'')+t('Estimated delivery: ','التسليم التقديري: ')+line.deliveryDate;
+   }catch(e){if(!controller.signal.aborted&&version===itemScheduleVersion)status.textContent=t('Delivery estimate unavailable; retry by changing a field.','تعذر حساب الموعد؛ أعد المحاولة.');}
+  },300);
+ }
+ function clearItem(){cancelItemSchedule();el('item-schedule').textContent='—';editingLine=-1;delete el('add-line').dataset.acceptPrice;el('add-line').textContent=t('Add to cart','إضافة للسلة');++loadVersion;itemLoading=false;item=null;products.value='';for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed','false');render();}
  function closeItem(){if(itemDialog.open)itemDialog.close();clearItem();}
  el('close-item').onclick=closeItem;el('cancel-item').onclick=closeItem;
  itemDialog.addEventListener('cancel',e=>{e.preventDefault();closeItem();});
@@ -238,7 +282,7 @@
  if(!previous){item=null;render();}
  const controls=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#item-fields textarea')).filter(x=>!x.disabled);
  for(const control of controls)control.disabled=true;
- itemLoading=true;sync();el('item-error').textContent='';el('item-loading').textContent=t('Loading product…','جار تحميل المنتج…');
+ cancelItemSchedule();el('item-schedule').textContent='—';itemLoading=true;sync();el('item-error').textContent='';el('item-loading').textContent=t('Loading product…','جار تحميل المنتج…');
  try{
   if(!id)return;const args={id};if(size)args.sizeId=size;
   const next=await get(root.dataset.item,args);if(version!==loadVersion||!itemDialog.open)return;
@@ -251,7 +295,7 @@
  }catch(e){if(version===loadVersion){
    if(previous){const control=el('line-size');if(control)control.value=previous.sizeId||'';message(t('Size could not be changed. Previous size and entered details are preserved. Try again.','تعذر تغيير المقاس. تم الاحتفاظ بالمقاس السابق والبيانات المدخلة. أعد المحاولة.'));}
    else message(e.message);
- }}finally{if(version===loadVersion){for(const control of controls)control.disabled=false;itemLoading=false;el('item-loading').textContent='';sync();}}
+ }}finally{if(version===loadVersion){for(const control of controls)control.disabled=false;itemLoading=false;el('item-loading').textContent='';sync();queueItemSchedule();}}
  }
  function showChangedPrice(line){el('item-error').textContent=t('Price changed from ','تغير السعر من ')+Number(line.quotedPrice).toFixed(3)+' → '+Number(item.product.price).toFixed(3)+' KWD.';el('add-line').textContent=t('Accept price & update','قبول السعر والتحديث');el('add-line').dataset.acceptPrice=String(item.product.price);}
  async function editLine(index){
@@ -270,20 +314,30 @@
   for(const m of item.fields){const v=saved.get(m.id);const control=el('measurement-'+m.id);control.value=v?.value??'';control.dataset.edited='true';const method=el('method-'+m.id);if(method&&!method.disabled)method.value=v?.method??'';}
 
 
-  refreshMethodSummary();updateLineTotal();sync();
+  refreshMethodSummary();updateLineTotal();sync();queueItemSchedule();
  }
  products.onchange=openItem;
- el('item-fields').addEventListener('input',e=>{if(e.target.id?.startsWith('measurement-'))e.target.dataset.edited='true';});
+ el('item-fields').addEventListener('input',e=>{if(e.target.id?.startsWith('measurement-'))e.target.dataset.edited='true';queueItemSchedule();});
+ el('item-fields').addEventListener('change',queueItemSchedule);
  el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading)return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value);
  if(!Number.isInteger(qty)||qty<1||qty>20){message(t('Enter a quantity from 1 to 20.','أدخل كمية من ١ إلى ٢٠'));return;}
  if(item.fields.some(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value)){message(t('Select measurement method','اختر طريقة القياس'));return;}
+ if(editingLine>=0&&Number(cart[editingLine].quotedPrice)!==Number(item.product.price)&&el('add-line').dataset.acceptPrice!==String(item.product.price)){showChangedPrice(cart[editingLine]);return;}
+ const line=readItemLine(),added=editingLine<0;if(added)cart.push(line);else cart[editingLine]=line;
+ const estimate=itemEstimateSignature===JSON.stringify(Array.from(scheduleForm(cart).entries()))?itemEstimate:null;
+ closeItem();invalidateQuote();
+ if(estimate){clearTimeout(quoteTimer);cartEstimate=estimate;el('cart-delivery-date').textContent=estimate.deliveryDate;}
+ drawCart(added);};
+ function readItemLine(){
  const measurements=item.fields.map(m=>{const value=el('measurement-'+m.id).value.trim(),method=m.type===1?el('method-'+m.id)?.value:'';
  return {id:m.id,value,...(method?{method:Number(method)}:{})};}).filter(m=>m.value);
- if(editingLine>=0&&Number(cart[editingLine].quotedPrice)!==Number(item.product.price)&&el('add-line').dataset.acceptPrice!==String(item.product.price)){showChangedPrice(cart[editingLine]);return;}
- const line={productId:item.product.id,quantity:Number(el('line-qty').value),sizeId:Number(el('line-size').value)||null,colourId:Number(el('line-colour').value)||null,quotedPrice:item.product.price,measurements,label:name(item.product),displaySize:el('line-size').value?el('line-size').selectedOptions[0]?.textContent:'',displayColour:el('line-colour').value?el('line-colour').selectedOptions[0]?.textContent:''};const added=editingLine<0;if(added)cart.push(line);else cart[editingLine]=line;closeItem();invalidateQuote();drawCart(added);};
+ const line={productId:item.product.id,quantity:Number(el('line-qty').value),sizeId:Number(el('line-size').value)||null,colourId:Number(el('line-colour').value)||null,quotedPrice:item.product.price,measurements,label:name(item.product),displaySize:el('line-size').value?el('line-size').selectedOptions[0]?.textContent:'',displayColour:el('line-colour').value?el('line-colour').selectedOptions[0]?.textContent:''};
+ return line;
+ }
  const bookingForm=el('book-form');
- function payloadForm(){const form=new FormData(bookingForm);form.set('channel',channel.value);form.set('fulfillment',fulfillment.value);form.set('customerId',customer.value);form.set('payload',JSON.stringify(cart.map(({label,displaySize,displayColour,...line})=>line)));return form;}
+ function payloadForm(lines=cart){const form=new FormData(bookingForm);form.set('channel',channel.value);form.set('fulfillment',fulfillment.value);form.set('customerId',customer.value);form.set('payload',JSON.stringify(lines.map(({label,displaySize,displayColour,...line})=>line)));return form;}
+ function scheduleForm(lines=cart){const source=payloadForm(lines),form=new FormData();for(const key of ['__RequestVerificationToken','requestKey','channel','fulfillment','customerId','payload'])form.set(key,source.get(key));form.set('preview','true');form.set('scheduleOnly','true');return form;}
  const checkoutMethod=el('checkout-method'),checkoutAmount=el('checkout-amount'),checkoutTendered=el('checkout-tendered'),checkoutReference=el('checkout-reference');
  const split=el('checkout-split'),secondMethod=el('second-method'),secondAmount=el('second-amount'),secondTendered=el('second-tendered'),secondReference=el('second-reference');
  const splitActive=()=>!!split?.checked&&!!checkoutMethod.value&&checkoutMethod.value!=='0';
@@ -336,8 +390,8 @@
   if(busy||completed||uncertain||!cart.length||!customer.value||!channel.value)return;
   // Delivery preview is independent of values left in the payment popup.
   const invalidDelivery=Array.from(bookingForm.querySelectorAll('#web-reference input,#order-fulfillment,#order-details-panel input,#order-details-panel textarea')).find(x=>!x.checkValidity());
-  if(invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(open){if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);invalidDelivery.focus();}return;}
-  clearTimeout(quoteTimer);const form=payloadForm();form.set('preview','true');const signature=JSON.stringify(Array.from(form.entries()));
+  if(open&&invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(open){if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);invalidDelivery.focus();}return;}
+  clearTimeout(quoteTimer);const form=open?payloadForm():scheduleForm();form.set('preview','true');const signature=JSON.stringify(Array.from(form.entries()));
   if(open&&quote&&quoteSignature===signature){el('delivery-quote-dialog').showModal();return;}
   const version=++quoteVersion;el('cart-delivery-date').textContent=t('Calculating…','جار الحساب…');
   try{
@@ -349,10 +403,12 @@
     if(version!==quoteVersion)return;
     el('cart-delivery-date').textContent=t('Date unavailable — review order','الموعد غير متاح — راجع الطلب');message(error);return;
    }
-   const preview=await response.json(),current=payloadForm();current.set('preview','true');
+   const preview=await response.json(),current=open?payloadForm():scheduleForm();current.set('preview','true');
    if(version!==quoteVersion||signature!==JSON.stringify(Array.from(current.entries())))return;
-   if(!preview.quote||!Array.isArray(preview.lineDates)||preview.lineDates.length!==cart.length)throw Error('Invalid preview');
-   quote=preview.quote;quoteData=preview;quoteSignature=signature;el('cart-delivery-date').textContent=preview.deliveryDate;
+   if(preview.id!==0||!Array.isArray(preview.lineDates)||preview.lineDates.length!==cart.length||(open?!preview.quote:!!preview.quote))throw Error('Invalid preview');
+   el('cart-delivery-date').textContent=preview.deliveryDate;
+   if(!open){cartEstimate=preview;refreshCartSchedule();result.textContent='';return;}
+   quote=preview.quote;quoteData=preview;quoteSignature=signature;refreshCartSchedule();
    el('delivery-quote-summary').textContent=t('Order delivery: ','تسليم الطلب: ')+preview.deliveryDate+'\n'+preview.lineDates.map(x=>cart[x.lineIndex].label+': '+x.deliveryDate+' · '+(x.tailorId?(ar?(x.tailorNameAr||x.tailorName):x.tailorName):t('No tailoring required','لا يحتاج إلى خياطة'))).join('\n')+'\n'+t('Subtotal: ','المجموع الفرعي: ')+Number(preview.subtotal).toFixed(3)+' KWD\n'+t('Shipping: ','الشحن: ')+Number(preview.shippingCharge).toFixed(3)+' KWD\n'+t('Total: ','الإجمالي: ')+Number(preview.grandTotal).toFixed(3)+' KWD';
    checkoutMethod.value='';if(split)split.checked=false;presetCheckout(fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
    if(open&&!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();
