@@ -236,6 +236,52 @@ with sync_playwright() as pw:
 
     owner_ctx = ctx
 
+    # Exercise the real booked measurement form in a phone-size browser in both languages.
+    measurement_ctx, measurement_tab = role_session("ci-tailor-edited")
+    try:
+        measurement_tab.set_viewport_size({"width": 390, "height": 844})
+        assert measurement_tab.goto(BASE + "/production?search=CI-DJ&scope=1").status == 200
+        measurement_row = measurement_tab.locator('tr[data-job-invoice]').filter(has_text="CI-DJ")
+        expect(measurement_row).to_have_count(1)
+        measurement_row.get_by_role("link", name="Job card", exact=True).click()
+        measurement_url = measurement_tab.url
+        correction = measurement_tab.locator("form[data-measurement-correction]")
+        expect(correction).to_have_count(1)
+        correction.locator("..").locator("summary").click()
+        expect(correction.locator('input[name="value"]')).to_have_value("101")
+        correction.locator('input[name="value"]').fill("102.25")
+        correction.locator('input[name="reason"]').fill("CI mobile measurement correction")
+        button = correction.get_by_role("button", name="Save measurement")
+        button.scroll_into_view_if_needed()
+        assert button.evaluate("(el) => { const b=el.getBoundingClientRect(); return b.width>0 && b.left>=-1 && b.right<=innerWidth+1; }"), "Mobile save button is outside viewport"
+        with measurement_tab.expect_navigation(wait_until="domcontentloaded"):
+            button.click()
+        expect(measurement_tab.locator("[data-job-card]")).to_contain_text("102.25")
+        correction.locator("..").locator("summary").click()
+        expect(correction.locator('input[name="value"]')).to_have_value("102.25")
+        with measurement_tab.expect_navigation(wait_until="domcontentloaded"):
+            measurement_tab.locator('button.language-button[value="ar-KW"]').click()
+        assert measurement_tab.goto(measurement_url).status == 200
+        expect(measurement_tab.locator("html")).to_have_attribute("dir", "rtl")
+        correction.locator("..").locator("summary").click()
+        expect(correction.get_by_role("button", name="حفظ القياس")).to_be_visible()
+        expect(correction.locator('input[name="value"]')).to_have_value("102.25")
+        correction.locator('input[name="value"]').fill("103")
+        correction.locator('input[name="reason"]').fill("CI Arabic mobile correction")
+        with measurement_tab.expect_navigation(wait_until="domcontentloaded"):
+            correction.get_by_role("button", name="حفظ القياس").click()
+        expect(measurement_tab.locator("[data-job-card]")).to_contain_text("103")
+        # Owner may view the same corrected order but must never see edit controls.
+        owner_measurement_tab = owner_ctx.new_page()
+        try:
+            assert owner_measurement_tab.goto(measurement_url).status == 200
+            expect(owner_measurement_tab.locator("form[data-measurement-correction]")).to_have_count(0)
+        finally:
+            owner_measurement_tab.close()
+    finally:
+        measurement_ctx.close()
+    print("PASS: assigned Tailor mobile measurement save, persisted values, Arabic RTL and Owner read-only")
+
     # Test the four requested management actions before the separate website import regression.
     # The service suite creates the latest order exclusively for these browser operations.
     from decimal import Decimal

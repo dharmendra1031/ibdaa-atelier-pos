@@ -358,7 +358,7 @@ var history=(await customerService.HistoryAsync(actor,bookingCustomer,null,ct))!
 Check(history.Orders.Any(x=>x.Id==booking.Id),"V2 customer order history");
 var historyOrder=(await customerService.HistoryOrderAsync(actor,bookingCustomer,booking.Id,null,ct))!;
 var historyMeasurement=(await customerService.HistoryMeasurementsAsync(actor,bookingCustomer,booking.Id,historyOrder.Items.Single().Id,null,ct))!;
-Check(historyMeasurement.Measurements.Any(x=>x.Numeric==101m&&x.Method==2),"V2 original customer measurement history");
+Check(historyMeasurement.Measurements.Any(x=>x.Numeric==102.25m&&x.Method==2),"V2 customer order history reads corrected measurement; original retained in verified audit");
 var customerEdit=(await customerService.GetEditAsync(actor,bookingCustomer,ct))!;
 customerEdit.CountryCode="AE";customerEdit.Mobile="0509876543";customerEdit.City="Test city";customerEdit.District="Test district";
 customerEdit.Street="Test street";customerEdit.House="1234";
@@ -942,6 +942,12 @@ Console.WriteLine("V2 SETTLED ORDER CANCELLATION ACCEPTANCE PASS");
 // Dedicated last order for the four management actions in the real browser.
 var browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:false);
+// A separate numeric-measurement job for the mobile browser, before the last management fixture.
+var mobileMeasurementCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(id,1,tailoringProduct.Sizes[0].Id,tailoringProduct.Colours[0].Id,tailoringProduct.Price,[new FreshBookingMeasurement(chest.MeasurementId!.Value,"101",2)],tailorId)},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var mobileMeasurementKey=Guid.NewGuid();
+var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
+var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);
+Check((await jobs.ReadAsync(currentTailor,null,null,ct,search:mobileMeasurementOrder.InvoiceNumber)).Rows.Count==1,"Mobile measurement fixture assigned to existing tailor");
 var browserActionKey=Guid.NewGuid();
 var browserActionQuote=await pos.BookWalkInAsync(actor,browserActionKey,gccIds["KW"],manualCart,ct,preview:true);
 var browserActionFirst=decimal.Round(browserActionQuote.GrandTotal/2,3);
