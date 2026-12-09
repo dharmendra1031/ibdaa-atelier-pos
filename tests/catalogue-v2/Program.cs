@@ -673,6 +673,15 @@ await pos.ShopSetupAsync(actor,8,assignmentSetup.Version,null,ct,automaticTailor
 Check((await pos.BookWalkInAsync(actor,manualKey,gccIds["KW"],manualCart,ct,confirmedQuote:manualQuote.Quote)).Replayed,"Existing manual booking replay survives mode change");
 await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],manualCart,ct,preview:true),"Automatic mode rejects explicit tailor override");
 Console.WriteLine("V2 MANUAL TAILOR ASSIGNMENT ACCEPTANCE PASS");
+var secondTailor=await auth.AuthenticateAsync("ci-capacity-tailor",password,ct)??throw new Exception("Second tailor login failed");
+var secondJobs=(await jobs.ReadAsync(secondTailor,null,null,ct)).Rows;
+Check(secondJobs.Any(x=>x.Invoice==manualOrder.InvoiceNumber),"Second tailor can read own assigned jobs");
+var firstJob=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==atomicOrder.InvoiceNumber);
+Check(secondJobs.All(x=>x.Id!=firstJob.Id),"Second tailor cannot list another tailor's job");
+Check((await jobs.ReadAsync(secondTailor,null,null,ct,search:firstJob.Invoice)).Rows.Count==0,"Cross-tailor search remains scoped");
+await Reject<KeyNotFoundException>(()=>jobs.ReadAsync(secondTailor,firstJob.Id,null,ct),"Cross-tailor job detail and photo metadata denied");
+await Reject<KeyNotFoundException>(()=>jobs.UpdateAsync(secondTailor,firstJob.Id,firstJob.Version,2,ct),"Second tailor cannot update another tailor's job");
+Console.WriteLine("V2 CROSS-TAILOR AUTHORIZATION PASS");
 Console.WriteLine("V2 PAYMENT SETTINGS ACCEPTANCE PASS");
 
 // Verify priority and cursor with existing bookings in the disposable CI database only.

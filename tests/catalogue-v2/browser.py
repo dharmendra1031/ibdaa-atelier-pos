@@ -411,6 +411,22 @@ with sync_playwright() as pw:
     assert tailor_ctx.request.get(BASE+"/production/photo?id=9223372036854775807").status==404
     expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "1")
     print("PASS: assigned tailor reads actual reference photo without POS permissions")
+    # Use the existing second tailor fixture, not a new permission or image system.
+    other_ctx, other_tab = role_session("ci-capacity-tailor")
+    try:
+        assert other_tab.goto(BASE + "/production").status == 200
+        own_job=other_tab.locator("tr[data-job-invoice]").filter(has_text="CI-CAPACITY").first
+        expect(own_job).to_be_visible()
+        expect(other_tab.locator(f'tr[data-job-invoice="{invoice}"]')).to_have_count(0)
+        assert other_ctx.request.get(job_url).status==404
+        assert other_ctx.request.get(BASE+photo_url).status==404
+        other_tab.locator("#job-search").fill(invoice)
+        other_tab.locator("[data-job-search-form] button[type=submit]").click()
+        expect(other_tab.locator("[data-no-jobs]")).to_be_visible()
+        assert other_ctx.request.get(BASE+photo_url).status==404
+    finally:
+        other_ctx.close()
+    print("PASS: second authenticated tailor cannot search, open or fetch photo of another tailor's job")
     for stage in (2, 3, 4):
         tailor_tab.locator("form[data-production-update] button").click()
         expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", str(stage))
