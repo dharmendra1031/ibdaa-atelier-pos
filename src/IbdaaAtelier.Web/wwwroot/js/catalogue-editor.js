@@ -8,7 +8,15 @@
     const ar=document.documentElement.lang==="ar";
     const tr=(en,arabic)=>ar?arabic:en;
     const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;};
-    const section=(title)=>{const n=el("section","border rounded p-3 mb-3");n.append(el("h2","h5",title));root.append(n);return n;};
+    const expanded=new Set();
+    function panel(parent,key,title){
+        const details=el("details","mb-2");details.dataset.editorPanel=key;details.open=expanded.has(key);
+        details.append(el("summary","fw-semibold",title));parent.append(details);return details;
+    }
+    const section=(title,key=null,count=null)=>{
+        const n=el("section","border rounded p-3 mb-3");n.append(el("h2","h5",title));root.append(n);
+        return key?panel(n,key,tr("Configure","إعداد")+(count===null?"":" ("+count+")")):n;
+    };
     const grid=(parent)=>{const n=el("div","row g-2");parent.append(n);return n;};
     const wrap=(parent,title,input)=>{const n=el("label","col-12 col-md-6 col-xl-4");n.append(el("span","form-label d-block",title),input);parent.append(n);return input;};
     const input=(parent,title,obj,key,opts={})=>{
@@ -42,7 +50,12 @@
     for(const list of [form.sizes||[],form.colours||[],form.measurements])for(const item of list)keyFor(item);
     const chart=new Map();
     if(product)for(const cell of form.chart){const s=form.sizes[cell.sizeIndex],m=form.measurements[cell.measurementIndex];if(s&&m)chart.set(keyFor(s)+":"+keyFor(m),cell.value);}
-    const refresh=()=>{root.replaceChildren();render();};
+    const refresh=()=>{
+        for(const p of root.querySelectorAll("details[data-editor-panel]")) {
+            if(p.open)expanded.add(p.dataset.editorPanel);else expanded.delete(p.dataset.editorPanel);
+        }
+        root.replaceChildren();render();
+    };
     const number={type:"number",min:0,step:"1",required:true};
     const text=(maxLength,required=true)=>({maxLength,required});
     const newField=()=>({measurementId:null,code:"",name:"",nameAr:"",inputType:1,unit:"cm",methodPolicy:0,minValue:null,maxValue:null,isRequired:true,choicesJson:null,displayOrder:form.measurements.length,isActive:true});
@@ -63,7 +76,7 @@
         button(parent,tr("Remove from this form","إزالة من النموذج"),()=>{list.splice(list.indexOf(item),1);refresh();});
     }
     function renderOptions(title,list,available,colour){
-        const sec=section(title);
+        const sec=section(title,colour?"colours":"sizes",list.filter(x=>x.isActive).length);
         addPicker(sec,list,"id",available,()=>({id:null,name:"",nameAr:"",hexCode:null,displayOrder:list.length,isActive:true}),tr("Create new","إنشاء جديد"));
         for(const item of list){
             const row=el("div","border rounded p-2 mb-2");sec.append(row);const g=grid(row);
@@ -84,7 +97,7 @@
         }
     }
     function renderMeasurements(){
-        const sec=section(tr(product?"Product measurements":"Default measurements",product?"قياسات المنتج":"القياسات الافتراضية"));
+        const sec=section(tr(product?"Product measurements":"Default measurements",product?"قياسات المنتج":"القياسات الافتراضية"),product?"measurements":null,form.measurements.filter(x=>x.isActive).length);
         if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
         addPicker(sec,form.measurements,"measurementId",refs.measurements,newField,tr("New measurement","قياس جديد"));
         for(const item of form.measurements){
@@ -125,7 +138,7 @@
         }
     }
     function renderChart(){
-        const sec=section(tr("Size chart","جدول المقاسات"));
+        const sec=section(tr("Size chart","جدول المقاسات"),"chart");
         const sizes=form.sizes.filter(x=>x.isActive),fields=form.measurements.filter(x=>x.isActive&&x.inputType===1);
         if(!sizes.length||!fields.length){sec.append(el("p","text-secondary",tr("Add active sizes and numeric measurements first.","أضف مقاسات وقياسات رقمية نشطة أولاً.")));return;}
         const sc=el("div","table-responsive");sec.append(sc);const table=el("table","table table-bordered");sc.append(table);
@@ -146,22 +159,30 @@
         input(basic,tr("English name","الاسم الإنجليزي"),form,"name",text(product?200:150));
         input(basic,tr("Arabic name","الاسم العربي"),form,"nameAr",text(product?200:150));
         if(product){
-            input(basic,tr("English description","الوصف الإنجليزي"),form,"description",{area:true,maxLength:20000});
-            input(basic,tr("Arabic description","الوصف العربي"),form,"descriptionAr",{area:true,maxLength:20000});
             input(basic,tr("Price (KWD)","السعر (د.ك)"),form,"price",{type:"number",min:".001",step:".001",required:true});
-            input(basic,tr("Discount price (KWD)","سعر الخصم (د.ك)"),form,"discount",{type:"number",min:".001",step:".001"});
             input(basic,tr("Production minutes","دقائق الإنتاج"),form,"productionMinutes",{type:"number",min:1,step:1,required:form.isActive});
             if(form.type!==3){check(basic,tr("Size required","المقاس إلزامي"),form,"requireSize");check(basic,tr("Colour required","اللون إلزامي"),form,"requireColour");}
         }else input(basic,tr("Display order","الترتيب"),form,"displayOrder",number);
         check(basic,tr("Active","نشط"),form,"isActive",refresh);
+        if(product){
+            const optional=panel(basic,"optional",tr("Description & discount (optional)","الوصف والخصم (اختياري)"));optional.classList.add("col-12");
+            const fields=grid(optional);
+            input(fields,tr("English description","الوصف الإنجليزي"),form,"description",{area:true,maxLength:20000});
+            input(fields,tr("Arabic description","الوصف العربي"),form,"descriptionAr",{area:true,maxLength:20000});
+            input(fields,tr("Discount price (KWD)","سعر الخصم (د.ك)"),form,"discount",{type:"number",min:".001",step:".001"});
+        }
         if(product&&form.type!==3){renderOptions(tr("Sizes","المقاسات"),form.sizes,refs.sizes,false);renderOptions(tr("Colours","الألوان"),form.colours,refs.colours,true);}
         renderMeasurements();
         if(product&&form.type!==3)renderChart();
         if(product){
-            const sec=section(tr("Existing photos","الصور الحالية"));
+            const sec=section(tr("Existing photos","الصور الحالية"),"photos",form.images.length);
             for(const image of form.images){const row=grid(sec);const preview=el("img","img-thumbnail");preview.src="/products/gallery-image?id="+encodeURIComponent(form.id)+"&imageId="+encodeURIComponent(image.id);preview.alt=bilingual(form);preview.loading="lazy";preview.style.maxWidth="120px";preview.style.maxHeight="120px";preview.style.objectFit="contain";const previewCell=el("div","col-12");previewCell.append(preview);row.append(previewCell);input(row,tr("Display order","الترتيب"),image,"displayOrder",number);check(row,tr("Active","نشط"),image,"isActive",()=>{if(!image.isActive)image.isPrimary=false;refresh();});check(row,tr("Primary photo","الصورة الرئيسية"),image,"isPrimary",()=>{if(image.isPrimary){image.isActive=true;for(const other of form.images)if(other!==image)other.isPrimary=false;}refresh();});}
         }
     }
+    // Hidden configuration is still validated. Reveal the section before native validation focuses it.
+    host.addEventListener("invalid",event=>{
+        for(let p=event.target.closest("details");p;p=p.parentElement?.closest("details"))p.open=true;
+    },true);
     host.addEventListener("submit",event=>{
         if(product){
             form.chart=[];

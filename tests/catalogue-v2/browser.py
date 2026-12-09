@@ -17,7 +17,11 @@ with sync_playwright() as pw:
         r = page.goto(BASE + path, wait_until="domcontentloaded")
         assert r is not None and r.status == 200, path
     def section(name):
-        return page.get_by_role("heading", name=name, exact=True).locator("..")
+        sec=page.get_by_role("heading", name=name, exact=True).locator("..")
+        panel=sec.locator(":scope > details[data-editor-panel]")
+        if panel.count() and panel.get_attribute("open") is None:
+            panel.locator("summary").click()
+        return sec
     def save(path):
         page.locator("[data-editor-save]").click()
         expect(page).to_have_url(re.compile(re.escape(BASE + path) + r"(?:\?.*)?$"))
@@ -93,6 +97,8 @@ with sync_playwright() as pw:
     section("Basic details").get_by_label("English name", exact=True).fill("Browser Category Edited")
     save("/categories")
     goto("/products/create")
+    expect(page.locator('[data-editor-panel="sizes"]')).not_to_have_attribute("open", "")
+    expect(page.locator('[data-editor-panel="optional"]')).not_to_have_attribute("open", "")
     basic = section("Basic details")
     select_field(basic, "Category").select_option(label="Browser Category Edited")
     expect(section("Product measurements").get_by_label("English label", exact=True)).to_have_value("Length")
@@ -107,6 +113,14 @@ with sync_playwright() as pw:
     sizes = section("Sizes")
     sizes.locator("select").first.select_option(label="M")
     sizes.get_by_role("button", name="Add selected", exact=True).click()
+    expect(page.locator('[data-editor-panel="sizes"]')).to_have_attribute("open", "")
+    sizes.get_by_role("button", name="Create new", exact=True).click()
+    sizes.locator("summary").click()
+    expect(page.locator('[data-editor-panel="sizes"]')).not_to_have_attribute("open", "")
+    page.locator("[data-editor-save]").click()
+    expect(page.locator('[data-editor-panel="sizes"]')).to_have_attribute("open", "")
+    expect(page).to_have_url(BASE+"/products/create")
+    sizes.get_by_role("button", name="Remove from this form", exact=True).last.click()
     colours = section("Colours")
     colours.locator("select").first.select_option(label="Blue")
     colours.get_by_role("button", name="Add selected", exact=True).click()
@@ -157,7 +171,7 @@ with sync_playwright() as pw:
     expect(page.locator("#add-line")).to_be_disabled()
     page.locator("#cancel-item").click()
     assert not errors, errors
-    print("PASS: browser category create/edit, product create/edit, reusable options, category defaults, size chart, PNG upload and decoded preview")
+    print("PASS: browser category create/edit, compact product sections, hidden field validation, reusable options, category defaults, size chart, PNG upload and decoded preview")
     print("PASS: real POS product popup, size chart reload, image decode and invalid imported choice error")
     # Use separate authenticated browser sessions and real saved V2 data.
     def role_session(username):
