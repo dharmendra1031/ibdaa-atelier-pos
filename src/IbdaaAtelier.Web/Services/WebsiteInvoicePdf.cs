@@ -37,7 +37,7 @@ public static class WebsiteInvoicePdf
         var result=new StringBuilder();
         foreach(var c in s.Normalize(NormalizationForm.FormKC))
         {
-            if(char.IsWhiteSpace(c)||char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.NonSpacingMark)continue;
+            if(char.IsWhiteSpace(c)||char.GetUnicodeCategory(c) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.NonSpacingMark)continue;
             var n=char.GetNumericValue(c);
             result.Append(char.IsDigit(c)&&n>=0&&n<=9?(char)('0'+(int)n):c);
         }
@@ -127,18 +127,18 @@ public static class WebsiteInvoicePdf
                 if(measureHeader>0)colour+=" "+string.Join(" ",details.Take(measureHeader).Where(r=>r!=money[0].Row).Select(r=>r.Text(.49,1,true)));
                 colour=colour.Trim();
             }
-            var noteAt=details.FindIndex(r=>r.Compact(.49).Contains("ةظحالم"));
+            var noteAt=details.FindIndex(r=>r.Compact(.49).Contains("ةظحالم")||r.Compact(.49).Contains("📝"));
             if(measureHeader>=0)
             {
                 foreach(var row in details.Skip(measureHeader+1).Take((noteAt>=0?noteAt:details.Count)-measureHeader-1))
                 {
                     var cell=row.Compact(.49);
                     if(cell.Length==0)continue;
-                    // Read each numeric value and its label in visual order, independently of the column boundary.
-                    var matches=Regex.Matches(cell,@"(\d+(?:\.\d+)?):\)([^()]+)\((.+?)(?=\d+(?:\.\d+)?:\)|$)");
+                    // PDF text extraction can preserve or mirror the unit parentheses in RTL rows.
+                    var matches=Regex.Matches(cell,@"(\d+(?:\.\d+)?):(?:\((?<unit>[^()]+)\)|\)(?<unit>[^()]+)\()(?<name>.+?)(?=\d+(?:\.\d+)?:[()]|$)");
                     if(matches.Count==0||string.Concat(matches.Select(m=>m.Value))!=cell)throw Invalid("measurements");
                     foreach(Match m in matches)
-                        measurements.Add(new(Reverse(m.Groups[3].Value),Reverse(m.Groups[2].Value),m.Groups[1].Value));
+                        measurements.Add(new(Reverse(m.Groups["name"].Value),Reverse(m.Groups["unit"].Value),m.Groups[1].Value));
                 }
                 if(measurements.Count==0)throw Invalid("measurements");
             }

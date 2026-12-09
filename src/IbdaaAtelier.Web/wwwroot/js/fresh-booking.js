@@ -401,8 +401,28 @@
   };
   return messages[code]||t('Unable to read the PDF. Use the original website invoice and try again.','تعذر قراءة الفاتورة. استخدم فاتورة الموقع الأصلية وأعد المحاولة.');
  }
- const pdfKey=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[\s\u0640\u064b-\u065f\u0670\u200e\u200f]/g,'');
+ const pdfKey=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/ی/g,'ي').replace(/[\s\u0640\u064b-\u065f\u0670\u200e\u200f]/g,'');
  const pdfMatch=(row,value)=>[row.name,row.nameAr].some(v=>v&&pdfKey(v)===pdfKey(value));
+ async function choosePdfMatch(title,source,choices,label){
+  const events=new AbortController();
+  const form=document.createElement('form');
+  const select=document.createElement('select');
+  select.className='form-select mb-2';select.required=true;select.setAttribute('aria-label',title);
+  option(select,'',title);
+  choices.forEach((choice,index)=>option(select,String(index),label(choice)));
+  const confirm=document.createElement('button');
+  confirm.className='btn btn-primary w-100 mb-2';confirm.textContent=t('Confirm selection','تأكيد الاختيار');
+  form.append(select,confirm);
+  pdfTitle.textContent=title;pdfStatus.textContent=source;
+  pdfSpinner.hidden=true;pdfSpinner.classList.add('d-none');pdfClose.hidden=false;
+  pdfClose.before(form);select.focus();
+  try{
+   return await new Promise((resolve,reject)=>{
+    pdfDialog.addEventListener('close',()=>reject(new DOMException('Import cancelled','AbortError')),{once:true,signal:events.signal});
+    form.onsubmit=e=>{e.preventDefault();resolve(choices[Number(select.value)]);};
+   });
+  }finally{events.abort();form.remove();}
+ }
  const pdfDigits=v=>String(v??'').replace(/\D/g,'');
  pdfButton.onclick=()=>{if(channel.value==='3'&&!customerLocked()&&!cart.length){pdfFile.value='';pdfFile.click();}};
  function applyWebsitePdf(draft){
@@ -415,7 +435,7 @@
   message(t('PDF filled. Review measurements, prices, delivery charges and payment before booking.','تم تعبئة الفاتورة. راجع القياسات والأسعار ورسوم التوصيل والدفع قبل الحفظ.')+'\n'+draft.warnings.join('\n'));
  }
  async function prepareWebsitePdf(invoice){
-  // The existing catalogue is paged. Compare exact normalized names, never fuzzy-match a product.
+  // Match exact normalized names across all catalogue pages before asking the user.
   const catalogue=[];let before=null;
   for(let page=0;page<20;page++){
    const args={search:'',mode:'products'};if(before)args.before=before;
@@ -427,8 +447,12 @@
   const lines=[];
   for(const source of invoice.items){
    const matches=catalogue.filter(p=>pdfMatch(p,source.name));
-   if(matches.length!==1)throw Error(t('Product not uniquely matched: ','لم تتم مطابقة المنتج بشكل فريد: ')+source.name);
-   const product=matches[0];
+   if(!catalogue.length)throw Error(t('No active products in the catalogue.','لا توجد منتجات نشطة في الكتالوج.'));
+   const product=matches.length===1?matches[0]:await choosePdfMatch(
+    t('Select catalogue product','اختر المنتج من الكتالوج'),
+    source.name+' / '+source.size+' / '+source.price+' KWD',
+    matches.length?matches:catalogue,p=>name(p)+' / '+p.code+' / '+p.price+' KWD');
+   pdfProgress(t('Matching products and measurements…','جار مطابقة المنتجات والقياسات…'));
    let details=await get(root.dataset.item,{id:product.id});
    const sizes=details.options.filter(o=>o.type===1&&pdfMatch(o,source.size));
    if(source.size&&sizes.length!==1)throw Error(t('Size not matched: ','لم تتم مطابقة المقاس: ')+source.name+' / '+source.size);
@@ -438,7 +462,12 @@
    const measurements=[];
    for(const entry of source.measurements){
     const fields=details.fields.filter(m=>m.type===1&&pdfMatch(m,entry.name));
-    if(fields.length!==1)throw Error(t('Measurement not uniquely matched: ','لم تتم مطابقة القياس بشكل فريد: ')+source.name+' / '+entry.name);
+    if(fields.length!==1){
+     const review=source.name+' / '+entry.name+': '+entry.value+' '+entry.unit;
+     warnings.push(t('Review unmatched measurement: ','راجع القياس غير المطابق: ')+review);
+     notes.push(review);
+     continue;
+    }
     const m=fields[0];
     const cm=u=>['cm','سم','سنتيمتر'].includes(pdfKey(u));
     if(!(pdfKey(m.unit)===pdfKey(entry.unit)||cm(m.unit)&&cm(entry.unit)))throw Error(t('Review measurement unit: ','راجع وحدة القياس: ')+entry.name);
@@ -483,7 +512,7 @@
    const matches=rows.filter(r=>r.countryCode===invoice.countryCode&&pdfDigits(r.mobile).replace(/^00/,'')===full);
    if(matches.length>1)throw Error(t('Multiple matching customers. Select manually.','يوجد أكثر من عميل مطابق. اختر يدوياً.'));
    matched=matches[0];
-  }catch(e){pdfError(e.message);message(e.message);return;}
+  }catch(e){if(e.name!=='AbortError'){pdfError(e.message);message(e.message);}return;}
   finally{busy=false;pdfFile.value='';sync();}
   pdfDialog.close();
   if(channel.value!=='3'||cart.length)return;

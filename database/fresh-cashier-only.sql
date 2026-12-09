@@ -25,6 +25,24 @@ BEGIN TRY
  CONVERT(decimal(18,3),CASE WHEN f.TransactionType=4 AND original.TransactionType=1 THEN -f.Amount
  WHEN f.TransactionType IN(1,4,5) THEN f.Amount WHEN f.TransactionType IN(2,3) THEN -f.Amount ELSE 0 END) AS SignedAmount
  FROM dbo.FinancialTransactions f LEFT JOIN dbo.FinancialTransactions original ON original.TransactionId=f.ReversalOfTransactionId;';
+ -- Older shop settings store payment methods as an array with different method codes.
+ UPDATE s
+ SET SettingsJson=JSON_MODIFY(s.SettingsJson,'$.paymentMethods',JSON_QUERY((
+   SELECT ISNULL(legacy.Cash,0) AS cash,ISNULL(legacy.Knet,0) AS knet,
+          ISNULL(legacy.Card,0) AS card,CAST(0 AS bit) AS wamd,
+          ISNULL(legacy.BankTransfer,0) AS bankTransfer,ISNULL(legacy.Other,0) AS other
+   FOR JSON PATH,WITHOUT_ARRAY_WRAPPER
+ )))
+ FROM dbo.ShopSettings s
+ CROSS APPLY (
+   SELECT CAST(MAX(CASE WHEN code=1 THEN CONVERT(int,enabled) END) AS bit) AS Cash,
+          CAST(MAX(CASE WHEN code=2 THEN CONVERT(int,enabled) END) AS bit) AS Knet,
+          CAST(MAX(CASE WHEN code=3 THEN CONVERT(int,enabled) END) AS bit) AS Card,
+          CAST(MAX(CASE WHEN code=4 THEN CONVERT(int,enabled) END) AS bit) AS BankTransfer,
+          CAST(MAX(CASE WHEN code=5 THEN CONVERT(int,enabled) END) AS bit) AS Other
+   FROM OPENJSON(s.SettingsJson,'$.paymentMethods') WITH(code int,enabled bit)
+ ) legacy
+ WHERE LEFT(LTRIM(JSON_QUERY(s.SettingsJson,'$.paymentMethods')),1)=N'[';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
  @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL
 AS
