@@ -37,6 +37,20 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 <div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size??"—":r.Size??"—") · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour??"—":r.Colour??"—")</p></div>
 <div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</p></div>
 </div>
+@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } viewer && IbdaaAtelier.Web.Data.Fresh.FreshJobCardService.CanReassign(viewer) && r.OrderStatus is >=1 and <=3 && r.Status is 1 or 2){
+<section class="d-print-none border rounded p-3 mb-3">
+<h2 class="h5">@(ar?"تغيير الخياط":"Change tailor")</h2>
+@if(Model.ReassignmentTailors is {Count:>0} candidates){
+<form method="post" asp-action="Reassign" asp-antiforgery="true" data-tailor-reassign>
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<label class="d-block">@(ar?"الخياط الجديد":"New tailor")<select name="target" class="form-select" required><option value="">@(ar?"اختر الخياط":"Select tailor")</option>@foreach(var candidate in candidates){<option value="@candidate.Id">@(ar?candidate.NameAr??candidate.Name:candidate.Name)</option>}</select></label>
+<label class="d-block mt-2">@(ar?"السبب":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
+<p class="small text-secondary mt-2">@(ar?"يبقى موعد التسليم كما هو. يتم التحقق من الطاقة المتاحة عند الحفظ.":"Delivery date stays unchanged. Available capacity is checked on save.")</p>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد نقل العمل إلى الخياط الجديد.":"Confirm transfer of the job to the new tailor.")</label>
+<button class="btn btn-primary mt-2">@(ar?"تأكيد التغيير":"Confirm change")</button>
+</form>
+}else{<p class="text-secondary mb-0">@(ar?"لا يوجد خياط بديل مؤهل.":"No alternate skilled tailor available.")</p>}
+</section>}
 @if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
 @if(!string.IsNullOrWhiteSpace(r.AlterationReason)){
 <div class="alert alert-warning" data-alteration-instructions>

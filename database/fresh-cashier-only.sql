@@ -814,7 +814,7 @@ BEGIN
  WHERE a.OrderId=i.OrderId AND a.OrderItemId=i.OrderItemId AND a.EventType=139
  AND a.Remarks IN(N''Production.Alteration'',N''Production.QCPassed'') AND i.ProductionStatus IN(3,4) AND o.OrderStatus IN(1,2,3)
  ORDER BY a.LogId DESC) qc
- WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND (@item IS NULL OR i.OrderItemId=@item)),
+ WHERE i.ProductType IN(2,3) AND o.OrderStatus<>7 AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND (@item IS NULL OR i.OrderItemId=@item) AND (@role=5 OR @search IS NULL OR CHARINDEX(@search,o.InvoiceNumber)>0)),
  ranked AS (
  SELECT *,ROW_NUMBER() OVER(ORDER BY
  CASE WHEN @role<>5 THEN 0 WHEN OrderStatus IN(1,2,3) AND Status IN(1,2,3) THEN
@@ -843,6 +843,11 @@ BEGIN
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL
  AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 AND p.IsActive=1
  ORDER BY p.IsPrimary DESC,p.DisplayOrder,p.ImageId;
+ -- Only authorized staff receive skilled alternate tailors; capacity is revalidated on save.
+ SELECT u.UserId,u.Name,u.NameAr FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ JOIN dbo.TailorSkills s ON s.CategoryId=i.CategoryId AND s.IsActive=1 JOIN dbo.Users u ON u.UserId=s.TailorId
+ WHERE @role IN(1,2) AND (@mask&65)=65 AND i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
+ AND i.ProductionStatus IN(1,2) AND i.AssignedTailorId<>u.UserId AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 ORDER BY u.Name,u.UserId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshUpdateTailorJob @actor int,@version int,@item bigint,@expected binary(8),@next tinyint
@@ -1052,6 +1057,68 @@ BEGIN
  SELECT @invoice;
 END;';
 
+
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshReassignTailor
+ @actor int,@version int,@item bigint,@expected binary(8),@target int,@reason nvarchar(300)
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
+ SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
+ IF @@TRANCOUNT=0 OR ISNULL(@item,0)<=0 OR @expected IS NULL OR ISNULL(@target,0)<=0 OR @reason IS NULL THROW 53901,''Invalid reassignment'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2) AND IsActive=1 AND (PermissionMask&65)=65 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53902,''Tailor assignment permission required'',1;
+ DECLARE @settings nvarchar(max),@mask int,@holidays nvarchar(max),@today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME()));
+ SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
+ SET @holidays=JSON_QUERY(@settings,''$.holidays'');
+ IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127 OR @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10) THROW 53901,''Configure working calendar'',1;
+ DECLARE @order bigint,@old int,@category int,@qty int,@work int,@stage tinyint,@due date,@rv binary(8);
+ SELECT @order=i.OrderId,@old=i.AssignedTailorId,@category=i.CategoryId,@qty=i.Quantity,@work=i.RequiredWorkMinutes,@stage=i.ProductionStatus,@due=i.DeliveryDate,@rv=i.RowVersion
+ FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(UPDLOCK,HOLDLOCK) ON o.OrderId=i.OrderId
+ WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ IF @order IS NULL OR @old IS NULL THROW 53904,''Job unavailable'',1;
+ IF @rv<>@expected OR @stage NOT IN(1,2) OR @old=@target THROW 53903,''Job changed or already in tailoring'',1;
+ -- Same capacity writer locks as POS booking; old and new tailor rows locked by ascending ID.
+ DECLARE @lockId int,@dummy int;
+ DECLARE reassignment_locks CURSOR LOCAL FAST_FORWARD FOR SELECT UserId FROM dbo.Users WHERE UserId IN(@old,@target) ORDER BY UserId;
+ OPEN reassignment_locks;FETCH NEXT FROM reassignment_locks INTO @lockId;
+ WHILE @@FETCH_STATUS=0
+ BEGIN
+   SELECT @dummy=UserId FROM dbo.Users WITH(UPDLOCK,HOLDLOCK) WHERE UserId=@lockId;
+   FETCH NEXT FROM reassignment_locks INTO @lockId;
+ END;
+ CLOSE reassignment_locks;DEALLOCATE reassignment_locks;
+ IF ISNULL(@work,0)<=0 OR EXISTS(SELECT 1 FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND (Status=2 OR (Status=1 AND TailorId<>@old)))
+ OR (SELECT COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND TailorId=@old AND Status=1)<>@work THROW 53903,''Existing reservations require review'',1;
+ DECLARE @cap int,@off int,@leave nvarchar(max),@newWork int;
+ SELECT @cap=u.DailyWorkMinutes,@off=u.WeeklyOffMask,@leave=u.LeaveJson,@newWork=COALESCE(CONVERT(int,s.MinutesPerPiece)*@qty,@work)
+ FROM dbo.Users u JOIN dbo.TailorSkills s WITH(HOLDLOCK) ON s.TailorId=u.UserId AND s.CategoryId=@category AND s.IsActive=1
+ WHERE u.UserId=@target AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576;
+ IF ISNULL(@cap,0)<=0 OR ISNULL(@off,-1) NOT BETWEEN 0 AND 127 OR ISNULL(@newWork,0)<=0
+ OR (@leave IS NOT NULL AND (LEFT(LTRIM(@leave),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10))) THROW 53901,''Select an eligible tailor'',1;
+ DECLARE @plan TABLE(day date PRIMARY KEY,minutes smallint);
+ DECLARE @date date=@today,@remaining int=@newWork,@used int,@take int,@daybit int;
+ -- Never silently move a confirmed delivery date or bypass the working calendar.
+ WHILE @remaining>0 AND @date<@due AND DATEDIFF(day,@today,@date)<180
+ BEGIN
+   SET @date=DATEADD(day,1,@date);
+   SET @daybit=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
+   IF (@mask&@daybit)<>0 AND (@off&@daybit)=0 AND NOT EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date)
+     AND NOT EXISTS(SELECT 1 FROM OPENJSON(COALESCE(@leave,N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@date)
+   BEGIN
+     SELECT @used=COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE TailorId=@target AND WorkDate=@date AND Status IN(1,2);
+     SET @take=CASE WHEN @cap-@used<@remaining THEN @cap-@used ELSE @remaining END;
+     IF @take>0 BEGIN INSERT @plan VALUES(@date,@take);SET @remaining-=@take;END;
+   END;
+ END;
+ IF @remaining<>0 THROW 53905,''Insufficient capacity before delivery'',1;
+ UPDATE dbo.ProductionReservations SET Status=3 WHERE OrderItemId=@item AND TailorId=@old AND Status=1;
+ INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes) SELECT @item,@target,day,minutes FROM @plan;
+ UPDATE dbo.OrderItems SET AssignedTailorId=@target,RequiredWorkMinutes=@newWork,ProductionStatus=1 WHERE OrderItemId=@item;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks,ChangesJson)
+ VALUES(@actor,152,7,@order,@order,@item,@stage,1,N''Production.TailorReassigned'',
+ (SELECT @old AS oldTailorId,@target AS newTailorId,@work AS previousMinutes,@newWork AS reservedMinutes,@reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+END;';
+
  -- Explicit procedure grants; actor/session checks and direct ledger write denials remain in force.
  GRANT EXECUTE ON dbo.FreshBookWalkIn TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCollectPayment TO ibdaa_runtime_guard;
@@ -1070,6 +1137,7 @@ END;';
  GRANT EXECUTE ON dbo.FreshCustomerReceipt TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshTailorMaster TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshJobCards TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshReassignTailor TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshUpdateTailorJob TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshQualityCheck TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshRecordLabourCost TO ibdaa_runtime_guard;

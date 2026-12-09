@@ -14,7 +14,7 @@ public sealed class JobCardsController(FreshJobCardService jobs):Controller
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshJobCardService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||before is <=0)return BadRequest();
-        try{return View(actor.Role==FreshRole.Tailor?await jobs.ReadAsync(actor,null,before,ct,search,stage,scope??1,priority):await jobs.ReadAsync(actor,null,before,ct));}
+        try{return View(actor.Role==FreshRole.Tailor?await jobs.ReadAsync(actor,null,before,ct,search,stage,scope??1,priority):await jobs.ReadAsync(actor,null,before,ct,search));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest("Invalid job filter.");}
     }
@@ -47,6 +47,21 @@ public sealed class JobCardsController(FreshJobCardService jobs):Controller
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(KeyNotFoundException){return NotFound();}
+    }
+
+    [HttpPost("/production/reassign"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Reassign(long id,string expected,int target,string? reason,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshJobCardService.CanReassign(actor))return StatusCode(403);
+        var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+        if(!ModelState.IsValid||!confirmed)return BadRequest(ar?"أكد تغيير الخياط.":"Confirm the tailor change.");
+        try{await jobs.ReassignAsync(actor,id,expected,target,reason,ct);return RedirectToAction(nameof(Card),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(KeyNotFoundException){return NotFound();}
+        catch(FreshProductConflictException){return Conflict(ar?"تغير العمل أو بدأت الخياطة. أعد تحميل البطاقة.":"Job changed or tailoring has started. Reload the card.");}
+        catch(ArgumentException){return BadRequest(ar?"اختر خياطاً مؤهلاً وتحقق من التقويم والسبب.":"Select an eligible tailor and check the calendar and reason.");}
+        catch(InvalidOperationException ex) when(ex.Message=="Insufficient capacity before delivery."){return BadRequest(ar?"لا توجد طاقة كافية قبل موعد التسليم. اختر خياطاً آخر أو عدل الموعد أولاً.":"Not enough capacity before delivery. Select another tailor or revise the delivery date first.");}
     }
 
     [HttpPost("/production/change-delivery"),ValidateAntiForgeryToken]

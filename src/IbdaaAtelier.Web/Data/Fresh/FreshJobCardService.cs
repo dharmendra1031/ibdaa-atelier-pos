@@ -7,7 +7,8 @@ public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method);
 public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost);
 public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost);
-public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null,FreshGalleryImage? ReferencePhoto=null);
+public sealed record FreshReassignmentTailor(int Id,string Name,string? NameAr);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null,FreshGalleryImage? ReferencePhoto=null,IReadOnlyList<FreshReassignmentTailor>? ReassignmentTailors=null);
 
 public sealed class FreshJobCardService
 {
@@ -159,6 +160,34 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Choose an earlier configured future working day and enter a reason.");}
     }
 
+    public static bool CanReassign(FreshAuthIdentity actor)=>
+        (actor.Role is FreshRole.Owner or FreshRole.Admin)&&CanRead(actor)&&FreshAuthorization.Can(actor,FreshPermission.AssignTailor);
+
+    public async Task ReassignAsync(FreshAuthIdentity actor,long id,string expected,int target,string? reason,CancellationToken ct)
+    {
+        if(!CanReassign(actor))throw new UnauthorizedAccessException();
+        reason=reason?.Trim();
+        if(id<=0||target<=0||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)||string.IsNullOrWhiteSpace(reason)||reason.Length>300)throw new ArgumentException("Invalid reassignment.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshReassignTailor",conn,tx){CommandType=CommandType.StoredProcedure};
+            cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+            cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=id;
+            cmd.Parameters.Add("@expected",SqlDbType.Binary,8).Value=Convert.FromHexString(expected);
+            cmd.Parameters.Add("@target",SqlDbType.Int).Value=target;
+            cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
+            await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==53902){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53904){throw new KeyNotFoundException();}
+        catch(SqlException ex) when(ex.Number is 53903 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53901){throw new ArgumentException("Invalid tailor or working calendar.");}
+        catch(SqlException ex) when(ex.Number==53905){throw new InvalidOperationException("Insufficient capacity before delivery.");}
+    }
+
     public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct,string? search=null,byte? stage=null,byte scope=0,byte priority=0)
     {
         if(!CanRead(actor))throw new UnauthorizedAccessException();
@@ -177,7 +206,7 @@ public sealed class FreshJobCardService
             cmd.Parameters.Add("@stage",SqlDbType.TinyInt).Value=(object?)stage??DBNull.Value;
             cmd.Parameters.Add("@scope",SqlDbType.TinyInt).Value=scope;
             cmd.Parameters.Add("@priority",SqlDbType.TinyInt).Value=priority;
-            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var financials=new List<FreshJobFinancialLine>();FreshGalleryImage? referencePhoto=null;
+            var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var financials=new List<FreshJobFinancialLine>();FreshGalleryImage? referencePhoto=null;var alternates=new List<FreshReassignmentTailor>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20),Optional(rd,21)));
@@ -186,11 +215,12 @@ public sealed class FreshJobCardService
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))financials.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetDecimal(2),rd.IsDBNull(3)?null:rd.GetDecimal(3)));
                 if(await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct))referencePhoto=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))alternates.Add(new(rd.GetInt32(0),rd.GetString(1),Optional(rd,2)));
             }
             await tx.CommitAsync(ct);
             var line=financials.SingleOrDefault(x=>x.ItemId==item);
             var hasMore=rows.Count>100;if(hasMore)rows.RemoveAt(100);
-            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before,referencePhoto);
+            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before,referencePhoto,alternates);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

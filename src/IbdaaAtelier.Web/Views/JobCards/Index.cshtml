@@ -16,6 +16,7 @@
 </div><div class="d-flex gap-2 mt-2"><button type="submit" class="btn btn-primary">@(ar?"بحث":"Search")</button><a asp-action="Index" class="btn btn-outline-secondary" data-clear-jobs>@(ar?"مسح":"Clear")</a></div>
 </form>
 }else{
+@if(!string.IsNullOrWhiteSpace(Model.Search)){<p>@(ar?"الطلب":"Order"): <strong>@Model.Search</strong> · <a asp-action="Index">@(ar?"جميع الأعمال":"All jobs")</a></p>}
 <small class="text-secondary">@(ar?"الأعداد في هذه الصفحة فقط":"Counts on this page only")</small><div class="fresh-kpi-grid mb-3">@foreach(var stage in new byte[]{1,2,3,4,5}){<div class="fresh-kpi"><small>@Stage(stage)</small><strong>@Model.Rows.Count(r=>r.Status==stage)</strong></div>}</div>
 <label for="job-search">@(ar?"بحث في الأعمال المعروضة":"Search listed jobs")</label><input id="job-search" type="search" class="form-control mb-2" data-filter-rows="tr[data-job-invoice]"/>
 <label for="job-stage">@(ar?"مرحلة العمل":"Job stage")</label><select id="job-stage" class="form-select mb-2" data-filter-rows="tr[data-job-invoice]" data-filter-attribute="data-job-stage"><option value="">@(ar?"الكل":"All stages")</option>@foreach(var stage in new byte[]{1,2,3,4,5}){<option value="@stage">@Stage(stage)</option>}</select>

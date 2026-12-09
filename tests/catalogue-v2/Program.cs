@@ -859,3 +859,34 @@ if(openedForCorrection)
 }
 Console.WriteLine("V2 CASH REFUND AND REVERSAL ACCEPTANCE PASS");
 
+var reassignmentJob=(await jobs.ReadAsync(secondTailor,null,null,ct,search:manualOrder.InvoiceNumber)).Rows.Single();
+var reassignmentDetail=await jobs.ReadAsync(actor,reassignmentJob.Id,null,ct);
+Check(reassignmentDetail.ReassignmentTailors!.Any(x=>x.Id==tailorId),"Alternate skilled tailor is available for assignment");
+Check((await jobs.ReadAsync(secondTailor,reassignmentJob.Id,null,ct)).ReassignmentTailors!.Count==0,"Tailor cannot see administrative reassignment options");
+await Reject<UnauthorizedAccessException>(()=>jobs.ReassignAsync(cashier,reassignmentJob.Id,reassignmentJob.Version,tailorId,"CI denied",ct),"Cashier cannot reassign tailoring job");
+await Reject<ArgumentException>(()=>jobs.ReassignAsync(actor,reassignmentJob.Id,reassignmentJob.Version,actor.UserId,"CI invalid role",ct),"Non-tailor cannot receive reassignment");
+var oldJobPayment=(await pos.PaymentOrderAsync(actor,manualOrder.InvoiceNumber,ct))!;
+await jobs.ReassignAsync(actor,reassignmentJob.Id,reassignmentJob.Version,tailorId,"CI tailor absence",ct);
+var reassigned=(await jobs.ReadAsync(currentTailor,reassignmentJob.Id,null,ct)).Rows.Single();
+Check(reassigned.Due==reassignmentJob.Due&&reassigned.Status==1&&reassigned.Invoice==reassignmentJob.Invoice,"Reassignment preserves invoice and delivery promise");
+await Reject<KeyNotFoundException>(()=>jobs.ReadAsync(secondTailor,reassignmentJob.Id,null,ct),"Old tailor loses access after reassignment");
+await Reject<FreshProductConflictException>(()=>jobs.ReassignAsync(actor,reassignmentJob.Id,reassignmentJob.Version,slowTailorId,"CI stale",ct),"Stale reassignment rejected");
+Check((await pos.PaymentOrderAsync(actor,manualOrder.InvoiceNumber,ct))!.Received==oldJobPayment.Received,"Reassignment does not change payments");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var verify=new SqlCommand("""
+        SELECT COUNT(*) FROM dbo.ProductionReservations WHERE OrderItemId=@item AND TailorId=@old AND Status IN(1,2);
+        SELECT SUM(CONVERT(int,ReservedMinutes)) FROM dbo.ProductionReservations WHERE OrderItemId=@item AND TailorId=@new AND Status=1;
+        SELECT COUNT(*) FROM dbo.ActivityLogs WHERE OrderItemId=@item AND Remarks=N'Production.TailorReassigned';
+        """,db);
+    verify.Parameters.AddWithValue("@item",reassignmentJob.Id);verify.Parameters.AddWithValue("@old",slowTailorId);verify.Parameters.AddWithValue("@new",tailorId);
+    await using var reader=await verify.ExecuteReaderAsync(ct);
+    Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==0,"Old tailor reservation released");
+    await reader.NextResultAsync(ct);
+    Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==60,"New tailor uses configured category minutes");
+    await reader.NextResultAsync(ct);
+    Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==1,"Reassignment history recorded once");
+}
+Console.WriteLine("V2 TAILOR REASSIGNMENT ACCEPTANCE PASS");
+
