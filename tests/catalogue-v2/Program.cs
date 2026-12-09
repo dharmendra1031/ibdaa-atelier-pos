@@ -571,6 +571,28 @@ await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,atomic
 Check((await pos.ReceiptAsync(actor,atomicOrder.Id,ct))!.Payments.Count==1,"Checkout has exactly one recorded payment");
 Console.WriteLine("V2 ATOMIC CHECKOUT ACCEPTANCE PASS");
 
+// Privileged order-list urgent action shares the existing scheduling transaction.
+var urgentRegister=(await pos.OrderRegisterAsync(actor,atomicOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(urgentRegister.CanUrgent&&urgentRegister.Version is not null&&!urgentRegister.Urgent,"Open tailoring order exposes urgent approval version");
+var urgentOld=DateOnly.FromDateTime(urgentRegister.Due);
+await Reject<UnauthorizedAccessException>(()=>jobs.ApproveUrgentOrderAsync(cashier,urgentRegister.Id,urgentRegister.Version!,urgentOld,urgentOld.AddDays(-1),"CI denied override",ct),"Cashier cannot approve urgent schedule");
+await Reject<ArgumentException>(()=>jobs.ApproveUrgentOrderAsync(actor,urgentRegister.Id,urgentRegister.Version!,urgentOld,urgentOld,"CI invalid date",ct),"Urgent order must have earlier date");
+DateOnly? urgentApproved=null;var urgentToday=DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
+for(var d=urgentOld.AddDays(-1);d>urgentToday&&d>=urgentOld.AddDays(-7);d=d.AddDays(-1))
+{
+    try{await jobs.ApproveUrgentOrderAsync(actor,urgentRegister.Id,urgentRegister.Version!,urgentOld,d,"CI urgent approval",ct);urgentApproved=d;break;}
+    catch(ArgumentException){/* closed or holiday; try the previous working day */}
+}
+Check(urgentApproved.HasValue,"Authorized earlier working day saved");
+var urgentSaved=(await pos.OrderRegisterAsync(actor,atomicOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(urgentSaved.Urgent&&DateOnly.FromDateTime(urgentSaved.Due)==urgentApproved&&urgentSaved.Version!=urgentRegister.Version,"Register reflects urgent date and refreshed version");
+await Reject<FreshProductConflictException>(()=>jobs.ApproveUrgentOrderAsync(actor,urgentRegister.Id,urgentRegister.Version!,urgentOld,urgentApproved!.Value,"CI stale override",ct),"Stale urgent approval rejected");
+var urgentJob=(await jobs.ReadAsync(actor,null,null,ct)).Rows.Single(x=>x.Invoice==atomicOrder.InvoiceNumber);
+Check(urgentJob.Urgent&&DateOnly.FromDateTime(urgentJob.Due)==urgentApproved,"Existing job card reads urgent order date");
+await jobs.ChangeDeliveryAsync(actor,urgentJob.Id,urgentJob.Version,urgentApproved!.Value,urgentOld,"CI restore original promise",ct);
+Check(!(await pos.OrderRegisterAsync(actor,atomicOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single().Urgent,"Later normal revision clears current urgent flag");
+Console.WriteLine("V2 ORDER LIST URGENT ACCEPTANCE PASS");
+
  // New external payment methods reuse the same transaction and validation, without gateway claims.
 var wamdKey=Guid.NewGuid();
 var wamdQuote=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,preview:true);

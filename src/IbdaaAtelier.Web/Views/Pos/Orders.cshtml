@@ -3,6 +3,7 @@
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"سجل الطلبات":"Order register";
  string T(string en,string arabic)=>ar?arabic:en;
+ var viewer=FreshHttpSession.Read(User);var canPrint=viewer is not null&&FreshProductService.CanPrintReceipt(viewer);var canUrgent=viewer is not null&&FreshJobCardService.CanApproveSchedule(viewer);
  string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);
  string Date(DateTime? d)=>d?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)??"";
  string Stage(byte s,bool ready=false)=>s switch{7=>T("Cancelled","ملغى"),6=>T("Delivered","تم التسليم"),4=>T("Shipped","تم الشحن"),5=>T("In transit","قيد النقل"),_=>ready?T("Ready","جاهز"):T("In progress","قيد التنفيذ")};
@@ -27,8 +28,27 @@
 @foreach(var row in Model.Rows){
 <tr data-register-invoice="@row.Invoice"><td dir="ltr"><strong>@row.Invoice</strong><small class="d-block text-secondary">@Date(row.Created.AddHours(3))</small></td>
 @if(Model.Contact){<td>@(ar&&!string.IsNullOrEmpty(row.CustomerAr)?row.CustomerAr:row.Customer)<small class="d-block text-secondary" dir="ltr">@row.Mobile</small></td>}
-<td>@Channel(row.Channel)</td><td dir="ltr">@Date(row.Due)</td><td><span class="fresh-status">@Stage(row.Status,row.Ready)</span></td><td dir="ltr">@Money(row.Total)</td><td dir="ltr">@Money(row.Received)</td><td dir="ltr">@Money(row.Balance)</td><td>@if(FreshHttpSession.Read(User) is { } viewer && FreshProductService.CanCollect(viewer)){<a asp-action="Payment" asp-route-invoice="@row.Invoice" class="btn btn-sm btn-outline-primary">@T("Open order","فتح الطلب")</a>}else{<span class="text-secondary">@T("View only","عرض فقط")</span>}</td></tr>}
+<td>@Channel(row.Channel)</td><td dir="ltr" data-order-due>@Date(row.Due)</td><td><span class="fresh-status">@Stage(row.Status,row.Ready)</span><span data-order-urgent class="badge text-bg-warning ms-1" hidden="@(!row.Urgent||row.Status is not (>=1 and <=3))">@T("Urgent","عاجل")</span></td><td dir="ltr">@Money(row.Total)</td><td dir="ltr">@Money(row.Received)</td><td dir="ltr">@Money(row.Balance)</td><td><div class="d-flex flex-wrap gap-1">@if(viewer is not null&&FreshProductService.CanCollect(viewer)){<a asp-action="Payment" asp-route-invoice="@row.Invoice" class="btn btn-sm btn-outline-primary">@T("Open order","فتح الطلب")</a>}else{<span class="text-secondary">@T("View only","عرض فقط")</span>}
+@if(canPrint){<a asp-action="ReceiptPdf" asp-route-id="@row.Id" asp-route-paper="80mm" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" data-order-invoice-print>@T("Invoice print","طباعة الفاتورة")</a>}
+@if(canUrgent&&row.CanUrgent&&row.Version is not null){<button type="button" class="btn btn-sm btn-outline-warning" data-urgent-open data-order-id="@row.Id" data-invoice="@row.Invoice" data-current="@Date(row.Due)" data-version="@row.Version">@T("Urgent order","طلب عاجل")</button>}
+</div></td></tr>}
 </tbody></table></div>
 @if(Model.Rows.Count==0){<p data-register-empty="true" class="fresh-empty">@T("No matching orders.","لا توجد طلبات مطابقة.")</p>}
 @if(Model.Next.HasValue){<a asp-action="Orders" asp-route-before="@Model.Next" asp-route-search="@Model.Search" asp-route-from="@Date(Model.From)" asp-route-to="@Date(Model.To)" asp-route-status="@Model.Status" asp-route-channel="@Model.Channel" asp-route-payment="@Model.Payment" class="btn btn-outline-primary">@T("Older orders","الطلبات السابقة")</a>}
 </section>
+@if(canUrgent){
+<dialog id="urgent-order-dialog" class="fresh-pos-dialog" aria-labelledby="urgent-order-title">
+<h2 id="urgent-order-title" class="h5">@T("Urgent order","طلب عاجل")</h2>
+<p id="urgent-invoice" dir="ltr" class="fw-semibold"></p>
+<form id="urgent-order-form" method="post" asp-action="ApproveUrgentOrder" asp-antiforgery="true">
+<input type="hidden" name="id"/><input type="hidden" name="expected"/><input type="hidden" name="oldDue"/>
+<label class="d-block">@T("Current delivery date","موعد التسليم الحالي")<input id="urgent-current" class="form-control" readonly dir="ltr"/></label>
+<label class="d-block mt-2">@T("Urgent delivery date","موعد التسليم العاجل")<input type="date" name="due" class="form-control" required/></label>
+<label class="d-block mt-2">@T("Reason","السبب")<input name="reason" maxlength="300" class="form-control" required/></label>
+<p class="small text-warning-emphasis mt-2">@T("An earlier promise may exceed reserved capacity. Existing production slots will not be moved; review any capacity exception.","قد يتجاوز الموعد المبكر الطاقة المحجوزة. لن تُنقل حجوزات الإنتاج الحالية؛ راجع أي استثناء للطاقة.")</p>
+<label class="d-block">@T("Confirm your password","أكد كلمة المرور")<input type="password" name="password" autocomplete="current-password" maxlength="256" class="form-control" required/></label>
+<p id="urgent-result" role="status" aria-live="polite" class="small mt-2"></p>
+<div class="d-flex gap-2"><button id="urgent-cancel" type="button" class="btn btn-outline-primary flex-fill">@T("Cancel","إلغاء")</button><button type="submit" class="btn btn-primary flex-fill">@T("Confirm","تأكيد")</button></div>
+</form></dialog>
+<script src="~/js/fresh-order-actions.js" asp-append-version="true"></script>
+}

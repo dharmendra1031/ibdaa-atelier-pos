@@ -130,6 +130,35 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid date; choose a configured future working day and enter a reason.");}
     }
 
+    // Explicit order-list override. The HTTP caller must re-authenticate the approving user.
+    public async Task<string> ApproveUrgentOrderAsync(FreshAuthIdentity actor,long order,string expected,DateOnly oldDue,DateOnly due,string? reason,CancellationToken ct)
+    {
+        if(!CanApproveSchedule(actor))throw new UnauthorizedAccessException();
+        reason=reason?.Trim();
+        if(order<=0||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)||oldDue==default||due==default||due>=oldDue||string.IsNullOrWhiteSpace(reason)||reason.Length>300)
+            throw new ArgumentException("Enter an earlier delivery date and a reason.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshChangeDeliveryDate",conn,tx){CommandType=CommandType.StoredProcedure};
+            cmd.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+            cmd.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+            cmd.Parameters.Add("@item",SqlDbType.BigInt).Value=0L;
+            cmd.Parameters.Add("@orderOverride",SqlDbType.BigInt).Value=order;
+            cmd.Parameters.Add("@expected",SqlDbType.Binary,8).Value=Convert.FromHexString(expected);
+            cmd.Parameters.Add("@oldDue",SqlDbType.Date).Value=oldDue.ToDateTime(TimeOnly.MinValue);
+            cmd.Parameters.Add("@due",SqlDbType.Date).Value=due.ToDateTime(TimeOnly.MinValue);
+            cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
+            var updated=await cmd.ExecuteScalarAsync(ct) as byte[]??throw new InvalidOperationException("Missing updated order version.");
+            await tx.CommitAsync(ct);return Convert.ToHexString(updated);
+        }
+        catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53504){throw new KeyNotFoundException();}
+        catch(SqlException ex) when(ex.Number is 53503 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Choose an earlier configured future working day and enter a reason.");}
+    }
+
     public async Task<FreshJobPage> ReadAsync(FreshAuthIdentity actor,long? item,long? before,CancellationToken ct,string? search=null,byte? stage=null,byte scope=0,byte priority=0)
     {
         if(!CanRead(actor))throw new UnauthorizedAccessException();

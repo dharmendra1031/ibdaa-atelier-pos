@@ -122,6 +122,25 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
+    [HttpPost("/orders/approve-urgent"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> ApproveUrgentOrder(long id,string expected,DateOnly oldDue,DateOnly due,string? reason,string? password,[FromServices] FreshAuthenticationService auth,[FromServices] FreshJobCardService jobs,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanViewOrderRegister(actor)||!FreshJobCardService.CanApproveSchedule(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0||due>=oldDue||string.IsNullOrWhiteSpace(password)||password.Length>256)return BadRequest("Enter an earlier delivery date and confirm your password.");
+        var verified=await auth.AuthenticateAsync(actor.UserName,password,ct);
+        if(verified!=actor)return StatusCode(403);
+        try
+        {
+            var version=await jobs.ApproveUrgentOrderAsync(actor,id,expected,oldDue,due,reason,ct);
+            return Json(new{saved=true,due=due.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),version});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(KeyNotFoundException){return NotFound();}
+        catch(FreshProductConflictException){return Conflict("Order changed or production assignment is incomplete. Reload and review the order.");}
+        catch(ArgumentException ex){return BadRequest(ex.Message);}
+    }
+
     [HttpGet("/payments")]
     public async Task<IActionResult> Payment(string? invoice,CancellationToken ct)
     {

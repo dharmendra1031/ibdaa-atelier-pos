@@ -4,6 +4,9 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshOrderRegisterRow(long Id,string Invoice,string Customer,string CustomerAr,string Mobile,DateTime Created,DateTime Due,byte Channel,byte Status,decimal Total,decimal Received,bool Ready)
 {
+    public bool Urgent {get;init;}
+    public string? Version {get;init;}
+    public bool CanUrgent {get;init;}
     public decimal Balance=>Status==7?0:Math.Max(0,Total-Received);
 }
 public sealed record FreshOrderRegisterPage(string Search,DateTime? From,DateTime? To,byte? Status,long? Next,bool Contact,IReadOnlyList<FreshOrderRegisterRow> Rows,byte? Channel=null,byte? Payment=null);
@@ -35,7 +38,8 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@payment",SqlDbType.TinyInt).Value=(object?)payment??DBNull.Value;
             var rows=new List<FreshOrderRegisterRow>();
             await using(var r=await cmd.ExecuteReaderAsync(ct))while(await r.ReadAsync(ct))
-                rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetDateTime(5),r.GetDateTime(6),r.GetByte(7),r.GetByte(8),r.GetDecimal(9),r.GetDecimal(10),r.GetBoolean(11)));
+                rows.Add(new(r.GetInt64(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetDateTime(5),r.GetDateTime(6),r.GetByte(7),r.GetByte(8),r.GetDecimal(9),r.GetDecimal(10),r.GetBoolean(11))
+                {Urgent=r.FieldCount>=15&&r.GetBoolean(12),Version=r.FieldCount>=15?Convert.ToHexString((byte[])r.GetValue(13)):null,CanUrgent=r.FieldCount>=15&&r.GetBoolean(14)});
             await tx.CommitAsync(ct);
             long? next=rows.Count>25?rows[24].Id:null;
             return new(search,from,to,status,next,FreshAuthorization.Can(actor,FreshPermission.ViewCustomerContact),rows.Take(25).ToArray(),channel,payment);

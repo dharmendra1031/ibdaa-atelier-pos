@@ -514,7 +514,7 @@ BEGIN
   @dueTodayJobs=COUNT_BIG(CASE WHEN i.ProductionStatus IN(1,2,3) AND i.DeliveryDate=@today THEN 1 END),
   @reworkJobs=COUNT_BIG(CASE WHEN i.ProductionStatus=3 AND qc.Remarks=N''Production.Alteration'' AND NULLIF(JSON_VALUE(qc.ChangesJson,N''$.reason''),N'''') IS NOT NULL THEN 1 END)
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
- OUTER APPLY(SELECT TOP(1) 1 AS Flag FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks=N''Order.UrgentDeliveryApproved'' ORDER BY a.LogId DESC) urgent
+ OUTER APPLY(SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END AS Flag FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC) urgent
  OUTER APPLY(SELECT TOP(1) a.Remarks,a.ChangesJson FROM dbo.ActivityLogs a WHERE a.OrderId=i.OrderId AND a.OrderItemId=i.OrderItemId AND a.EventType=139
  AND a.Remarks IN(N''Production.Alteration'',N''Production.QCPassed'') AND i.ProductionStatus=3 ORDER BY a.LogId DESC) qc
  WHERE i.AssignedTailorId=@actor AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3);
@@ -547,7 +547,9 @@ BEGIN
  CASE WHEN (@mask&4)=4 THEN o.CustomerMobile ELSE '''' END,
  o.CreatedAtUtc,o.DeliveryDate,o.SalesChannel,o.OrderStatus,o.GrandTotal,
  CONVERT(decimal(28,3),COALESCE(f.Net,0)),
- CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END)
+ CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END),
+ CONVERT(bit,COALESCE((SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC),0)),
+ o.RowVersion,CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5) THEN 1 ELSE 0 END)
  FROM dbo.Orders o
  OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END)) Net FROM dbo.FinancialTransactions WHERE OrderId=o.OrderId) f
  WHERE (@before IS NULL OR o.OrderId<@before)
@@ -796,7 +798,7 @@ BEGIN
  -- Rank all authorized jobs before paging, keeping the existing item-ID cursor.
  ;WITH scoped(Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason) AS (
  SELECT i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr,o.CustomerName,o.CustomerNameAr,CONVERT(binary(8),i.RowVersion),o.OrderStatus,o.DeliveryDate,
- CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks=N''Order.UrgentDeliveryApproved'') THEN 1 ELSE 0 END),
+ CONVERT(bit,COALESCE((SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC),0)),
  CASE WHEN qc.Remarks=N''Production.Alteration'' THEN JSON_VALUE(qc.ChangesJson,N''$.reason'') END
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
  OUTER APPLY(SELECT TOP(1) a.Remarks,a.ChangesJson FROM dbo.ActivityLogs a
@@ -893,20 +895,31 @@ BEGIN
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshChangeDeliveryDate
- @actor int,@version int,@item bigint,@expected binary(8),@oldDue date,@due date,@reason nvarchar(300)
+ @actor int,@version int,@item bigint,@expected binary(8),@oldDue date,@due date,@reason nvarchar(300),@orderOverride bigint=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON;
  SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
- IF @@TRANCOUNT=0 OR @item<=0 OR @expected IS NULL OR @oldDue IS NULL OR @due IS NULL OR @reason IS NULL
+ IF @@TRANCOUNT=0 OR (@orderOverride IS NULL AND @item<=0) OR (@orderOverride IS NOT NULL AND (@orderOverride<=0 OR @item<>0 OR @due>=@oldDue)) OR @expected IS NULL OR @oldDue IS NULL OR @due IS NULL OR @reason IS NULL
  THROW 53501,''Invalid delivery date change'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2) AND IsActive=1 AND (PermissionMask&33554433)=33554433 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 53502,''Urgent schedule approval permission required'',1;
  DECLARE @order bigint,@current date,@rv binary(8),@today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@settings nvarchar(max),@days int;
+ IF @orderOverride IS NOT NULL
+ BEGIN
+ SELECT @order=o.OrderId,@current=o.DeliveryDate,@rv=o.RowVersion
+ FROM dbo.Orders o WITH(UPDLOCK,HOLDLOCK)
+ WHERE o.OrderId=@orderOverride AND o.OrderStatus IN(1,2,3)
+ AND EXISTS(SELECT 1 FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5)
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ END
+ ELSE
+ BEGIN
  SELECT @order=i.OrderId,@current=o.DeliveryDate,@rv=i.RowVersion
  FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(UPDLOCK,HOLDLOCK) ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ END;
  IF @order IS NULL THROW 53504,''Open booked order required'',1;
  IF @rv<>@expected OR @current<>@oldDue OR @due=@current THROW 53503,''Order changed or date unchanged'',1;
  IF @due<=@today OR DATEDIFF(day,@today,@due)>365 THROW 53501,''Delivery date outside allowed horizon'',1;
@@ -914,15 +927,22 @@ BEGIN
  IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR ISNULL(@days,0)=0 OR (@days & CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@due)%7)))=0
  OR EXISTS(SELECT 1 FROM OPENJSON(JSON_QUERY(@settings,''$.holidays'')) WHERE TRY_CONVERT(date,[value],23)=@due)
  THROW 53501,''Choose a configured working day'',1;
- -- An earlier promise cannot exceed reserved production capacity. Refuse
- -- unfinished work with missing, expired or late reservations; never move slots.
+ -- Missing production assignment or reservations are not a capacity override.
+ IF @orderOverride IS NOT NULL AND EXISTS(
+ SELECT 1 FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) WHERE i.OrderId=@order AND i.ProductType IN(2,3) AND i.ProductionStatus<5
+ AND (i.AssignedTailorId IS NULL OR i.RequiredWorkMinutes IS NULL OR
+ (SELECT COALESCE(SUM(CONVERT(int,p.ReservedMinutes)),0) FROM dbo.ProductionReservations p WITH(HOLDLOCK) WHERE p.OrderItemId=i.OrderItemId AND p.TailorId=i.AssignedTailorId AND p.Status IN(1,2))<i.RequiredWorkMinutes))
+ THROW 53503,''Production assignment or reservations incomplete'',1;
+ -- Preserve existing reservations; only the privileged order-list action can record an exception.
+ DECLARE @capacityException bit=0;
  IF @due<@current AND EXISTS(
  SELECT 1 FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) WHERE i.OrderId=@order AND i.ProductType IN(2,3) AND i.ProductionStatus<5
  AND (i.AssignedTailorId IS NULL OR i.RequiredWorkMinutes IS NULL OR
  NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations p WITH(HOLDLOCK) WHERE p.OrderItemId=i.OrderItemId AND p.TailorId=i.AssignedTailorId AND p.Status IN(1,2)) OR
  EXISTS(SELECT 1 FROM dbo.ProductionReservations p WITH(HOLDLOCK) WHERE p.OrderItemId=i.OrderItemId AND p.Status IN(1,2) AND (p.WorkDate>@due OR p.WorkDate<@today)) OR
  (SELECT COALESCE(SUM(CONVERT(int,p.ReservedMinutes)),0) FROM dbo.ProductionReservations p WITH(HOLDLOCK) WHERE p.OrderItemId=i.OrderItemId AND p.TailorId=i.AssignedTailorId AND p.Status IN(1,2))<i.RequiredWorkMinutes))
- THROW 53503,''Earlier delivery does not fit existing production reservations'',1;
+ SET @capacityException=1;
+ IF @capacityException=1 AND @orderOverride IS NULL THROW 53503,''Earlier delivery does not fit existing production reservations'',1;
  -- Preserve the original invoice snapshot and all amounts, payments and slots.
  -- The revised promise applies to the entire order; capture old item dates in audit.
  DECLARE @before nvarchar(max)=(SELECT OrderItemId AS itemId,DeliveryDate AS deliveryDate FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId FOR JSON PATH);
@@ -930,7 +950,8 @@ BEGIN
  UPDATE dbo.Orders SET DeliveryDate=@due WHERE OrderId=@order;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks,ChangesJson)
  VALUES(@actor,148,7,@order,@order,CASE WHEN @due<@current THEN N''Order.UrgentDeliveryApproved'' ELSE N''Order.DeliveryDateChanged'' END,
- (SELECT @current AS oldDate,@due AS newDate,@reason AS reason,JSON_QUERY(@before) AS previousItemDates FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ (SELECT @current AS oldDate,@due AS newDate,@reason AS reason,@capacityException AS capacityException,CONVERT(bit,CASE WHEN @orderOverride IS NULL THEN 0 ELSE 1 END) AS orderListOverride,JSON_QUERY(@before) AS previousItemDates FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ IF @orderOverride IS NOT NULL SELECT CONVERT(binary(8),RowVersion) FROM dbo.Orders WHERE OrderId=@order;
 END;';
 
  -- Explicit procedure grants; actor/session checks and direct ledger write denials remain in force.

@@ -374,6 +374,28 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(0)
     assert not separate_collections, separate_collections
     print("PASS: real Cashier POS single confirmation, saved payment, no extra popup, separate invoice request and unchanged POS route")
+    assert cashier_tab.goto(BASE + "/orders?search=" + invoice).status == 200
+    order_row = cashier_tab.locator(f'[data-register-invoice="{invoice}"]')
+    expect(order_row.locator("[data-urgent-open]")).to_have_count(0)
+    order_list_url = cashier_tab.url
+    with cashier_ctx.expect_event("request", predicate=lambda r: "/pos/receipt-pdf?" in r.url, timeout=30000) as list_pdf:
+        order_row.locator("[data-order-invoice-print]").click()
+    list_query = parse_qs(urlparse(list_pdf.value.url).query)
+    assert list_query["paper"] == ["80mm"] and list_query["id"] == [str(booking_data["id"])]
+    assert list_pdf.value.frame.page != cashier_tab
+    expect(cashier_tab).to_have_url(order_list_url)
+    print("PASS: Order List invoice opens same RDLC in a new tab and cashier has no urgent approval action")
+    assert page.goto(BASE + "/orders?search=" + invoice).status == 200
+    owner_row = page.locator(f'[data-register-invoice="{invoice}"]')
+    old_due = owner_row.locator("[data-order-due]").inner_text()
+    owner_row.locator("[data-urgent-open]").click()
+    expect(page.locator("#urgent-order-dialog")).to_be_visible()
+    expect(page.locator("#urgent-current")).to_have_value(old_due)
+    expect(page.locator("#urgent-current")).to_have_attribute("readonly", "")
+    page.locator("#urgent-cancel").click()
+    expect(page.locator("#urgent-order-dialog")).not_to_be_visible()
+    expect(owner_row.locator("[data-order-due]")).to_have_text(old_due)
+    print("PASS: Owner urgent dialog opens from list; cancel leaves delivery unchanged")
 
     tailor_ctx, tailor_tab = role_session("ci-tailor-edited")
     assert tailor_tab.goto(BASE + "/dashboard").status == 200
