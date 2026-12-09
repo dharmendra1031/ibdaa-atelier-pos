@@ -1,7 +1,7 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshPaymentOrder
 @using System.Globalization
 @using IbdaaAtelier.Web.Data.Fresh
-@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"الطلب والمدفوعات":"Order & payments";string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
+@{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"الطلب والمدفوعات":"Order & payments";string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();var viewer=FreshHttpSession.Read(User);var canRefund=viewer is not null&&FreshProductService.CanRefund(viewer)&&Model is not null&&Model.Status is >=1 and <=3;}
 <section class="card p-3">
 <div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Orders" class="btn btn-outline-primary">@(ar?"سجل الطلبات":"Order register")</a></div>
 <form method="get" asp-action="Payment" class="d-flex gap-2"><input name="invoice" class="form-control" maxlength="30" placeholder="IBD-S-..." value="@Model?.Invoice" required/><button class="btn btn-outline-primary">@(ar?"بحث":"Find invoice")</button></form>
@@ -13,8 +13,8 @@
 </tbody></table></div>
 <h2 class="h5 mt-2">@(ar?"سجل الدفعات":"Payment history")</h2>
 @if(Model.Payments.Count==0){<p class="text-secondary">@(ar?"لا توجد دفعات":"No payments recorded.")</p>}
-else{<div class="table-responsive"><table class="table table-sm" data-payment-history="true"><thead><tr><th>@(ar?"التاريخ":"Date (Kuwait)")</th><th>@(ar?"الطريقة":"Method")</th><th>KWD</th></tr></thead><tbody>
-@foreach(var p in Model.Payments){<tr data-payment-entry="@Money(p.Kind==2?-p.Amount:p.Amount)"><td dir="ltr">@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture)</td><td>@(p.Kind==2?(ar?"استرداد — ":"Refund — "):"") @(ar?IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ").Last():IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ")[0])</td><td dir="ltr">@Money(p.Kind==2?-p.Amount:p.Amount)</td></tr>}
+else{<div class="table-responsive"><table class="table table-sm" data-payment-history="true"><thead><tr><th>@(ar?"التاريخ":"Date (Kuwait)")</th><th>@(ar?"الطريقة":"Method")</th><th>KWD</th>@if(canRefund){<th>@(ar?"إجراء":"Action")</th>}</tr></thead><tbody>
+@foreach(var p in Model.Payments){<tr data-payment-entry="@Money(p.Kind==2?-p.Amount:p.Amount)"><td dir="ltr">@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture)</td><td>@(p.Kind==2?(ar?"استرداد — ":"Refund — "):"") @(ar?IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ").Last():IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ")[0])</td><td dir="ltr">@Money(p.Kind==2?-p.Amount:p.Amount)</td>@if(canRefund){<td>@if(p.Kind==1&&p.Refundable>0&&p.Method is >=1 and <=6){<button type="button" class="btn btn-sm btn-outline-danger" data-refund-open data-payment-id="@p.Id" data-method="@p.Method" data-amount="@Money(p.Refundable)">@(ar?"استرداد":"Refund")</button>}</td>}</tr>}
 </tbody></table></div>}
 @if(Model.Outstanding>0&&Model.Status!=7&&methods.Length>0){
 <h2 class="h5 mt-3">@(ar?"تحصيل الدفعة":"Collect payment")</h2>
@@ -44,4 +44,18 @@ else{<div class="table-responsive"><table class="table table-sm" data-payment-hi
 }}
 <a asp-action="Register">@(ar?"الصندوق النقدي":"Cash register")</a> · <a asp-action="Booking">POS</a>
 </section>
+@if(canRefund&&Model is not null){
+<dialog id="refund-dialog" class="fresh-pos-dialog" aria-labelledby="refund-title">
+<h2 id="refund-title" class="h5">@(ar?"استرداد الدفعة":"Refund payment")</h2>
+<p dir="ltr">@Model.Invoice</p>
+<form id="refund-form" asp-action="Refund" method="post" asp-antiforgery="true">
+<input type="hidden" name="requestKey" value="@Guid.NewGuid()"/><input type="hidden" name="orderId" value="@Model.Id"/><input type="hidden" name="originalPaymentId"/>
+<label class="d-block">@(ar?"المبلغ المتاح للاسترداد":"Available to refund") <strong id="refund-available" dir="ltr"></strong></label>
+<label class="d-block mt-2">@(ar?"مبلغ الاسترداد":"Refund amount") (KWD)<input name="amount" type="number" min="0.001" step="0.001" class="form-control" required/></label>
+<label class="d-block mt-2">@(ar?"السبب":"Reason")<textarea name="reason" maxlength="300" rows="2" class="form-control" required></textarea></label>
+<label id="refund-reference" class="d-block mt-2">@(ar?"مرجع الاسترداد المؤكد":"Confirmed external refund reference")<input name="reference" maxlength="100" class="form-control"/></label>
+<label class="d-block mt-3"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد رد المبلغ للعميل بالفعل.":"I confirm the money has been returned to the customer.")</label>
+<p class="small text-secondary">@(ar?"يسجل هذا الإجراء الاسترداد فقط، ولا يرسل الأموال إلكترونياً.":"This records a completed refund; it does not send money electronically.")</p>
+<div class="d-flex gap-2"><button type="button" id="refund-back" class="btn btn-outline-primary flex-fill">@(ar?"رجوع":"Back")</button><button type="submit" class="btn btn-danger flex-fill">@(ar?"تأكيد الاسترداد":"Confirm refund")</button></div>
+</form></dialog>}
 <script src="~/js/fresh-payment.js" asp-append-version="true"></script>

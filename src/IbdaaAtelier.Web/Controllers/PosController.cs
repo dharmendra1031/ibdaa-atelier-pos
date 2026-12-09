@@ -183,6 +183,20 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
+    [HttpPost("/payments/refund"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Refund(Guid requestKey,long orderId,long originalPaymentId,decimal amount,string? reason,string? reference,bool confirmed,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanRefund(actor))return StatusCode(403);
+        var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+        if(!ModelState.IsValid||!confirmed)return BadRequest(ar?"أكد رد المبلغ.":"Confirm the refund.");
+        try{var invoice=await products.RefundAsync(actor,requestKey,orderId,originalPaymentId,amount,reason,reference,ct);return RedirectToAction(nameof(Payment),new{invoice});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict(ar?"تغيرت الدفعة أو تم استخدام مرجع الاسترداد. راجع السجل.":"Payment changed or refund reference already used. Review history.");}
+        catch(ArgumentException){return BadRequest(ar?"راجع المبلغ المتاح للاسترداد والسبب والمرجع.":"Check refundable amount, reason and reference.");}
+        catch(InvalidOperationException ex) when(ex.Message=="Open your cash register and check available cash."){return BadRequest(ar?"افتح صندوقك النقدي وتحقق من الرصيد المتاح.":"Open your cash register and check available cash.");}
+    }
+
     [HttpPost("/payments/collect"),ValidateAntiForgeryToken]
     public async Task<IActionResult> Collect(Guid requestKey,long orderId,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
     {

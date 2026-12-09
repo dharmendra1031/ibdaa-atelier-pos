@@ -799,3 +799,19 @@ await using(var db=new SqlConnection(bootstrap))
     Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==1,"Retry does not duplicate cancellation history");
 }
 Console.WriteLine("V2 UNPAID ORDER CANCELLATION ACCEPTANCE PASS");
+
+var refundBefore=(await pos.PaymentOrderAsync(actor,splitOrder.InvoiceNumber,ct))!;
+var refundOriginal=refundBefore.Payments.First(x=>x.Kind==1&&x.Method==2);
+var refundAmount=Math.Min(refundOriginal.Amount,0.001m);
+var refundKey=Guid.NewGuid();
+await Reject<UnauthorizedAccessException>(()=>pos.RefundAsync(cashier,Guid.NewGuid(),splitOrder.Id,refundOriginal.Id,refundAmount,"CI forbidden","CI-REFUND-FORBIDDEN",ct),"Cashier cannot approve refund");
+await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),splitOrder.Id,refundOriginal.Id,refundOriginal.Amount+0.001m,"CI excessive","CI-REFUND-EXCESS",ct),"Refund cannot exceed original payment");
+await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),splitOrder.Id,refundOriginal.Id,refundAmount,"CI no reference",null,ct),"External refund requires reference");
+await pos.RefundAsync(actor,refundKey,splitOrder.Id,refundOriginal.Id,refundAmount,"CI confirmed refund","CI-REFUND-1",ct);
+await pos.RefundAsync(actor,refundKey,splitOrder.Id,refundOriginal.Id,refundAmount,"CI confirmed refund","CI-REFUND-1",ct);
+var refunded=(await pos.PaymentOrderAsync(actor,splitOrder.InvoiceNumber,ct))!;
+Check(refunded.Received==refundBefore.Received-refundAmount&&refunded.Outstanding==refundBefore.Outstanding+refundAmount&&refunded.Payments.Count==refundBefore.Payments.Count+1,"Refund reduces net payment once and restores outstanding");
+Check(refunded.Payments.Single(x=>x.Id==refundOriginal.Id).Refundable==refundOriginal.Amount-refundAmount,"Original payment preserved with remaining refundable amount");
+Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Received==refunded.Received,"Receipt reconciles refund");
+Check((await pos.OrderRegisterAsync(actor,splitOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single().Received==refunded.Received,"Order register reconciles refund");
+Console.WriteLine("V2 LINKED PAYMENT REFUND ACCEPTANCE PASS");

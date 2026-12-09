@@ -21,3 +21,21 @@
  }catch{result.textContent='Result unknown. Retry the same payment / أعد محاولة نفس الدفعة';}
  finally{busy=false;btn.disabled=false;}};
 })();
+
+(() => {
+ const dialog=document.getElementById('refund-dialog'),form=document.getElementById('refund-form');
+ if(!dialog||!form)return;
+ const busy=()=>form.querySelector('button[type="submit"]').disabled;
+ document.querySelectorAll('[data-refund-open]').forEach(button=>button.addEventListener('click',()=>{
+   form.reset();form.querySelector('[data-form-feedback]')?.remove();
+   form.elements.originalPaymentId.value=button.dataset.paymentId;
+   form.elements.amount.max=button.dataset.amount;form.elements.amount.value=button.dataset.amount;
+   document.getElementById('refund-available').textContent=button.dataset.amount+' KWD';
+   const cash=button.dataset.method==='1';
+   form.elements.reference.disabled=cash;form.elements.reference.required=!cash;
+   document.getElementById('refund-reference').classList.toggle('d-none',cash);
+   dialog.showModal();form.elements.amount.focus();
+ }));
+ document.getElementById('refund-back').onclick=()=>{if(!busy())dialog.close();};
+ dialog.addEventListener('cancel',e=>{if(busy())e.preventDefault();});
+})();

@@ -580,8 +580,9 @@ BEGIN
  WHERE o.OrderId=@order;
  SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,LineTotal,ProductionStatus
  FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
- SELECT TransactionType,PaymentMethod,Amount,CreatedAtUtc
- FROM dbo.FinancialTransactions WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;
+ SELECT f.TransactionType,f.PaymentMethod,f.Amount,f.CreatedAtUtc,f.TransactionId,
+ CONVERT(decimal(18,3),CASE WHEN f.TransactionType=1 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WHERE x.OrderId=@order AND x.TransactionType IN(2,4) AND (x.ReversalOfTransactionId IS NULL OR x.TransactionType=4)) THEN f.Amount-COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WHERE x.ReversalOfTransactionId=f.TransactionId AND x.TransactionType=2),0) ELSE 0 END)
+ FROM dbo.FinancialTransactions f WHERE f.OrderId=@order AND f.TransactionType IN(1,2,4) ORDER BY f.TransactionId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShopHandover @actor int,@version int,@order bigint
@@ -984,9 +985,57 @@ BEGIN
  VALUES(@actor,149,7,@order,@order,@old,7,N''Order.Cancelled'',(SELECT @reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
 END;';
 
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshRefundPayment
+ @actor int,@version int,@key uniqueidentifier,@order bigint,@original bigint,@amount decimal(18,3),@reason nvarchar(300),@reference varchar(100)=NULL
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N''''); SET @reference=NULLIF(LTRIM(RTRIM(@reference)),'''');
+ IF @@TRANCOUNT=0 OR @key IS NULL OR ISNULL(@order,0)<=0 OR ISNULL(@original,0)<=0 OR ISNULL(@amount,0)<=0 OR @reason IS NULL THROW 52612,''Invalid refund details'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&4194339)=4194339 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 52611,''Refund permission required'',1;
+ DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',(SELECT @order AS orderId,@original AS originalId,@amount AS amount,@reason AS reason,@reference AS reference FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32);
+ SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
+ DECLARE @invoice varchar(30),@status tinyint,@paid decimal(18,3),@method tinyint,@session bigint,@opening decimal(18,3),@cash decimal(18,3);
+ SELECT @invoice=InvoiceNumber,@status=OrderStatus FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=@order AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
+ IF @invoice IS NULL THROW 52611,''Order unavailable'',1;
+ IF @request IS NOT NULL
+ BEGIN
+   IF @storedActor<>@actor OR @storedType<>3 OR @storedHash<>@fingerprint OR NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE RequestId=@request AND OrderId=@order AND TransactionType=2 AND ReversalOfTransactionId=@original) THROW 52613,''Request conflict'',1;
+   SELECT @invoice; RETURN;
+ END;
+ IF @status NOT IN(1,2,3) THROW 52612,''Order not eligible for refund'',1;
+ SELECT @paid=Amount,@method=PaymentMethod FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE TransactionId=@original AND OrderId=@order AND TransactionType=1;
+ IF @paid IS NULL OR @method NOT BETWEEN 1 AND 6 OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(HOLDLOCK) WHERE OrderId=@order AND TransactionType IN(2,4) AND (ReversalOfTransactionId IS NULL OR TransactionType=4)) THROW 52612,''Payment requires reconciliation'',1;
+ IF @amount>@paid-COALESCE((SELECT SUM(Amount) FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE ReversalOfTransactionId=@original AND TransactionType=2),0)
+ OR @amount>COALESCE((SELECT SUM(CASE WHEN TransactionType IN(1,4) THEN Amount WHEN TransactionType=2 THEN -Amount ELSE 0 END) FROM dbo.FinancialTransactions WHERE OrderId=@order),0) THROW 52612,''Refund exceeds refundable amount'',1;
+ IF @method=1
+ BEGIN
+   IF @reference IS NOT NULL THROW 52612,''Cash refund cannot have external reference'',1;
+   IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&6144)=6144) THROW 52611,''Cash register permission required'',1;
+   SELECT @session=SessionId,@opening=OpeningCash FROM dbo.CashRegisterSessions WITH(UPDLOCK,HOLDLOCK) WHERE OpenedByUserId=@actor AND ClosedAtUtc IS NULL;
+   IF @session IS NULL THROW 52614,''Open own register first'',1;
+   SELECT @cash=@opening+COALESCE(SUM(CASE WHEN TransactionType IN(1,4,5) THEN Amount WHEN TransactionType IN(2,3) THEN -Amount ELSE 0 END),0) FROM dbo.FinancialTransactions WITH(HOLDLOCK) WHERE RegisterSessionId=@session AND PaymentMethod=1;
+   IF @cash<@amount THROW 52614,''Insufficient register cash'',1;
+ END
+ ELSE
+ BEGIN
+   IF @reference IS NULL THROW 52612,''Confirmed external refund reference required'',1;
+   IF EXISTS(SELECT 1 FROM dbo.FinancialTransactions WITH(UPDLOCK,HOLDLOCK) WHERE PaymentMethod=@method AND TransactionType=2 AND ExternalReference=@reference) THROW 52613,''Refund reference already recorded'',1;
+ END;
+ INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,3,@actor,@fingerprint);
+ SET @request=SCOPE_IDENTITY();
+ INSERT dbo.FinancialTransactions(RequestId,[LineNo],OrderId,RegisterSessionId,TransactionType,PaymentMethod,Amount,ReversalOfTransactionId,ApprovedByUserId,ExternalReference,Remarks)
+ VALUES(@request,1,@order,@session,2,@method,@amount,@original,@actor,@reference,@reason);
+ DECLARE @refund bigint=SCOPE_IDENTITY();
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,Remarks,ChangesJson)
+ VALUES(@actor,150,7,@refund,@order,N''Order.PaymentRefunded'',(SELECT @original AS originalPayment,@amount AS amount,@reason AS reason FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ SELECT @invoice;
+END;';
+
  -- Explicit procedure grants; actor/session checks and direct ledger write denials remain in force.
  GRANT EXECUTE ON dbo.FreshBookWalkIn TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCollectPayment TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshRefundPayment TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshRegister TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShopSetup TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshDeliverySettings TO ibdaa_runtime_guard;
