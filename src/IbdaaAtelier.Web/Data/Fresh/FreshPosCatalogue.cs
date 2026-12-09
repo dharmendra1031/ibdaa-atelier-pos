@@ -79,7 +79,7 @@ public sealed partial class FreshProductService
         catch(Exception ex) when(ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {throw new ArgumentException("Product measurement choices are invalid. Review Product Master.",ex);}
     }
-    public async Task<FreshPosItem?> PosItemAsync(FreshAuthIdentity actor,int id,int? sizeId,CancellationToken ct)
+    public async Task<FreshPosItem?> PosItemAsync(FreshAuthIdentity actor,int id,int? sizeId,CancellationToken ct,bool autoSize=false)
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
@@ -111,6 +111,7 @@ public sealed partial class FreshProductService
             while(await rd.ReadAsync(ct))options.Add(new(rd.GetInt32(0),rd.GetByte(1),rd.GetString(2),rd.GetString(3)));
         }
         if(options.Count(o=>o.Type==1)>200||options.Count(o=>o.Type==2)>200||sizeId.HasValue&&!options.Any(o=>o.Id==sizeId&&o.Type==1))throw new ArgumentException("Invalid option.");
+        if(autoSize&&sizeId is null&&product.Type!=3&&options.Count(o=>o.Type==1)==1)sizeId=options.Single(o=>o.Type==1).Id;
         var fields=new List<FreshPosField>();
         await using(var cmd=new SqlCommand("""
             SELECT TOP(201) m.MeasurementId,m.Name,m.NameAr,m.InputType,pm.Unit,pm.MinValue,pm.MaxValue,pm.IsRequired,pm.ChoicesJson,v.Value,pm.MethodPolicy

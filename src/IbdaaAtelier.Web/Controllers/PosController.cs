@@ -84,12 +84,12 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/pos/booking-item")]
-    public async Task<IActionResult> BookingItem(int id,int? sizeId,CancellationToken ct)
+    public async Task<IActionResult> BookingItem(int id,int? sizeId,CancellationToken ct,bool autoSize=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
-        try{var item=await products.PosItemAsync(actor,id,sizeId,ct);return item is null?NotFound():Json(item);}
+        try{var item=await products.PosItemAsync(actor,id,sizeId,ct,autoSize);return item is null?NotFound():Json(item);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(new{error=ex.Message=="Product measurement choices are invalid. Review Product Master."?"measurement-choices":"invalid-product"});}
     }

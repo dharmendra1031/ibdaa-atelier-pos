@@ -59,6 +59,9 @@ var item=await pos.PosItemAsync(actor,id,saved.Sizes[0].Id,ct)??throw new Except
 Check(item.Product.RequireSize&&item.Product.RequireColour&&item.Fields.Single(x=>x.Type==1).Suggested==100m
     &&item.Fields.Single(x=>x.Type==1).MethodPolicy==2&&item.Fields.Single(x=>x.Type==3).Choices[0].Name=="Classic",
     "POS size chart, required options, configured method and bilingual choices");
+var singleOption=await pos.PosItemAsync(actor,id,null,ct,autoSize:true);
+Check(singleOption?.SizeId==saved.Sizes[0].Id&&singleOption.Fields.Single(x=>x.Type==1).Suggested==100m,"Single POS size and size-chart suggestion resolved in one load");
+Check((await pos.PosItemAsync(actor,id,null,ct))!.SizeId is null,"Explicit unselected size retains existing behavior");
 await product.SaveAsync(actor,saved with {Name="Djellaba revised",Price=21m,Chart=[new(0,0,101m)]},[],ct);
 var edited=await product.GetAsync(actor,id,ct)??throw new Exception("Missing edit");
 Check(edited.Name=="Djellaba revised"&&edited.Price==21m&&edited.Chart[0].Value==101m,"Active product edit");
