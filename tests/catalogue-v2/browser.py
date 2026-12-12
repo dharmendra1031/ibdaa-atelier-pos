@@ -772,6 +772,19 @@ with sync_playwright() as pw:
     handover.locator("input[name=confirmed]").check()
     handover.locator("button").click()
     expect(cashier_tab.locator("[data-order-status]")).to_have_attribute("data-order-status", "6")
+    # Operational reports: actual booked and delivered order; both route and export authorization.
+    goto("/reports")
+    expect(page.locator('[data-module="reports"]').first).to_be_visible()
+    expect(page.locator(f'tr[data-followup-invoice="{invoice}"][data-followup-stage="8"]').first).to_be_visible()
+    page.locator('form[data-report-filter] select[name="stage"]').select_option("8")
+    page.locator('form[data-report-filter] button[type="submit"]').click()
+    expect(page.locator(f'tr[data-followup-invoice="{invoice}"]').first).to_be_visible()
+    assert page.locator('tr[data-followup-stage]:not([data-followup-stage="8"])').count()==0
+    for restricted in (cashier_ctx,tailor_ctx):
+        for url in ("/reports","/reports?export=pdf","/reports?export=xlsx"):
+            assert restricted.request.get(BASE+url,max_redirects=0).status==403
+    print("PASS: owner order follow-up, stage filter and unauthorized report/export access rejected")
+
     print("PASS: assigned Tailor browser stages, Cashier QC and physical handover recording")
 
     goto("/tailors")

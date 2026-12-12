@@ -20,6 +20,7 @@
 }
 <nav class="workspace-nav fresh-section-nav task-nav" data-fresh-navigation="true" aria-label="@T("Main menu","القائمة الرئيسية")">
 <a class="workspace-nav-link @Active("Auth","Workspace")" data-module="dashboard" asp-controller="Auth" asp-action="Workspace">@T("Dashboard","لوحة التحكم")</a>
+@if(FreshProductService.CanViewOrderFollowup(Model)){<a class="workspace-nav-link @Active("Reports")" data-module="reports" asp-controller="Reports" asp-action="Index">@T("Reports","التقارير")</a>}
 @if(book){<a class="workspace-nav-link @Active("Pos","Booking")" data-module="pos" asp-controller="Pos" asp-action="Booking">@T("New Order","طلب جديد")</a>}
 @if(orders||payments||book||(register&&Model.Role!=FreshRole.Cashier)){
 <details class="workspace-nav-group task-nav-group" data-nav-group="orders" open="@(current=="Pos"&&action!="Booking")">

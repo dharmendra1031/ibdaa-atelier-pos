@@ -1192,6 +1192,45 @@ END;';
  GRANT EXECUTE ON dbo.FreshShopSetup TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshDeliverySettings TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshDashboard TO ibdaa_runtime_guard;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshOrderFollowupReport
+ @actor int,@version int,@from date,@to date,@stage tinyint=NULL,@channel tinyint=NULL,@tailor int=NULL
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 THROW 53921,''Report permission required'',1;
+ DECLARE @mask bigint;
+ SELECT @mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2) AND IsActive=1
+ AND (PermissionMask&32769)=32769 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
+ IF @mask IS NULL THROW 53921,''Report permission required'',1;
+ IF @from IS NULL OR @to IS NULL OR @from<''19000101'' OR @to>''99981231'' OR @from>@to OR DATEDIFF(day,@from,@to)>365
+ OR (@stage IS NOT NULL AND @stage NOT BETWEEN 1 AND 9) OR (@channel IS NOT NULL AND @channel NOT BETWEEN 1 AND 3)
+ OR (@tailor IS NOT NULL AND @tailor<=0) THROW 53922,''Invalid report filters'',1;
+ DECLARE @start datetime2(0)=DATEADD(hour,-3,CONVERT(datetime2(0),@from)),
+ @end datetime2(0)=DATEADD(hour,-3,DATEADD(day,1,CONVERT(datetime2(0),@to))),
+ @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@alertDays int;
+ SELECT @alertDays=TRY_CONVERT(int,JSON_VALUE(SettingsJson,''$.deliveryAlertDays'')) FROM dbo.ShopSettings WHERE SettingsId=1;
+ IF @alertDays IS NULL OR @alertDays NOT BETWEEN 0 AND 30 SET @alertDays=2;
+ SELECT TOP(1001) o.InvoiceNumber,
+ CASE WHEN (@mask&4)=4 THEN o.CustomerName ELSE N'''' END,
+ CASE WHEN (@mask&4)=4 THEN COALESCE(o.CustomerNameAr,o.CustomerName) ELSE N'''' END,
+ i.ProductName,i.ProductNameAr,i.Quantity,o.SalesChannel,
+ COALESCE(u.Name,N''''),COALESCE(u.NameAr,u.Name,N''''),s.Stage,i.DeliveryDate,
+ CONVERT(tinyint,CASE WHEN o.OrderStatus=7 THEN 5 WHEN o.OrderStatus=6 THEN 4
+ WHEN i.DeliveryDate<@today THEN 1 WHEN i.DeliveryDate<=DATEADD(day,@alertDays,@today) THEN 2 ELSE 3 END)
+ FROM dbo.Orders o JOIN dbo.OrderItems i ON i.OrderId=o.OrderId
+ LEFT JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
+ CROSS APPLY(SELECT CONVERT(tinyint,CASE o.OrderStatus WHEN 4 THEN 6 WHEN 5 THEN 7 WHEN 6 THEN 8 WHEN 7 THEN 9
+ ELSE CASE WHEN i.ProductionStatus BETWEEN 1 AND 5 THEN i.ProductionStatus ELSE 5 END END) AS Stage) s
+ WHERE o.CreatedAtUtc>=@start AND o.CreatedAtUtc<@end
+ AND (@stage IS NULL OR s.Stage=@stage) AND (@channel IS NULL OR o.SalesChannel=@channel)
+ AND (@tailor IS NULL OR i.AssignedTailorId=@tailor)
+ AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118
+ AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''))
+ ORDER BY i.DeliveryDate,o.OrderId,i.OrderItemId;
+ SELECT UserId,Name,COALESCE(NameAr,Name) FROM dbo.Users WHERE Role=5 ORDER BY Name,UserId;
+END;';
+ GRANT EXECUTE ON dbo.FreshOrderFollowupReport TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshOrderRegister TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCancelUnpaidOrder TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPaymentOrder TO ibdaa_runtime_guard;
