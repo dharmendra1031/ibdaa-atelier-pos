@@ -14,6 +14,8 @@
   <ItemGroup>
     <Content Include="Reports\**\*.rdlc" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Reports\DataSets\InvoiceDataSet.xsd" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Reports\DataSets\OrderFollowupDataSet.xsd" CopyToPublishDirectory="PreserveNewest" />
+    <Compile Update="Reports\DataSets\OrderFollowupDataSet.Designer.cs"><DependentUpon>OrderFollowupDataSet.xsd</DependentUpon></Compile>
     <Content Update="appsettings.*.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>

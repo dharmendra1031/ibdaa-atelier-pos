@@ -189,6 +189,29 @@ try
 finally{System.Globalization.CultureInfo.CurrentUICulture=previousCulture;}
 
 
+// Ensure the design-time XSD and compiled DataSet cannot drift apart.
+using (var design = new System.Data.DataSet())
+using (var compiled = new OrderFollowupDataSet())
+{
+    design.ReadXmlSchema(Path.Combine(root,"DataSets","OrderFollowupDataSet.xsd"));
+    if(design.DataSetName!=compiled.DataSetName||design.Tables.Count!=compiled.Tables.Count)
+        throw new Exception("Order follow-up DataSet schema mismatch.");
+    foreach(System.Data.DataTable expected in design.Tables)
+    {
+        var actual=compiled.Tables[expected.TableName]??throw new Exception("Missing compiled report table.");
+        if(expected.Columns.Count!=actual.Columns.Count)throw new Exception("Report column count mismatch.");
+        for(var i=0;i<expected.Columns.Count;i++)
+        {
+            var e=expected.Columns[i];var c=actual.Columns[i];
+            if(e.ColumnName!=c.ColumnName||e.DataType!=c.DataType||e.AllowDBNull!=c.AllowDBNull)
+                throw new Exception("Report column schema mismatch: "+e.ColumnName);
+        }
+    }
+    var line=compiled.ReportRows.AddReportRowsRow("IBD-S-TEST","Customer","Garment",2,"Shop","Tailor","Ready","12-12-2026","On time");
+    if(line.Quantity!=2||line.Invoice!="IBD-S-TEST")throw new Exception("Typed report row mapping failed.");
+    Console.WriteLine("ORDER FOLLOW-UP STATIC XSD AND COMPILED DATASET PASS");
+}
+
 // Verify the real operational report renderer, including native Excel output.
 var followup=new FreshOrderFollowupPage(created.Date,created.Date.AddDays(5),null,null,null,
     Array.Empty<FreshReportTailor>(),

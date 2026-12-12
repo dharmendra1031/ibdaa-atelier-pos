@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema id="OrderFollowupDataSet" xmlns="" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+  xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+  <xs:element name="OrderFollowupDataSet" msdata:IsDataSet="true" msdata:UseCurrentLocale="false">
+    <xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="ReportRows"><xs:complexType><xs:sequence>
+        <xs:element name="Invoice" type="xs:string" minOccurs="1" />
+        <xs:element name="Customer" type="xs:string" minOccurs="1" />
+        <xs:element name="Garment" type="xs:string" minOccurs="1" />
+        <xs:element name="Quantity" type="xs:int" minOccurs="1" />
+        <xs:element name="Channel" type="xs:string" minOccurs="1" />
+        <xs:element name="Tailor" type="xs:string" minOccurs="1" />
+        <xs:element name="Status" type="xs:string" minOccurs="1" />
+        <xs:element name="Due" type="xs:string" minOccurs="1" />
+        <xs:element name="Alert" type="xs:string" minOccurs="1" />
+      </xs:sequence></xs:complexType></xs:element>
+      <xs:element name="ReportMeta"><xs:complexType><xs:sequence>
+        <xs:element name="Period" type="xs:string" minOccurs="1" />
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:choice></xs:complexType>
+  </xs:element>
+</xs:schema>
