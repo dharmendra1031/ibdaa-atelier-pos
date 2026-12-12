@@ -187,3 +187,32 @@ try
     }
 }
 finally{System.Globalization.CultureInfo.CurrentUICulture=previousCulture;}
+
+
+// Verify the real operational report renderer, including native Excel output.
+var followup=new FreshOrderFollowupPage(created.Date,created.Date.AddDays(5),null,null,null,
+    Array.Empty<FreshReportTailor>(),
+    new[] { new FreshOrderFollowupRow("IBD-S-00101","Synthetic customer","عميل تجريبي",
+        "Test garment","قطعة تجريبية",2,1,"Test tailor","خياط تجريبي",3,created.Date.AddDays(2),1) },false);
+foreach(var arabic in new[]{false,true})
+{
+    var label=arabic?"Arabic":"English";
+    var contentRoot=Directory.GetParent(root)!.FullName;
+    var pdf=OperationalReportService.RenderOrderFollowup(followup,arabic,"PDF",contentRoot);
+    if(pdf.Length<500||System.Text.Encoding.ASCII.GetString(pdf.AsSpan(0,4))!="%PDF")
+        throw new Exception("Order follow-up PDF failed: "+label);
+    var pages=System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(pdf),@"/Type\s*/Page\b").Count;
+    if(pages!=1)throw new Exception("One-line follow-up report expected one PDF page: "+label);
+    var xlsx=OperationalReportService.RenderOrderFollowup(followup,arabic,"EXCELOPENXML",contentRoot);
+    using var archive=new System.IO.Compression.ZipArchive(new MemoryStream(xlsx),System.IO.Compression.ZipArchiveMode.Read);
+    if(archive.GetEntry("xl/workbook.xml") is null||!archive.Entries.Any(e=>e.FullName.StartsWith("xl/worksheets/sheet")&&e.FullName.EndsWith(".xml")))
+        throw new Exception("Order follow-up Excel export is not a workbook: "+label);
+    var output=Environment.GetEnvironmentVariable("INVOICE_SMOKE_OUTPUT");
+    if(!string.IsNullOrWhiteSpace(output))
+    {
+        Directory.CreateDirectory(output);
+        await File.WriteAllBytesAsync(Path.Combine(output,$"OrderFollowup-{label}-TEST.pdf"),pdf);
+        await File.WriteAllBytesAsync(Path.Combine(output,$"OrderFollowup-{label}-TEST.xlsx"),xlsx);
+    }
+    Console.WriteLine("ORDER FOLLOW-UP PDF AND EXCEL PASS: "+label);
+}
