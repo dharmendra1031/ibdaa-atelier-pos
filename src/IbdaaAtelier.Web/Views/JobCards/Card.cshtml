@@ -57,6 +57,9 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 <strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
 <p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
 </div>}
+@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanManage(materialViewer)){
+ <div class="d-print-none mb-3"><a asp-controller="Purchases" asp-action="Usage" asp-route-item="@r.Id" class="btn btn-outline-primary">@(ar?"استهلاك المواد":"Material usage")</a></div>
+}
 <p data-production-status="@r.Status"><strong>@(ar?"الحالة":"Status"): @Stage(r.Status)</strong></p>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">

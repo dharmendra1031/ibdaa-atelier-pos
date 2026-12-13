@@ -393,6 +393,18 @@ foreach(byte stage in new byte[]{2,3,4})
     pickupJob=(await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct)).Rows.Single();
 }
 await Reject<FreshProductConflictException>(()=>pickupJobs.CorrectMeasurementAsync(currentTailor,pickupJob.Id,pickupJob.Version,bookedMeasurement.Id,"103","CI QC locked",ct),"Measurement cannot change during QC");
+// Actual material use is recorded against the selected receipt while the job is awaiting QC.
+var usageSource=(await purchaseSvc.StockAsync(actor,postingId,null,ct)).Rows.Single(x=>x.MaterialId==matId);
+var usageKey=Guid.NewGuid();
+var usageId=await purchaseSvc.SaveMaterialUsageAsync(actor,usageKey,pickupJob.Id,1,usageSource.Id,5m,1m,0.5m,"CI cutting waste",ct);
+Check(await purchaseSvc.SaveMaterialUsageAsync(actor,usageKey,pickupJob.Id,1,usageSource.Id,5m,1m,0.5m,"CI cutting waste",ct)==usageId,"Material usage retry is idempotent");
+var actualUsage=(await purchaseSvc.MaterialUsageAsync(actor,pickupJob.Id,null,ct)).Rows.Single();
+Check(actualUsage.Consumed==3.5m&&actualUsage.Returned==1m&&actualUsage.Wasted==0.5m&&actualUsage.CostKwd==1.543m,"Actual consumed, leftover, waste and receipt cost");
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==11m,"Material stock deducted once, returned leftover remains available");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,Guid.NewGuid(),pickupJob.Id,1,usageSource.Id,12m,1m,0m,null,ct),"Material usage blocks oversell even with returned quantity");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,Guid.NewGuid(),pickupJob.Id,1,usageSource.Id,1m,0m,0.5m,null,ct),"Waste requires reason");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.MaterialUsageAsync(currentTailor,pickupJob.Id,null,ct),"Material costs inaccessible to tailor");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,usageKey,pickupJob.Id,1,usageSource.Id,6m,1m,0.5m,"CI cutting waste",ct),"Changed material usage retry rejected");
 await pickupJobs.QualityCheckAsync(actor,pickupJob.Id,pickupJob.Version,true,null,ct);
 Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid and QC-approved tailoring pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");

@@ -9,7 +9,7 @@
 }
 <section class="card p-3">
  <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><div class="d-flex gap-2"><a asp-action="Opening" class="btn btn-primary">@T("Opening stock","المخزون الافتتاحي")</a><a asp-action="Index" class="btn btn-outline-secondary">@T("Purchases","المشتريات")</a></div></div>
- <p class="text-secondary">@T("Opening stock and purchase receipts are included in item balances. Received value is historical cost, not current valuation; tailoring deductions are not enabled yet.","تشمل الأرصدة المخزون الافتتاحي وإيصالات الشراء. القيمة المستلمة هي التكلفة التاريخية وليست التقييم الحالي؛ خصم مواد التفصيل غير مفعل بعد.")</p>
+ <p class="text-secondary">@T("Available quantities include opening stock, purchase receipts, ready-made sales and recorded material usage. Received value is historical cost, not current valuation.","تشمل الكميات المتاحة المخزون الافتتاحي والمشتريات ومبيعات الجاهز واستهلاك المواد المسجل. القيمة المستلمة هي التكلفة التاريخية وليست التقييم الحالي.")</p>
  @if(Model.PurchaseId.HasValue){<p>@T("Purchase","شراء") #@Model.PurchaseId — <a asp-action="Stock">@T("All receipts","جميع الإيصالات")</a></p>}
  else{
  <h2 class="h5">@T("Received stock by item and variant","المخزون المستلم حسب الصنف والخيارات")</h2>

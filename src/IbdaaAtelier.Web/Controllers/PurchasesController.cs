@@ -49,6 +49,28 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.StockAsync(Actor(),purchase,before,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}catch(ArgumentException){return BadRequest();}
     }
+    [HttpGet("/inventory/usage")]
+    public async Task<IActionResult> Usage(long item,long? before,CancellationToken ct)
+    {
+        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.MaterialUsageAsync(Actor(),item,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}catch(KeyNotFoundException){return NotFound();}catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost("/inventory/usage"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Usage(long item,Guid key,string source,string taken,string returned,string wasted,string? notes,CancellationToken ct)
+    {
+        try
+        {
+            var actor=Actor();
+            if(!ModelState.IsValid||item<=0||string.IsNullOrEmpty(source)||source.Length<3||source[1]!=':'||!byte.TryParse(source[..1],out var kind)||!long.TryParse(source[2..],out var sourceId)||
+                !decimal.TryParse(taken,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var t)||!decimal.TryParse(returned,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var r)||!decimal.TryParse(wasted,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var w))throw new ArgumentException();
+            await purchases.SaveMaterialUsageAsync(actor,key,item,kind,sourceId,t,r,w,notes,ct);
+            TempData["UsageSuccess"]=T("Material usage saved.","تم حفظ استهلاك المواد.");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPurchaseConflictException){TempData["UsageError"]=T("Request changed or stock is busy. Check history and retry.","تغير الطلب أو المخزون مشغول. تحقق من السجل وأعد المحاولة.");}
+        catch(ArgumentException){TempData["UsageError"]=T("Check job stage, available stock, quantities and waste reason.","تحقق من مرحلة العمل والمخزون والكميات وسبب الهدر.");}
+        return RedirectToAction(nameof(Usage),new{item});
+    }
     [HttpGet("/inventory/opening")]
     public async Task<IActionResult> Opening(long? before,CancellationToken ct)
     {

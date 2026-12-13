@@ -1774,6 +1774,81 @@ END;';
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.ProductType=1 AND o.OrderStatus<>7
  ) movements GROUP BY ProductId,SizeId,ColourId;';
  GRANT SELECT ON dbo.FreshReadyMadeStock TO ibdaa_runtime_guard;
+ IF OBJECT_ID(N'dbo.MaterialUsage',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.MaterialUsage(
+ MaterialUsageId bigint IDENTITY(1,1) PRIMARY KEY,RequestKey uniqueidentifier NOT NULL UNIQUE,
+ OrderItemId bigint NOT NULL REFERENCES dbo.OrderItems(OrderItemId),MaterialId int NOT NULL REFERENCES dbo.Materials(MaterialId),
+ StockMovementId bigint NULL REFERENCES dbo.StockMovements(StockMovementId),OpeningStockId bigint NULL REFERENCES dbo.OpeningStock(OpeningStockId),
+ Taken decimal(18,3) NOT NULL,Returned decimal(18,3) NOT NULL,Wasted decimal(18,3) NOT NULL,
+ Consumed AS CONVERT(decimal(18,3),Taken-Returned-Wasted) PERSISTED,
+ CostKwd decimal(18,3) NOT NULL,Notes nvarchar(300) NULL,CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT CK_MaterialUsage_Source CHECK((StockMovementId IS NULL AND OpeningStockId IS NOT NULL) OR (StockMovementId IS NOT NULL AND OpeningStockId IS NULL)),
+ CONSTRAINT CK_MaterialUsage_Quantity CHECK(Taken>0 AND Returned>=0 AND Wasted>=0 AND Returned+Wasted<=Taken AND Taken>Returned AND CostKwd>=0));
+ CREATE INDEX IX_MaterialUsage_Receipt ON dbo.MaterialUsage(StockMovementId) INCLUDE(Taken,Returned,CostKwd) WHERE StockMovementId IS NOT NULL;
+ CREATE INDEX IX_MaterialUsage_Opening ON dbo.MaterialUsage(OpeningStockId) INCLUDE(Taken,Returned,CostKwd) WHERE OpeningStockId IS NOT NULL;
+ CREATE INDEX IX_MaterialUsage_Job ON dbo.MaterialUsage(OrderItemId,MaterialUsageId);
+ CREATE INDEX IX_MaterialUsage_Material ON dbo.MaterialUsage(MaterialId) INCLUDE(Taken,Returned);
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.FreshMaterialSources AS
+ SELECT CONVERT(tinyint,1) AS SourceKind,sm.StockMovementId AS SourceId,l.MaterialId,l.ItemName COLLATE DATABASE_DEFAULT AS ItemName,l.UnitCode COLLATE DATABASE_DEFAULT AS UnitCode,l.TrackingType,sm.Quantity,sm.ValueKwd,
+ CONVERT(decimal(18,3),sm.Quantity-COALESCE(u.Used,0)) AS Available,CONVERT(decimal(18,3),COALESCE(u.Cost,0)) AS UsedCost
+ FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo] JOIN dbo.Purchases p ON p.PurchaseId=l.PurchaseId
+ OUTER APPLY(SELECT SUM(Taken-Returned) Used,SUM(CostKwd) Cost FROM dbo.MaterialUsage WHERE StockMovementId=sm.StockMovementId) u
+ WHERE l.MaterialId IS NOT NULL AND p.Status=3
+ UNION ALL
+ SELECT CONVERT(tinyint,2),s.OpeningStockId,s.MaterialId,s.ItemName COLLATE DATABASE_DEFAULT,s.UnitCode COLLATE DATABASE_DEFAULT,s.TrackingType,s.Quantity,s.ValueKwd,
+ CONVERT(decimal(18,3),s.Quantity-COALESCE(u.Used,0)),CONVERT(decimal(18,3),COALESCE(u.Cost,0))
+ FROM dbo.OpeningStock s OUTER APPLY(SELECT SUM(Taken-Returned) Used,SUM(CostKwd) Cost FROM dbo.MaterialUsage WHERE OpeningStockId=s.OpeningStockId) u WHERE s.MaterialId IS NOT NULL;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveMaterialUsage @actor int,@version int,@key uniqueidentifier,@item bigint,@sourceKind tinyint,@source bigint,@taken decimal(18,6),@returned decimal(18,6),@wasted decimal(18,6),@notes nvarchar(300)=NULL AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131073)=131073 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Material usage access required'',1;
+ SET @notes=NULLIF(TRIM(@notes),N'''');
+ IF @key IS NULL OR @key=''00000000-0000-0000-0000-000000000000'' OR @item IS NULL OR @item<=0 OR @sourceKind IS NULL OR @sourceKind NOT IN(1,2) OR @source IS NULL OR @source<=0
+ OR @taken IS NULL OR @returned IS NULL OR @wasted IS NULL OR @taken<=0 OR @taken>1000000 OR @returned<0 OR @wasted<0 OR @returned>=@taken OR @returned+@wasted>@taken
+ OR @taken<>ROUND(@taken,3) OR @returned<>ROUND(@returned,3) OR @wasted<>ROUND(@wasted,3) OR (@wasted>0 AND @notes IS NULL) THROW 53962,''Invalid material usage'',1;
+ DECLARE @existing bigint,@order bigint,@material int,@available decimal(18,3),@quantity decimal(18,3),@value decimal(18,3),@usedCost decimal(18,3),@places tinyint,@lock int;
+ SELECT @existing=MaterialUsageId FROM dbo.MaterialUsage WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
+ IF @existing IS NOT NULL
+ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM dbo.MaterialUsage WHERE MaterialUsageId=@existing AND CreatedBy=@actor AND OrderItemId=@item AND ((@sourceKind=1 AND StockMovementId=@source) OR (@sourceKind=2 AND OpeningStockId=@source)) AND Taken=@taken AND Returned=@returned AND Wasted=@wasted AND ISNULL(Notes,N'''')=ISNULL(@notes,N'''')) THROW 53963,''Material usage request conflict'',1;
+ SELECT @existing; RETURN;
+ END;
+ SELECT @order=OrderId FROM dbo.OrderItems WHERE OrderItemId=@item;
+ IF @order IS NULL OR NOT EXISTS(SELECT 1 FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND OrderStatus IN(1,2,3)) THROW 53964,''Job unavailable'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND OrderId=@order AND ProductType IN(2,3) AND AssignedTailorId IS NOT NULL AND ProductionStatus IN(2,3,4)) THROW 53964,''Job must be received, in tailoring or awaiting QC'',1;
+ SELECT @material=MaterialId FROM dbo.FreshMaterialSources WHERE SourceKind=@sourceKind AND SourceId=@source;
+ SELECT @lock=MaterialId,@places=u.DecimalPlaces FROM dbo.Materials m WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Units u WITH(HOLDLOCK) ON u.UnitId=m.BaseUnitId WHERE m.MaterialId=@material;
+ IF @lock IS NULL OR @taken<>ROUND(@taken,@places) OR @returned<>ROUND(@returned,@places) OR @wasted<>ROUND(@wasted,@places) THROW 53964,''Material unavailable or wrong precision'',1;
+ SELECT @available=Available,@quantity=Quantity,@value=ValueKwd,@usedCost=UsedCost FROM dbo.FreshMaterialSources WHERE SourceKind=@sourceKind AND SourceId=@source;
+ IF @available IS NULL OR @available<@taken THROW 53964,''Insufficient material stock'',1;
+ -- Cumulative exact fils allocation; returning leftovers does not consume their cost.
+ DECLARE @totalFils decimal(19,0)=CONVERT(decimal(19,0),@value*1000),@units decimal(19,0)=CONVERT(decimal(19,0),@quantity*1000),@usedUnits decimal(19,0)=CONVERT(decimal(19,0),(@quantity-@available+@taken-@returned)*1000);
+ DECLARE @numerator decimal(38,0)=@totalFils*@usedUnits+(@units-@units%2)/2;
+ DECLARE @cost decimal(18,3)=CONVERT(decimal(18,3),CONVERT(decimal(19,3),(@numerator-@numerator%@units)/@units)/1000)-@usedCost;
+ IF @cost<0 OR @cost+@usedCost>@value THROW 53962,''Material cost mismatch'',1;
+ INSERT dbo.MaterialUsage(RequestKey,OrderItemId,MaterialId,StockMovementId,OpeningStockId,Taken,Returned,Wasted,CostKwd,Notes,CreatedBy)
+ VALUES(@key,@item,@material,CASE WHEN @sourceKind=1 THEN @source END,CASE WHEN @sourceKind=2 THEN @source END,@taken,@returned,@wasted,@cost,@notes,@actor);
+ SET @existing=SCOPE_IDENTITY();
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,Remarks) VALUES(@actor,204,26,@existing,@order,@item,N''Inventory.MaterialUsage'');
+ SELECT @existing;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshMaterialUsage @actor int,@version int,@item bigint,@before bigint=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131073)=131073 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Material usage access required'',1;
+ IF @item IS NULL OR @item<=0 OR @before<=0 THROW 53962,''Invalid job filter'',1;
+ SELECT o.InvoiceNumber,i.ProductName,i.ProductionStatus,o.OrderStatus FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL;
+ SELECT s.SourceKind,s.SourceId,s.ItemName,s.UnitCode,s.TrackingType,s.Available,u.DecimalPlaces FROM dbo.FreshMaterialSources s JOIN dbo.Materials m ON m.MaterialId=s.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId WHERE s.Available>0 ORDER BY s.ItemName,s.SourceKind,s.SourceId;
+ SELECT TOP(26) x.MaterialUsageId,s.SourceKind,s.SourceId,s.ItemName,s.UnitCode,x.Taken,x.Returned,x.Wasted,x.Consumed,x.CostKwd,x.Notes,x.CreatedAtUtc
+ FROM dbo.MaterialUsage x JOIN dbo.FreshMaterialSources s ON (s.SourceKind=1 AND s.SourceId=x.StockMovementId) OR (s.SourceKind=2 AND s.SourceId=x.OpeningStockId)
+ WHERE x.OrderItemId=@item AND (@before IS NULL OR x.MaterialUsageId<@before) ORDER BY x.MaterialUsageId DESC;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.MaterialUsage TO ibdaa_runtime_guard;
+ DENY SELECT ON dbo.FreshMaterialSources TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveMaterialUsage TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshMaterialUsage TO ibdaa_runtime_guard;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshStockReceipts @actor int,@version int,@purchase int=NULL,@before bigint=NULL AS
 BEGIN
  SET NOCOUNT ON;
@@ -1791,10 +1866,11 @@ BEGIN
  SELECT MaterialId,ProductId,SizeId,ColourId,UnitCode,TrackingType,Quantity,ValueKwd FROM dbo.OpeningStock
  )
  SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.UnitCode,s.Name,cl.Name,l.TrackingType,
- CONVERT(decimal(28,3),SUM(l.Quantity)),CONVERT(decimal(28,3),SUM(l.ValueKwd)),CASE WHEN l.ProductId IS NULL THEN CONVERT(decimal(28,3),SUM(l.Quantity)) ELSE COALESCE(MAX(ready.AvailableQuantity),CONVERT(decimal(28,3),0)) END
+ CONVERT(decimal(28,3),SUM(l.Quantity)),CONVERT(decimal(28,3),SUM(l.ValueKwd)),CASE WHEN l.ProductId IS NULL THEN CONVERT(decimal(28,3),SUM(l.Quantity)-COALESCE(MAX(used.Quantity),0)) ELSE COALESCE(MAX(ready.AvailableQuantity),CONVERT(decimal(28,3),0)) END
  FROM receipts l
  LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Products pr ON pr.ProductId=l.ProductId
  LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId
+ LEFT JOIN (SELECT MaterialId,SUM(Taken-Returned) Quantity FROM dbo.MaterialUsage GROUP BY MaterialId) used ON used.MaterialId=l.MaterialId
  LEFT JOIN dbo.FreshReadyMadeStock ready ON ready.ProductId=l.ProductId AND ISNULL(ready.SizeId,0)=ISNULL(l.SizeId,0) AND ISNULL(ready.ColourId,0)=ISNULL(l.ColourId,0)
  GROUP BY l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.Name,pr.Name,l.UnitCode,s.Name,cl.Name,l.TrackingType
  ORDER BY COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.MaterialId,l.ProductId,l.SizeId,l.ColourId;

@@ -17,6 +17,9 @@ public sealed record FreshStockBalance(int? MaterialId,int? ProductId,int? SizeI
 public sealed record FreshStockPage(int? PurchaseId,long? NextBefore,IReadOnlyList<FreshStockReceipt> Rows,IReadOnlyList<FreshStockBalance> Balances);
 public sealed record FreshOpeningStockRow(long Id,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd,string? Notes,DateTime CreatedAtUtc);
 public sealed record FreshOpeningStockPage(FreshPurchaseReferences References,IReadOnlyList<FreshOpeningStockRow> Rows,long? NextBefore,Guid RequestKey);
+public sealed record FreshMaterialSource(byte Kind,long Id,string Name,string Unit,byte TrackingType,decimal Available,byte DecimalPlaces);
+public sealed record FreshMaterialUsageRow(long Id,byte Kind,long SourceId,string Name,string Unit,decimal Taken,decimal Returned,decimal Wasted,decimal Consumed,decimal CostKwd,string? Notes,DateTime CreatedAtUtc);
+public sealed record FreshMaterialUsagePage(long Item,string Invoice,string ProductName,byte Stage,byte OrderStatus,IReadOnlyList<FreshMaterialSource> Sources,IReadOnlyList<FreshMaterialUsageRow> Rows,long? NextBefore,Guid Key);
 public sealed class FreshPurchaseConflictException:Exception { }
 public sealed class FreshPurchaseDuplicateException:Exception { }
 
@@ -153,6 +156,39 @@ public sealed class FreshPurchaseService
         try{var id=(long)(await c.ExecuteScalarAsync(ct))!;await tx.CommitAsync(ct);return id;}
         catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid opening quantity, cost or variant.");}
+        catch(SqlException ex) when(ex.Number is 53963 or 2601 or 2627 or 1205){throw new FreshPurchaseConflictException();}
+    }
+    public async Task<FreshMaterialUsagePage> MaterialUsageAsync(FreshAuthIdentity actor,long item,long? before,CancellationToken ct)
+    {
+        Guard(actor);if(item<=0||before is <=0)throw new ArgumentException("Invalid job.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var c=new SqlCommand("dbo.FreshMaterialUsage",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@item",SqlDbType.BigInt,item);Param(c,"@before",SqlDbType.BigInt,before);
+        try
+        {
+            string invoice,name;byte stage,status;var sources=new List<FreshMaterialSource>();var rows=new List<FreshMaterialUsageRow>();
+            await using(var rd=await c.ExecuteReaderAsync(ct))
+            {
+                if(!await rd.ReadAsync(ct))throw new KeyNotFoundException();
+                invoice=rd.GetString(0);name=rd.GetString(1);stage=rd.GetByte(2);status=rd.GetByte(3);
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))sources.Add(new(rd.GetByte(0),rd.GetInt64(1),rd.GetString(2),rd.GetString(3),rd.GetByte(4),rd.GetDecimal(5),rd.GetByte(6)));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetInt64(2),rd.GetString(3),rd.GetString(4),rd.GetDecimal(5),rd.GetDecimal(6),rd.GetDecimal(7),rd.GetDecimal(8),rd.GetDecimal(9),rd.IsDBNull(10)?null:rd.GetString(10),rd.GetDateTime(11)));
+            }
+            await tx.CommitAsync(ct);return new(item,invoice,name,stage,status,sources,rows.Take(25).ToArray(),rows.Count>25?rows[24].Id:null,Guid.NewGuid());
+        }
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+    }
+    public async Task<long> SaveMaterialUsageAsync(FreshAuthIdentity actor,Guid key,long item,byte kind,long source,decimal taken,decimal returned,decimal wasted,string? notes,CancellationToken ct)
+    {
+        Guard(actor);
+        if(key==Guid.Empty||item<=0||kind is <1 or >2||source<=0||taken<=0||taken>1000000||returned<0||wasted<0||returned>=taken||wasted>taken-returned||decimal.Round(taken,3)!=taken||decimal.Round(returned,3)!=returned||decimal.Round(wasted,3)!=wasted||notes?.Length>300||(wasted>0&&string.IsNullOrWhiteSpace(notes)))throw new ArgumentException("Invalid material usage.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var c=new SqlCommand("dbo.FreshSaveMaterialUsage",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@key",SqlDbType.UniqueIdentifier,key);Param(c,"@item",SqlDbType.BigInt,item);Param(c,"@sourceKind",SqlDbType.TinyInt,kind);Param(c,"@source",SqlDbType.BigInt,source);
+        Number(c,"@taken",taken,6);Number(c,"@returned",returned,6);Number(c,"@wasted",wasted,6);Param(c,"@notes",SqlDbType.NVarChar,notes,300);
+        try{var id=(long)(await c.ExecuteScalarAsync(ct))!;await tx.CommitAsync(ct);return id;}
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid job, stock or material quantities.");}
         catch(SqlException ex) when(ex.Number is 53963 or 2601 or 2627 or 1205){throw new FreshPurchaseConflictException();}
     }
     public async Task CancelAsync(FreshAuthIdentity actor,int id,string version,CancellationToken ct)
