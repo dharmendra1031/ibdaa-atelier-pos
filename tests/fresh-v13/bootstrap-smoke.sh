@@ -22,7 +22,7 @@ ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}
 IBDAA_BOOTSTRAP_CONNECTION="Server=$ip,1433;Database=IbdaaAtelier_Fresh_Dev;User ID=ibdaa_ci_bootstrap;Password=$bootstrap_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;" dotnet "$user_dll" --bootstrap
 unset bootstrap_password IBDAA_AUTH_FIXTURE_PASSWORD
 { cat concurrent-prefix.sql; cat <<'SQL'
-IF (SELECT COUNT(*) FROM dbo.Users)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Users WHERE EmployeeCode LIKE 'CI-BOOT-%' AND Role=1 AND PermissionMask=268435455 AND GrantablePermissionMask=268435455 AND IsActive=1) THROW 52101,'Owner bootstrap mismatch',1;
+IF (SELECT COUNT(*) FROM dbo.Users)<>1 OR NOT EXISTS(SELECT 1 FROM dbo.Users WHERE EmployeeCode LIKE 'CI-BOOT-%' AND Role=1 AND PermissionMask=536870911 AND GrantablePermissionMask=536870911 AND IsActive=1) THROW 52101,'Owner bootstrap mismatch',1;
 IF (SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EventType=102)<>1 THROW 52102,'Bootstrap audit mismatch',1;
 -- Dispose only the synthetic bootstrap fixtures before the pre-existing reference tests.
 BEGIN TRAN;
