@@ -36,7 +36,7 @@
     window.addEventListener("submit", async event => {
         const form = event.target, submitter = event.submitter;
         if (!(form instanceof HTMLFormElement) || event.defaultPrevented || form.hasAttribute("data-native-submit")) return;
-        if ((submitter?.getAttribute("formmethod") || form.method).toLowerCase() !== "post") return;
+        if ((submitter?.getAttribute("formmethod") || form.getAttribute("method") || "get").toLowerCase() !== "post") return;
         if ((submitter?.getAttribute("formtarget") || form.target || "_self") !== "_self") return;
         const url = new URL(submitter?.getAttribute("formaction") || form.action, location.href);
         if (url.origin !== location.origin) return;

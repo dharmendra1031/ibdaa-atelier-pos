@@ -39,7 +39,14 @@ public sealed class CategoryService
             SELECT CategoryId,Name,NameAr,IsActive FROM dbo.Categories ORDER BY DisplayOrder,CategoryId;
             SELECT SizeId,Name,NameAr,DisplayOrder FROM dbo.Sizes WHERE IsActive=1 ORDER BY DisplayOrder,SizeId;
             SELECT ColourId,Name,NameAr,HexCode FROM dbo.Colours WHERE IsActive=1 ORDER BY Name,ColourId;
-            SELECT MeasurementId,MeasurementCode,Name,NameAr,InputType FROM dbo.Measurements WHERE IsActive=1 ORDER BY Name,MeasurementId;
+            -- Reuse one master choice for identical bilingual labels and input type.
+            -- Existing category/product mappings retain their original measurement IDs.
+            WITH choices AS (
+                SELECT MeasurementId,MeasurementCode,Name,NameAr,InputType,
+                       ROW_NUMBER() OVER(PARTITION BY TRIM(Name) COLLATE Latin1_General_100_CI_AS,TRIM(NameAr) COLLATE Latin1_General_100_CI_AS,InputType ORDER BY MeasurementId) AS rn
+                FROM dbo.Measurements WHERE IsActive=1
+            )
+            SELECT MeasurementId,MeasurementCode,Name,NameAr,InputType FROM choices WHERE rn=1 ORDER BY Name,MeasurementId;
             SELECT c.CategoryId,m.MeasurementId,m.MeasurementCode,m.Name,m.NameAr,m.InputType,c.Unit,c.MethodPolicy,
                    c.MinValue,c.MaxValue,c.IsRequired,c.ChoicesJson,c.DisplayOrder
             FROM dbo.CategoryMeasurements c JOIN dbo.Measurements m ON m.MeasurementId=c.MeasurementId
@@ -320,13 +327,40 @@ internal static class CatalogueSql
             if(await existing.ExecuteScalarAsync(ct) is int found)return found;
             throw new ArgumentException("Measurement unavailable or incompatible.");
         }
+        // New entries with identical bilingual labels and type reuse an active master.
+        // Never remap a supplied historical ID or silently reuse a code for a different definition.
+        var code=Required(f.Code,40).ToUpperInvariant();
+        var name=Required(f.Name,100);
+        var nameAr=Required(f.NameAr,100);
+        await using(var match=new SqlCommand("""
+            SELECT TOP(1) MeasurementId,IsActive,
+                CONVERT(bit,CASE WHEN TRIM(Name) COLLATE Latin1_General_100_CI_AS=@name COLLATE Latin1_General_100_CI_AS
+                    AND TRIM(NameAr) COLLATE Latin1_General_100_CI_AS=@ar COLLATE Latin1_General_100_CI_AS AND InputType=@type THEN 1 ELSE 0 END)
+            FROM dbo.Measurements WITH(UPDLOCK,HOLDLOCK)
+            WHERE MeasurementCode=@code OR (IsActive=1 AND InputType=@type
+                  AND TRIM(Name) COLLATE Latin1_General_100_CI_AS=@name COLLATE Latin1_General_100_CI_AS
+                  AND TRIM(NameAr) COLLATE Latin1_General_100_CI_AS=@ar COLLATE Latin1_General_100_CI_AS)
+            ORDER BY CASE WHEN MeasurementCode=@code THEN 0 ELSE 1 END,MeasurementId;
+            """,conn,tx))
+        {
+            Add(match,"@code",SqlDbType.VarChar,code,40);
+            Add(match,"@name",SqlDbType.NVarChar,name,100);
+            Add(match,"@ar",SqlDbType.NVarChar,nameAr,100);
+            Add(match,"@type",SqlDbType.TinyInt,f.InputType);
+            await using var rd=await match.ExecuteReaderAsync(ct);
+            if(await rd.ReadAsync(ct))
+            {
+                if(!rd.GetBoolean(1)||!rd.GetBoolean(2))throw new CatalogueConflictException("Measurement code already exists or is inactive. Select an existing measurement or use a different code.");
+                return rd.GetInt32(0);
+            }
+        }
         await using var insert=new SqlCommand("""
             INSERT dbo.Measurements(MeasurementCode,Name,NameAr,InputType)
             OUTPUT INSERTED.MeasurementId VALUES(@code,@name,@ar,@type);
             """,conn,tx);
-        Add(insert,"@code",SqlDbType.VarChar,Required(f.Code,40).ToUpperInvariant(),40);
-        Add(insert,"@name",SqlDbType.NVarChar,Required(f.Name,100),100);
-        Add(insert,"@ar",SqlDbType.NVarChar,Required(f.NameAr,100),100);
+        Add(insert,"@code",SqlDbType.VarChar,code,40);
+        Add(insert,"@name",SqlDbType.NVarChar,name,100);
+        Add(insert,"@ar",SqlDbType.NVarChar,nameAr,100);
         Add(insert,"@type",SqlDbType.TinyInt,f.InputType);
         return (int)(await insert.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Measurement insert failed."));
     }

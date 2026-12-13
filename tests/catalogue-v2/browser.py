@@ -117,6 +117,7 @@ with sync_playwright() as pw:
     basic.get_by_label("English name", exact=True).fill("Browser Category")
     basic.get_by_label("Arabic name", exact=True).fill("فئة المتصفح")
     sec = section("Default measurements")
+    expect(sec.locator("[data-measurement-picker] option").filter(has_text=re.compile(r"^Chest$"))).to_have_count(1)
     sec.get_by_role("button", name="New measurement", exact=True).click()
     sec.get_by_label("Code", exact=True).fill("BROWSER-LENGTH")
     sec.get_by_label("English label", exact=True).fill("Length")

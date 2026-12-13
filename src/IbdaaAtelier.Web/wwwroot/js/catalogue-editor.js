@@ -63,7 +63,16 @@
         const row=el("div","d-flex gap-2 align-items-center flex-wrap mb-2");
         const n=el("select","form-select w-auto");
         n.append(new Option(tr("Select existing","اختر موجوداً"),""));
-        for(const item of available.filter(x=>x.isActive!==false&&!items.some(y=>y[idKey]===x[idKey])))n.append(new Option(bilingual(item),String(item[idKey])));
+        const normalize=v=>String(v??"").trim().toLowerCase();
+        const sameMeasurement=(a,b)=>a.inputType===b.inputType&&normalize(a.name)===normalize(b.name)&&normalize(a.nameAr)===normalize(b.nameAr);
+        const isMeasurement=idKey==="measurementId";
+        const choices=available.filter(x=>x.isActive!==false&&!items.some(y=>y[idKey]===x[idKey]||(isMeasurement&&sameMeasurement(x,y))));
+        if(isMeasurement)n.dataset.measurementPicker="true";
+        for(const item of choices){
+            const repeated=isMeasurement&&choices.some(other=>other!==item&&normalize(bilingual(other))===normalize(bilingual(item)));
+            const label=repeated?bilingual(item)+" — "+item.code+" ("+({1:tr("Numeric","رقمي"),2:tr("Text","نص"),3:tr("Selection","اختيار")}[item.inputType]||"")+")":bilingual(item);
+            n.append(new Option(label,String(item[idKey])));
+        }
         row.append(n);button(row,tr("Add selected","إضافة المحدد"),()=>{
             const chosen=available.find(x=>String(x[idKey])===n.value);
             if(!chosen)return;

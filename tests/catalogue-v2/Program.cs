@@ -243,6 +243,22 @@ await using(var db=new SqlConnection(bootstrap))
     cmd.Parameters.Add("@owner",System.Data.SqlDbType.Int).Value=owner;
     Check((int)(await cmd.ExecuteScalarAsync(ct))! ==6,"Six successful writes audited, failed writes not audited");
 }
+// Imported catalogues can contain repeated measurement labels under different codes.
+int historicalChest;
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("INSERT dbo.Measurements(MeasurementCode,Name,NameAr,InputType) OUTPUT INSERTED.MeasurementId VALUES('CI-CHEST-ALIAS',N'Chest',N'الصدر',1);",db);
+    historicalChest=(int)(await cmd.ExecuteScalarAsync(ct))!;
+}
+var uniqueChest=(await category.ReferencesAsync(actor,ct)).Measurements.Where(x=>x.Name=="Chest"&&x.InputType==1).ToArray();
+Check(uniqueChest.Length==1&&uniqueChest[0].MeasurementId==cat.Measurements[0].MeasurementId,"Measurement dropdown groups equivalent imported master rows");
+var reuseCategory=await category.SaveAsync(actor,new(null,null,"CI reuse measurement","إعادة استخدام القياس",99,true,[numeric with {Code="CI-CHEST-NEW",Name=" chest ",MinValue=30m}]),ct);
+Check((await category.GetAsync(actor,reuseCategory,ct))!.Measurements.Single().MeasurementId==uniqueChest[0].MeasurementId,"New equivalent measurement reuses existing master");
+var aliasCategory=await category.SaveAsync(actor,new(null,null,"CI historical alias","قياس سابق",100,true,[numeric with {MeasurementId=historicalChest,Code="CI-CHEST-ALIAS"}]),ct);
+Check((await category.GetAsync(actor,aliasCategory,ct))!.Measurements.Single().MeasurementId==historicalChest,"Historical measurement identity preserved");
+await Reject<CatalogueConflictException>(()=>category.SaveAsync(actor,new(null,null,"CI conflicting code","رمز متعارض",101,true,[numeric with {Name="Different field"}]),ct),"Existing measurement code cannot be reused for another definition");
+Check((await product.GetAsync(actor,id,ct))!.Measurements.Single(x=>x.InputType==1).MeasurementId==cat.Measurements[0].MeasurementId,"Existing product measurement identity remains unchanged");
 Console.WriteLine("V2 CATALOGUE SERVICE ACCEPTANCE PASS");
 
 var users=new FreshUserService(cs);
