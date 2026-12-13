@@ -89,6 +89,7 @@
         }
     }
     function applyDefaults(){
+        if(product&&form.type===1)return;
         const defaults=refs.categoryDefaults?.[form.categoryId]||[];
         for(const item of defaults){
             if(form.measurements.some(x=>x.measurementId===item.measurementId||
@@ -153,14 +154,20 @@
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
             select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{if(!form.id){form.measurements=form.measurements.filter(x=>!x._templateCategory||x._templateCategory===form.categoryId);applyDefaults();}refresh();}).required=true;
-            select(basic,tr("Product type","نوع المنتج"),form,"type",[[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]],()=>{if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}refresh();});
+            const types=form.id?(form.type===1?[[1,tr("Ready-made","جاهز")]]:[[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]]):[[1,tr("Ready-made","جاهز")],[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]];
+            const typeSelect=select(basic,tr("Product type","نوع المنتج"),form,"type",types,()=>{
+                if(form.type===1){form.productionMinutes=null;form.measurements=[];form.chart=[];chart.clear();}
+                if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}
+                if(form.type!==1&&!form.id&&form.measurements.length===0)applyDefaults();
+                refresh();
+            });typeSelect.disabled=form.id&&form.type===1;
             input(basic,tr("Product code","رمز المنتج"),form,"code",{...text(30),readOnly:!!form.id});
         }
         input(basic,tr("English name","الاسم الإنجليزي"),form,"name",text(product?200:150));
         input(basic,tr("Arabic name","الاسم العربي"),form,"nameAr",text(product?200:150));
         if(product){
             input(basic,tr("Price (KWD)","السعر (د.ك)"),form,"price",{type:"number",min:".001",step:".001",required:true});
-            input(basic,tr("Production minutes","دقائق الإنتاج"),form,"productionMinutes",{type:"number",min:1,step:1,required:form.isActive});
+            if(form.type!==1)input(basic,tr("Production minutes","دقائق الإنتاج"),form,"productionMinutes",{type:"number",min:1,step:1,required:form.isActive});
             if(form.type!==3){check(basic,tr("Size required","المقاس إلزامي"),form,"requireSize");check(basic,tr("Colour required","اللون إلزامي"),form,"requireColour");}
         }else input(basic,tr("Display order","الترتيب"),form,"displayOrder",number);
         check(basic,tr("Active","نشط"),form,"isActive",refresh);
@@ -172,8 +179,8 @@
             input(fields,tr("Discount price (KWD)","سعر الخصم (د.ك)"),form,"discount",{type:"number",min:".001",step:".001"});
         }
         if(product&&form.type!==3){renderOptions(tr("Sizes","المقاسات"),form.sizes,refs.sizes,false);renderOptions(tr("Colours","الألوان"),form.colours,refs.colours,true);}
-        renderMeasurements();
-        if(product&&form.type!==3)renderChart();
+        if(!product||form.type!==1)renderMeasurements();
+        if(product&&form.type===2)renderChart();
         if(product){
             const sec=section(tr("Existing photos","الصور الحالية"),"photos",form.images.length);
             for(const image of form.images){const row=grid(sec);const preview=el("img","img-thumbnail");preview.src="/products/gallery-image?id="+encodeURIComponent(form.id)+"&imageId="+encodeURIComponent(image.id);preview.alt=bilingual(form);preview.loading="lazy";preview.style.maxWidth="120px";preview.style.maxHeight="120px";preview.style.objectFit="contain";const previewCell=el("div","col-12");previewCell.append(preview);row.append(previewCell);input(row,tr("Display order","الترتيب"),image,"displayOrder",number);check(row,tr("Active","نشط"),image,"isActive",()=>{if(!image.isActive)image.isPrimary=false;refresh();});check(row,tr("Primary photo","الصورة الرئيسية"),image,"isPrimary",()=>{if(image.isPrimary){image.isActive=true;for(const other of form.images)if(other!==image)other.isPrimary=false;}refresh();});}
@@ -186,7 +193,8 @@
     host.addEventListener("submit",event=>{
         if(product){
             form.chart=[];
-            if(form.type!==3)form.sizes.forEach((s,si)=>form.measurements.forEach((f,mi)=>{
+            if(form.type===1){form.productionMinutes=null;for(const m of form.measurements)m.isActive=false;}
+            if(form.type===2)form.sizes.forEach((s,si)=>form.measurements.forEach((f,mi)=>{
                 const value=chart.get(keyFor(s)+":"+keyFor(f));if(s.isActive&&f.isActive&&f.inputType===1&&value!==undefined)form.chart.push({sizeIndex:si,measurementIndex:mi,value});
             }));
             for(const c of form.colours)if(c.hexCode==="")c.hexCode=null;

@@ -16,6 +16,7 @@
         <input name="search" value="@search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" />
         <select name="type" class="form-select w-auto" aria-label="@(ar?"النوع":"Type")">
             <option value="">@(ar?"جميع الأنواع":"All types")</option>
+            <option value="1" selected="@(type=="1")">@(ar?"جاهز":"Ready-made")</option>
             <option value="2" selected="@(type=="2")">@(ar?"تفصيل":"Made-to-measure")</option>
             <option value="3" selected="@(type=="3")">@(ar?"تعديل":"Alteration")</option>
         </select>
@@ -27,12 +28,12 @@
         <button class="btn btn-primary">@(ar?"بحث":"Search")</button>
     </form>
     <div class="table-responsive"><table class="table table-hover">
-        <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
+        <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الفئة":"Category")</th><th>@(ar?"النوع":"Type")</th><th>KWD</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
         <tbody>
         @foreach(var item in Model.Rows)
         {
             <tr><td>@item.Code</td><td>@(ar?item.NameAr:item.Name)</td><td>@item.Category</td>
-                <td dir="ltr">@((item.Discount??item.Price).ToString("0.000",CultureInfo.InvariantCulture))</td>
+                <td>@(item.Type==1?(ar?"جاهز":"Ready-made"):item.Type==2?(ar?"تفصيل":"Made-to-measure"):(ar?"تعديل":"Alteration"))</td><td dir="ltr">@((item.Discount??item.Price).ToString("0.000",CultureInfo.InvariantCulture))</td>
                 <td>@(item.IsActive?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</td>
                 <td><a class="btn btn-sm btn-outline-primary" href="/products/edit?id=@item.Id">@(ar?"تعديل":"Edit")</a></td></tr>
         }

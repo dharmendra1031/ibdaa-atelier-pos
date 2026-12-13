@@ -157,11 +157,38 @@ await category.SaveAsync(actor,cat with {Measurements=cat.Measurements.Select(x=
 Check((await product.GetAsync(actor,id,ct))!.Measurements.Single(x=>x.InputType==1).MinValue==20m,"Category changes do not overwrite products");
 var currentCategory=await category.GetAsync(actor,cid,ct)??throw new Exception("Missing category");
 await Reject<CatalogueConflictException>(()=>category.SaveAsync(actor,currentCategory with {IsActive=false},ct),"Active product protects category");
-await Reject<ArgumentException>(()=>product.SaveAsync(actor,draft with {Code="CI-READY",Type=1,ProductionMinutes=null},[],ct),"New ready-made product rejected");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,draft with {Code="CI-READY",Type=1,ProductionMinutes=null},[],ct),"Ready-made rejects active tailoring measurements");
+var readyId=await product.SaveAsync(actor,draft with {Code="CI-READY",Name="Ready garment",NameAr="لباس جاهز",Type=1,ProductionMinutes=null,
+    Sizes=after.Sizes,Colours=after.Colours,Measurements=[],Chart=[],Images=[]},[],ct);
+var readyForm=(await product.GetAsync(actor,readyId,ct))!;
+Check(readyForm.Type==1&&readyForm.ProductionMinutes is null&&readyForm.Measurements.Count==0,"Ready-made master create and options");
+await Reject<CatalogueConflictException>(()=>product.SaveAsync(actor,readyForm with {Type=2,ProductionMinutes=20},[],ct),"Ready-made cannot become tailoring");
+Check((await product.ListAsync(actor,"CI-READY",null,cid,1,true,ct)).Rows.Single().Id==readyId,"Ready-made filter");
+Check(await pos.PosItemAsync(actor,readyId,null,ct)==null,"New ready-made not yet sellable at POS");
+var purchaseSvc=new FreshPurchaseService(cs);
+var readySize=readyForm.Sizes.Single(x=>x.IsActive).Id;
+var readyColour=readyForm.Colours.Single(x=>x.IsActive).Id;
+var purchaseDraft=new FreshPurchaseDraft(null,null,new DateOnly(2026,12,13),supplierId,null,"CI-PURCHASE-01",2,"MAD",0.03m,1m,2m,0m,null,1,0,
+    [new(matId,null,null,null,15m,10m),new(null,readyId,readySize,readyColour,2m,100m)]);
+var purchaseId=await purchaseSvc.SaveAsync(actor,purchaseDraft,ct);
+var savedPurchase=(await purchaseSvc.ReadAsync(actor,purchaseId,null,ct)).Rows.Single();
+Check(savedPurchase.Lines.Count==2&&savedPurchase.TotalKwd==13.500m,"Mixed material and ready-made purchase draft, currency and expenses");
+await Reject<FreshPurchaseDuplicateException>(()=>purchaseSvc.SaveAsync(actor,purchaseDraft,ct),"Duplicate supplier invoice rejected");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveAsync(actor,purchaseDraft with {InvoiceReference="CI-PURCHASE-INVALID",Lines=[new(null,readyId,null,readyColour,2m,100m)]},ct),"Required ready-made variant rejected");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveAsync(actor,purchaseDraft with {InvoiceReference="CI-PURCHASE-INVALID",Lines=[new(null,readyId,readySize,readyColour,1.5m,100m)]},ct),"Fractional ready-made rejected");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.ReadAsync(actor with {Role=FreshRole.Admin},null,null,ct),"Purchase costs hidden from Admin");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.ReadAsync(actor with {AuthVersion=2},null,null,ct),"Purchase SQL stale authorization rejected");
+await purchaseSvc.SaveAsync(actor,savedPurchase with {ShippingKwd=3m},ct);
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveAsync(actor,savedPurchase,ct),"Stale purchase edit rejected");
+var editedPurchase=(await purchaseSvc.ReadAsync(actor,purchaseId,null,ct)).Rows.Single();
+Check(editedPurchase.TotalKwd==14.500m,"Purchase draft edit");
+await purchaseSvc.CancelAsync(actor,purchaseId,editedPurchase.Version!,ct);
+Check((await purchaseSvc.ReadAsync(actor,purchaseId,null,ct)).Rows.Single().Status==2,"Purchase draft cancel preserves record");
+
 var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="Alteration",NameAr="تعديل",Type=3,ProductionMinutes=15,
     RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
 Check((await product.GetAsync(actor,alteration,ct))!.Type==3,"Alteration create");
-Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==2,"Product search and category filter");
+Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==3,"Product search and category filter");
 await Reject<UnauthorizedAccessException>(()=>product.ListAsync(actor with {Role=FreshRole.Cashier},null,null,null,null,null,ct),"Catalogue permission rejected");
 await using(var db=new SqlConnection(bootstrap))
 {
@@ -273,7 +300,7 @@ await using(var db=new SqlConnection(bootstrap))
 }
 var tailorSetup=(await pos.TailorMasterAsync(actor,0,tailorId,null,null,null,null,null,null,null,ct))!.Selected!;
 await pos.TailorMasterAsync(actor,3,tailorId,tailorSetup.Version,480,0,"",null,null,null,ct,skills:[new(){CategoryId=cid,Minutes=15,Active=true}]);
-// A retained legacy catalogue record must not be visible or sellable.
+// Retained legacy ready-made records are manageable, but remain unsellable until stock integration.
 int legacyId;
 await using(var db=new SqlConnection(bootstrap))
 {
@@ -282,8 +309,8 @@ await using(var db=new SqlConnection(bootstrap))
     cmd.Parameters.Add("@category",System.Data.SqlDbType.Int).Value=cid;
     legacyId=(int)(await cmd.ExecuteScalarAsync(ct))!;
 }
-Check(await product.GetAsync(actor,legacyId,ct)==null,"Legacy ready-made cannot be edited");
-Check((await product.ListAsync(actor,"CI-LEGACY",null,null,null,null,ct)).Rows.Count==0,"Legacy ready-made excluded from Product Master");
+Check((await product.GetAsync(actor,legacyId,ct))?.Type==1,"Legacy ready-made available to Product Master");
+Check((await product.ListAsync(actor,"CI-LEGACY",null,null,null,null,ct)).Rows.Count==1,"Legacy ready-made available in Product Master");
 Check((await pos.PosSearchAsync(actor,"CI-LEGACY",null,ct)).Count==0&&await pos.PosItemAsync(actor,legacyId,null,ct)==null,"Legacy ready-made excluded from POS");
 var legacyCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(legacyId,1,null,null,5m,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),bookingCustomer,legacyCart,ct,preview:true),"SQL booking rejects legacy ready-made");

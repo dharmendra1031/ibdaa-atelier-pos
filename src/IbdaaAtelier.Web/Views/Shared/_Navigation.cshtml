@@ -46,6 +46,7 @@
 </details>
 }
 @if(FreshSupplierService.CanManage(Model)){<a class="workspace-nav-link @Active("Suppliers")" data-module="suppliers" asp-controller="Suppliers" asp-action="Index">@T("Suppliers","الموردون")</a>}
+@if(FreshPurchaseService.CanManage(Model)){<a class="workspace-nav-link @Active("Purchases")" data-module="purchases" asp-controller="Purchases" asp-action="Index">@T("Purchases","المشتريات")</a>}
 @if(catalogue){
 <a class="workspace-nav-link @Active("MaterialCategories")" data-module="material-categories" asp-controller="MaterialCategories" asp-action="Index">@T("Material Categories","فئات المواد")</a>
 <a class="workspace-nav-link @Active("Materials")" data-module="materials" asp-controller="Materials" asp-action="Index">@T("Materials","المواد")</a>

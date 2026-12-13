@@ -1500,6 +1500,113 @@ END;';
  GRANT EXECUTE ON dbo.FreshSaveMaterialCategory TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshMaterials TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveMaterial TO ibdaa_runtime_guard;
+ -- Purchase capture only. Posting and landed-cost allocation must be atomic with the future stock ledger.
+ IF OBJECT_ID(N'dbo.Purchases',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.Purchases(PurchaseId int IDENTITY(1,1) PRIMARY KEY,PurchaseDate date NOT NULL,SupplierId int NOT NULL REFERENCES dbo.Suppliers(SupplierId),SupplierName nvarchar(120) NOT NULL,
+ InvoiceReference nvarchar(100) COLLATE Latin1_General_100_CI_AS NOT NULL,PurchaseKind tinyint NOT NULL,Currency char(3) NOT NULL,ExchangeRate decimal(18,8) NOT NULL,
+ AgentFeeKwd decimal(18,3) NOT NULL,ShippingKwd decimal(18,3) NOT NULL,OtherKwd decimal(18,3) NOT NULL,Notes nvarchar(500) NULL,
+ Status tinyint NOT NULL DEFAULT 1,TotalKwd decimal(18,3) NOT NULL,CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),RowVersion rowversion NOT NULL,
+ CONSTRAINT CK_Purchases_Draft CHECK(Status IN(1,2) AND PurchaseKind IN(1,2) AND ExchangeRate>0 AND AgentFeeKwd>=0 AND ShippingKwd>=0 AND OtherKwd>=0 AND TotalKwd>0 AND LEN(TRIM(InvoiceReference))>0));
+ CREATE UNIQUE INDEX UX_Purchases_DraftInvoice ON dbo.Purchases(SupplierId,InvoiceReference) WHERE Status=1;
+ END;
+ IF OBJECT_ID(N'dbo.PurchaseLines',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.PurchaseLines(PurchaseId int NOT NULL REFERENCES dbo.Purchases(PurchaseId),LineNo int NOT NULL,MaterialId int NULL REFERENCES dbo.Materials(MaterialId),ProductId int NULL REFERENCES dbo.Products(ProductId),SizeId int NULL,ColourId int NULL,BaseUnitId int NULL REFERENCES dbo.Units(UnitId),TrackingType tinyint NOT NULL,
+ Quantity decimal(18,3) NOT NULL,UnitPrice decimal(18,6) NOT NULL,ItemName nvarchar(200) NOT NULL,UnitCode varchar(12) NOT NULL,SizeName nvarchar(50) NULL,ColourName nvarchar(200) NULL,LineKwd decimal(18,3) NOT NULL,
+ CONSTRAINT PK_PurchaseLines PRIMARY KEY(PurchaseId,LineNo),CONSTRAINT FK_PurchaseLines_Size FOREIGN KEY(ProductId,SizeId) REFERENCES dbo.ProductSizes(ProductId,SizeId),CONSTRAINT FK_PurchaseLines_Colour FOREIGN KEY(ProductId,ColourId) REFERENCES dbo.ProductColours(ProductId,ColourId),
+ CONSTRAINT CK_PurchaseLines_Identity CHECK((MaterialId IS NOT NULL AND ProductId IS NULL AND SizeId IS NULL AND ColourId IS NULL AND BaseUnitId IS NOT NULL) OR (MaterialId IS NULL AND ProductId IS NOT NULL AND BaseUnitId IS NULL AND TrackingType=1 AND UnitCode='PCS' AND Quantity=ROUND(Quantity,0))),
+ CONSTRAINT CK_PurchaseLines_Amounts CHECK(LineNo>0 AND TrackingType IN(1,2) AND Quantity>0 AND UnitPrice>0 AND LineKwd>=0));
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPurchaseDrafts @actor int,@version int,@id int=NULL,@before int=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ IF @id<=0 OR @before<=0 THROW 53962,''Invalid purchase filter'',1;
+ SELECT TOP(26) PurchaseId,PurchaseDate,SupplierId,SupplierName,InvoiceReference,PurchaseKind,Currency,ExchangeRate,AgentFeeKwd,ShippingKwd,OtherKwd,Notes,Status,TotalKwd,CONVERT(binary(8),RowVersion)
+ FROM dbo.Purchases WHERE (@id IS NULL OR PurchaseId=@id) AND (@before IS NULL OR PurchaseId<@before) ORDER BY PurchaseId DESC;
+ IF @id IS NOT NULL
+ SELECT MaterialId,ProductId,SizeId,ColourId,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName FROM dbo.PurchaseLines WHERE PurchaseId=@id ORDER BY LineNo;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPurchaseReferences @actor int,@version int AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ SELECT SupplierId,Name,DefaultCurrency FROM dbo.Suppliers WHERE IsActive=1 ORDER BY Name;
+ SELECT m.MaterialId,m.MaterialCode,m.Name,u.UnitCode,u.DecimalPlaces,m.TrackingType FROM dbo.Materials m JOIN dbo.Units u ON u.UnitId=m.BaseUnitId JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId WHERE m.IsActive=1 AND u.IsActive=1 AND c.IsActive=1 AND (m.ColourId IS NULL OR cl.IsActive=1) ORDER BY m.Name;
+ SELECT p.ProductId,p.ProductCode,p.Name FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId WHERE p.ProductType=1 AND p.IsActive=1 AND c.IsActive=1 ORDER BY p.Name;
+ SELECT s.ProductId,s.SizeId,z.Name FROM dbo.ProductSizes s JOIN dbo.Sizes z ON z.SizeId=s.SizeId WHERE s.IsActive=1 AND z.IsActive=1;
+ SELECT c.ProductId,c.ColourId,z.Name FROM dbo.ProductColours c JOIN dbo.Colours z ON z.ColourId=c.ColourId WHERE c.IsActive=1 AND z.IsActive=1;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSavePurchaseDraft @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,
+ @supplier int,@date date,@invoice nvarchar(100),@kind tinyint,@currency char(3),@rate decimal(18,8),
+ @agent decimal(18,3),@shipping decimal(18,3),@other decimal(18,3),@notes nvarchar(500)=NULL,@lines nvarchar(max)
+AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ SET @invoice=NULLIF(TRIM(@invoice),N'''');SET @notes=NULLIF(TRIM(@notes),N'''');
+ IF @supplier IS NULL OR @supplier<=0 OR @date IS NULL OR @invoice IS NULL OR @kind IS NULL OR @kind NOT IN(1,2)
+ OR @currency IS NULL OR @currency NOT IN(''KWD'',''MAD'',''SAR'',''AED'',''BHD'',''QAR'',''OMR'',''INR'',''USD'',''EUR'')
+ OR @rate IS NULL OR @rate<=0 OR @rate>10000 OR (@currency=''KWD'' AND @rate<>1)
+ OR @agent IS NULL OR @shipping IS NULL OR @other IS NULL OR @agent<0 OR @shipping<0 OR @other<0 OR @agent>1000000000 OR @shipping>1000000000 OR @other>1000000000
+ OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL)) OR ISNULL(ISJSON(@lines,ARRAY),0)<>1 THROW 53962,''Invalid purchase details'',1;
+ DECLARE @supplierName nvarchar(120);
+ SELECT @supplierName=Name FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND IsActive=1;
+ IF @supplierName IS NULL THROW 53964,''Supplier unavailable'',1;
+ DECLARE @input TABLE(LineNo int PRIMARY KEY,MaterialId int NULL,ProductId int NULL,SizeId int NULL,ColourId int NULL,Quantity decimal(28,9) NULL,UnitPrice decimal(28,9) NULL);
+ INSERT @input SELECT CONVERT(int,j.[key])+1,x.materialId,x.productId,x.sizeId,x.colourId,x.quantity,x.unitPrice FROM OPENJSON(@lines) j
+ CROSS APPLY OPENJSON(j.value) WITH(materialId int,productId int,sizeId int,colourId int,quantity decimal(28,9),unitPrice decimal(28,9)) x;
+ IF (SELECT COUNT(*) FROM @input) NOT BETWEEN 1 AND 200 OR EXISTS(SELECT 1 FROM @input WHERE
+ (MaterialId IS NULL AND ProductId IS NULL) OR (MaterialId IS NOT NULL AND ProductId IS NOT NULL) OR MaterialId<=0 OR ProductId<=0 OR SizeId<=0 OR ColourId<=0 OR
+ (MaterialId IS NOT NULL AND (SizeId IS NOT NULL OR ColourId IS NOT NULL)) OR Quantity IS NULL OR Quantity<=0 OR Quantity>1000000 OR Quantity<>ROUND(Quantity,3)
+ OR UnitPrice IS NULL OR UnitPrice<=0 OR UnitPrice>1000000 OR UnitPrice<>ROUND(UnitPrice,6)) THROW 53962,''Invalid purchase lines'',1;
+ IF EXISTS(SELECT 1 FROM @input l LEFT JOIN dbo.Materials m WITH(UPDLOCK,HOLDLOCK) ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Units u WITH(HOLDLOCK) ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.MaterialCategories c WITH(HOLDLOCK) ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl WITH(HOLDLOCK) ON cl.ColourId=m.ColourId
+ WHERE l.MaterialId IS NOT NULL AND (m.MaterialId IS NULL OR m.IsActive=0 OR u.IsActive=0 OR c.IsActive=0 OR (m.ColourId IS NOT NULL AND cl.IsActive=0) OR l.Quantity<>ROUND(l.Quantity,u.DecimalPlaces))) THROW 53964,''Material unavailable or invalid unit precision'',1;
+ IF EXISTS(SELECT 1 FROM @input l LEFT JOIN dbo.Products p WITH(UPDLOCK,HOLDLOCK) ON p.ProductId=l.ProductId LEFT JOIN dbo.Categories c WITH(HOLDLOCK) ON c.CategoryId=p.CategoryId
+ WHERE l.ProductId IS NOT NULL AND (p.ProductId IS NULL OR p.ProductType<>1 OR p.IsActive=0 OR c.IsActive=0 OR l.Quantity<>ROUND(l.Quantity,0)
+ OR (l.SizeId IS NULL AND (p.RequireSize=1 OR EXISTS(SELECT 1 FROM dbo.ProductSizes ps WHERE ps.ProductId=p.ProductId AND ps.IsActive=1)))
+ OR (l.ColourId IS NULL AND (p.RequireColour=1 OR EXISTS(SELECT 1 FROM dbo.ProductColours pc WHERE pc.ProductId=p.ProductId AND pc.IsActive=1)))
+ OR (l.SizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId WHERE ps.ProductId=p.ProductId AND ps.SizeId=l.SizeId AND ps.IsActive=1 AND s.IsActive=1))
+ OR (l.ColourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductColours pc JOIN dbo.Colours c2 ON c2.ColourId=pc.ColourId WHERE pc.ProductId=p.ProductId AND pc.ColourId=l.ColourId AND pc.IsActive=1 AND c2.IsActive=1)))) THROW 53964,''Ready-made item or variant unavailable'',1;
+ DECLARE @totalWide decimal(38,6);
+ SELECT @totalWide=SUM(CONVERT(decimal(28,3),ROUND(CONVERT(decimal(18,3),Quantity)*CONVERT(decimal(18,6),UnitPrice)*@rate,3)))+@agent+@shipping+@other FROM @input;
+ IF @totalWide IS NULL OR @totalWide<=0 OR @totalWide>999999999999999.999 THROW 53962,''Purchase amount out of range'',1;
+ DECLARE @total decimal(18,3)=@totalWide;
+ IF @id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id AND RowVersion=@expected AND Status=1) THROW 53963,''Draft changed or cancelled'',1;
+ IF EXISTS(SELECT 1 FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND InvoiceReference=@invoice AND Status=1 AND (@id IS NULL OR PurchaseId<>@id)) THROW 53965,''Duplicate supplier invoice'',1;
+ DECLARE @created bit=CASE WHEN @id IS NULL THEN 1 ELSE 0 END;
+ IF @id IS NULL
+ BEGIN
+ INSERT dbo.Purchases(PurchaseDate,SupplierId,SupplierName,InvoiceReference,PurchaseKind,Currency,ExchangeRate,AgentFeeKwd,ShippingKwd,OtherKwd,Notes,TotalKwd,CreatedBy)
+ VALUES(@date,@supplier,@supplierName,@invoice,@kind,@currency,@rate,@agent,@shipping,@other,@notes,@total,@actor);SET @id=CONVERT(int,SCOPE_IDENTITY());
+ END
+ ELSE
+ BEGIN
+ UPDATE dbo.Purchases SET PurchaseDate=@date,SupplierId=@supplier,SupplierName=@supplierName,InvoiceReference=@invoice,PurchaseKind=@kind,Currency=@currency,ExchangeRate=@rate,AgentFeeKwd=@agent,ShippingKwd=@shipping,OtherKwd=@other,Notes=@notes,TotalKwd=@total WHERE PurchaseId=@id;
+ DELETE FROM dbo.PurchaseLines WHERE PurchaseId=@id;
+ END;
+ INSERT dbo.PurchaseLines(PurchaseId,LineNo,MaterialId,ProductId,SizeId,ColourId,BaseUnitId,TrackingType,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName,LineKwd)
+ SELECT @id,l.LineNo,l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.BaseUnitId,COALESCE(m.TrackingType,1),l.Quantity,l.UnitPrice,COALESCE(m.Name,p.Name),COALESCE(u.UnitCode,''PCS''),s.Name,COALESCE(cl.Name,mc.Name),
+ CONVERT(decimal(18,3),ROUND(CONVERT(decimal(18,3),l.Quantity)*CONVERT(decimal(18,6),l.UnitPrice)*@rate,3))
+ FROM @input l LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Units u ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.Products p ON p.ProductId=l.ProductId LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId LEFT JOIN dbo.Colours mc ON mc.ColourId=m.ColourId;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks) VALUES(@actor,CASE WHEN @created=1 THEN 199 ELSE 200 END,24,@id,CASE WHEN @created=1 THEN N''Purchase.DraftCreate'' ELSE N''Purchase.DraftUpdate'' END);
+ SELECT @id;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshCancelPurchaseDraft @actor int,@version int,@id int,@expected binary(8) AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ UPDATE dbo.Purchases SET Status=2 WHERE PurchaseId=@id AND RowVersion=@expected AND Status=1;
+ IF @@ROWCOUNT<>1 THROW 53963,''Draft changed or cancelled'',1;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks) VALUES(@actor,201,24,@id,1,2,N''Purchase.DraftCancel'');
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.Purchases TO ibdaa_runtime_guard;
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.PurchaseLines TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshPurchaseDrafts TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshPurchaseReferences TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSavePurchaseDraft TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshCancelPurchaseDraft TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY
