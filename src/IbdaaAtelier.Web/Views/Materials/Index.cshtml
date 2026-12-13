@@ -1,0 +1,20 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshMaterialPage
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ string T(string en,string arabic)=>ar?arabic:en;
+ string L(string? en,string? arabic)=>ar&&!string.IsNullOrWhiteSpace(arabic)?arabic:en??"";
+ ViewData["Title"]=T("Materials","المواد");
+}
+<section class="card p-3" data-material-register>
+ <div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a class="btn btn-primary" asp-action="Edit">+ @T("New material","مادة جديدة")</a></div>
+ <form method="get" asp-action="Index" class="row g-2 my-3">
+ <div class="col-md-5"><label for="material-search" class="form-label">@T("Search","بحث")</label><input id="material-search" name="search" value="@Model.Search" maxlength="100" class="form-control" placeholder="@T("Code, name or specification","الرمز أو الاسم أو المواصفات")"/></div>
+ <div class="col-md-3"><label for="material-category" class="form-label">@T("Category","الفئة")</label><select id="material-category" name="category" class="form-select"><option value="">@T("All","الكل")</option>@foreach(var c in Model.Categories){<option value="@c.Id" selected="@(Model.Category==c.Id)">@L(c.Name,c.NameAr)</option>}</select></div>
+ <div class="col-md-2"><label for="material-status" class="form-label">@T("Status","الحالة")</label><select id="material-status" name="active" class="form-select"><option value="">@T("All","الكل")</option><option value="true" selected="@(Model.Active==true)">@T("Active","نشط")</option><option value="false" selected="@(Model.Active==false)">@T("Inactive","غير نشط")</option></select></div>
+ <div class="col-md-2 d-flex align-items-end gap-2"><button class="btn btn-primary" type="submit">@T("Search","بحث")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Clear","مسح")</a></div></form>
+ <div class="table-responsive"><table class="table table-hover align-middle"><thead><tr><th>@T("Material","المادة")</th><th>@T("Category","الفئة")</th><th>@T("Base unit","الوحدة الأساسية")</th><th>@T("Colour","اللون")</th><th>@T("Tracking","التتبع")</th><th>@T("Minimum stock","الحد الأدنى")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
+ <tbody>@foreach(var row in Model.Rows){<tr data-material-id="@row.Id"><td><strong>@L(row.Name,row.NameAr)</strong><small dir="ltr" class="d-block text-secondary">@row.Code</small></td><td>@L(row.CategoryName,row.CategoryNameAr)</td><td dir="ltr">@row.UnitCode</td><td>@L(row.ColourName,row.ColourNameAr)</td><td>@(row.TrackingType==2?T("Individual fabric piece","قطعة قماش فردية"):T("Quantity","الكمية"))</td><td dir="ltr">@row.MinimumStock.ToString("0.###",CultureInfo.InvariantCulture)</td><td>@(row.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</td><td><a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>}</tbody></table></div>
+ @if(Model.Rows.Count==0){<p role="status">@T("No matching materials.","لا توجد مواد مطابقة.")</p>}
+ <div class="d-flex justify-content-between"><small>@T("Results on this page","النتائج في هذه الصفحة"): @Model.Rows.Count</small>@if(Model.NextBefore.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-active="@Model.Active" asp-route-category="@Model.Category" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}</div>
+</section>

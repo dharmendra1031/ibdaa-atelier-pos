@@ -44,7 +44,24 @@ public sealed class SuppliersController(FreshSupplierService suppliers) : Contro
         if(!ModelState.IsValid)
         {
             if(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar")
-                ModelState.AddModelError("", "تحقق من الحقول المطلوبة وطول القيم.");
+            {
+                foreach(var entry in ModelState.Where(x=>x.Value?.Errors.Count>0).ToArray())
+                {
+                    var message=entry.Key switch
+                    {
+                        nameof(form.Name)=>"اسم المورد مطلوب وبحد أقصى 120 حرفاً.",
+                        nameof(form.NameAr)=>"الاسم العربي بحد أقصى 120 حرفاً.",
+                        nameof(form.SupplierType)=>"اختر نوع المورد.",
+                        nameof(form.CountryCode)=>"اختر دولة صحيحة.",
+                        nameof(form.Mobile)=>"تحقق من رقم الهاتف.",
+                        nameof(form.Email)=>"تحقق من البريد الإلكتروني.",
+                        nameof(form.CreditDays)=>"أيام الائتمان من 0 إلى 365.",
+                        nameof(form.DefaultCurrency)=>"اختر عملة صحيحة.",
+                        _=>"تحقق من القيمة المدخلة وطولها."
+                    };
+                    entry.Value!.Errors.Clear();ModelState.AddModelError(entry.Key,message);
+                }
+            }
             return View(form);
         }
         try

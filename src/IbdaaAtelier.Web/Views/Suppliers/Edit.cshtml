@@ -32,7 +32,7 @@
                 @foreach(var code in FreshSupplierService.CurrencyCodes){<option value="@code">@code</option>}
             </select></div>
             <div class="col-md-4"><label asp-for="CreditDays" class="form-label">@T("Credit days (0 = due on receipt)","أيام الائتمان (0 = مستحق عند الاستلام)")</label><input asp-for="CreditDays" class="form-control" type="number" min="0" max="365" step="1"/></div>
-            <div class="col-12"><details class="border rounded p-2" open="@(Model.Id.HasValue)"><summary class="fw-semibold">@T("Additional details (optional)","تفاصيل إضافية (اختياري)")</summary><div class="row g-3 mt-1">
+            <div class="col-12"><details class="border rounded p-2" open="@(Model.Id.HasValue||!ViewData.ModelState.IsValid)"><summary class="fw-semibold">@T("Additional details (optional)","تفاصيل إضافية (اختياري)")</summary><div class="row g-3 mt-1">
             <div class="col-md-6"><label asp-for="ContactPerson" class="form-label">@T("Contact person","مسؤول الاتصال")</label><input asp-for="ContactPerson" class="form-control" maxlength="120"/></div>
             <div class="col-md-6"><label asp-for="Email" class="form-label">@T("Email","البريد الإلكتروني")</label><input asp-for="Email" class="form-control" type="email" maxlength="254" dir="ltr"/></div>
             <div class="col-md-6"><label asp-for="Address" class="form-label">@T("Address","العنوان")</label><textarea asp-for="Address" class="form-control" maxlength="500" rows="2"></textarea></div>

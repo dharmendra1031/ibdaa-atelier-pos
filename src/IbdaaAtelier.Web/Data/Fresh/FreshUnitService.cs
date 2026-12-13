@@ -18,6 +18,7 @@ public sealed record FreshUnitPage(string? Search,bool? Active,IReadOnlyList<Fre
 public sealed class FreshUnitConflictException : Exception { }
 public sealed class FreshUnitDuplicateException : Exception { }
 public sealed class FreshUnitIdentityException : Exception { }
+public sealed class FreshUnitInUseException : Exception { }
 
 public sealed class FreshUnitService
 {
@@ -102,5 +103,6 @@ public sealed class FreshUnitService
         catch(SqlException e) when(e.Number==53943){throw new FreshUnitConflictException();}
         catch(SqlException e) when(e.Number is 53944 or 2601 or 2627){throw new FreshUnitDuplicateException();}
         catch(SqlException e) when(e.Number==53945){throw new FreshUnitIdentityException();}
+        catch(SqlException e) when(e.Number==53946){throw new FreshUnitInUseException();}
     }
 }

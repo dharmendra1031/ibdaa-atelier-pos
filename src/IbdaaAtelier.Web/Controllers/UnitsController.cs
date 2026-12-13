@@ -48,6 +48,7 @@ public sealed class UnitsController(FreshUnitService units) : Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshUnitConflictException){Response.StatusCode=409;ModelState.AddModelError("",T("Unit changed. Reload before saving.","تم تعديل الوحدة. أعد تحميل السجل قبل الحفظ."));}
         catch(FreshUnitDuplicateException){ModelState.AddModelError("",T("Unit code or name already exists.","رمز الوحدة أو اسمها موجود بالفعل."));}
+        catch(FreshUnitInUseException){ModelState.AddModelError("",T("Deactivate dependent materials first.","عطّل المواد المرتبطة أولاً."));}
         catch(FreshUnitIdentityException){ModelState.AddModelError("",T("Unit code and precision cannot change.","لا يمكن تغيير رمز الوحدة أو دقتها."));}
         catch(ArgumentException){ModelState.AddModelError("",T("Use a code with 1–12 letters or digits, and valid unit details.","استخدم رمزاً من 1 إلى 12 حرفاً لاتينياً أو رقماً وبيانات وحدة صحيحة."));}
         catch(ValidationException){ModelState.AddModelError("",T("Check required fields and precision.","تحقق من الحقول المطلوبة والدقة."));}

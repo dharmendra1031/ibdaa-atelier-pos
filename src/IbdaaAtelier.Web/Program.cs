@@ -33,6 +33,8 @@ builder.Services.AddSingleton(new FreshCustomerService(connection, new FreshNati
 builder.Services.AddSingleton(new FreshProductService(connection));
 builder.Services.AddSingleton(new FreshSupplierService(connection));
 builder.Services.AddSingleton(new FreshUnitService(connection));
+builder.Services.AddSingleton(new FreshMaterialCategoryService(connection));
+builder.Services.AddSingleton(new FreshMaterialService(connection));
 builder.Services.AddSingleton(new CategoryService(connection));
 builder.Services.AddSingleton(new ProductService(connection));
 builder.Services.AddSingleton(new FreshJobCardService(connection));

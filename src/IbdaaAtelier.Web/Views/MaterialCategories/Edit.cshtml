@@ -1,0 +1,25 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshMaterialCategoryForm
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=Model.Id.HasValue?T("Edit material category","تعديل فئة المواد"):T("New material category","فئة مواد جديدة");
+}
+<section class="card p-3" data-material-category-editor>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1>
+        <a asp-action="Index" class="btn btn-outline-secondary">@T("Category list","قائمة الفئات")</a>
+    </div>
+    <form method="post" asp-action="Edit" asp-antiforgery="true">
+        <input asp-for="Id" type="hidden"/><input asp-for="Version" type="hidden"/>
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <div class="row g-3">
+            <div class="col-md-4"><label asp-for="Code" class="form-label">@T("Category code *","رمز الفئة *")</label><input asp-for="Code" class="form-control" dir="ltr" maxlength="12" pattern="[A-Za-z0-9]{1,12}" required readonly="@(Model.Id.HasValue)"/></div>
+            <div class="col-md-4"><label asp-for="Name" class="form-label">@T("Category name *","اسم الفئة *")</label><input asp-for="Name" class="form-control" maxlength="80" required autofocus/></div>
+            <div class="col-md-4"><label asp-for="NameAr" class="form-label">@T("Arabic name","الاسم بالعربية")</label><input asp-for="NameAr" class="form-control" maxlength="80" dir="rtl"/></div>
+            <div class="col-12"><small class="text-secondary">@T("Category code is fixed after creation.","رمز الفئة ثابت بعد الإنشاء.")</small></div>
+            <div class="col-12"><label class="form-check"><input asp-for="IsActive" class="form-check-input"/><span class="form-check-label">@T("Active category","فئة نشطة")</span></label></div>
+        </div>
+        <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary">@T("Save category","حفظ الفئة")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Cancel","إلغاء")</a>@if(Model.Id.HasValue){<a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">@T("Reload record","إعادة تحميل السجل")</a>}</div>
+    </form>
+</section>

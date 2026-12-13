@@ -1385,6 +1385,7 @@ BEGIN
  SELECT @oldCode=UnitCode,@oldPlaces=DecimalPlaces,@oldActive=IsActive FROM dbo.Units WITH(UPDLOCK,HOLDLOCK) WHERE UnitId=@id AND RowVersion=@expected;
  IF @oldCode IS NULL THROW 53943,''Unit changed or unavailable'',1;
  IF @code<>@oldCode OR @places<>@oldPlaces THROW 53945,''Unit code and precision cannot change'',1;
+ IF @active=0 AND EXISTS(SELECT 1 FROM dbo.Materials WITH(UPDLOCK,HOLDLOCK) WHERE BaseUnitId=@id AND IsActive=1) THROW 53946,''Unit used by active material'',1;
  SELECT @previous=(SELECT UnitCode,Name,NameAr,DecimalPlaces,IsActive FROM dbo.Units WHERE UnitId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
  END;
  IF EXISTS(SELECT 1 FROM dbo.Units WITH(UPDLOCK,HOLDLOCK) WHERE (UnitCode=@code OR Name=@name) AND (@id IS NULL OR UnitId<>@id))
@@ -1406,6 +1407,99 @@ END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.Units TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshUnits TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveUnit TO ibdaa_runtime_guard;
+ -- Material master and categories; stock and cost belong to later transactions.
+ IF OBJECT_ID(N'dbo.MaterialCategories',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.MaterialCategories(MaterialCategoryId int IDENTITY(1,1) PRIMARY KEY,CategoryCode varchar(12) COLLATE Latin1_General_100_BIN2 NOT NULL UNIQUE,Name nvarchar(80) COLLATE Latin1_General_100_CI_AS NOT NULL UNIQUE,NameAr nvarchar(80) NULL,IsActive bit NOT NULL DEFAULT 1,RowVersion rowversion NOT NULL,
+ CONSTRAINT CK_MaterialCategories_Code CHECK(LEN(CategoryCode) BETWEEN 1 AND 12 AND CategoryCode NOT LIKE '%[^A-Z0-9]%' AND DATALENGTH(CategoryCode)=LEN(CategoryCode)),CONSTRAINT CK_MaterialCategories_Name CHECK(LEN(TRIM(Name))>0));
+ INSERT dbo.MaterialCategories(CategoryCode,Name,NameAr) VALUES ('FABRIC',N'Fabric',N'قماش'),('AQAD',N'Aqad / Buttons',N'عقاد / أزرار'),('SFIFA',N'Sfifa trim',N'سفيفة'),('THREAD',N'Thread',N'خيط'),('LINING',N'Lining',N'بطانة'),('ZIPPER',N'Zipper',N'سحاب'),('EMBROIDERY',N'Embroidery accessories',N'لوازم التطريز'),('OTHER',N'Other',N'أخرى');
+ END;
+ IF OBJECT_ID(N'dbo.Materials',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.Materials(MaterialId int IDENTITY(1,1) PRIMARY KEY,MaterialCode AS CONVERT(varchar(20),'MAT-'+CASE WHEN MaterialId<100000 THEN RIGHT('00000'+CONVERT(varchar(10),MaterialId),5) ELSE CONVERT(varchar(10),MaterialId) END) PERSISTED,
+ Name nvarchar(120) COLLATE Latin1_General_100_CI_AS NOT NULL,NameAr nvarchar(120) NULL,MaterialCategoryId int NOT NULL REFERENCES dbo.MaterialCategories(MaterialCategoryId),BaseUnitId int NOT NULL REFERENCES dbo.Units(UnitId),ColourId int NULL REFERENCES dbo.Colours(ColourId),TrackingType tinyint NOT NULL,MinimumStock decimal(18,3) NOT NULL DEFAULT 0,Specification nvarchar(300) NULL,IsActive bit NOT NULL DEFAULT 1,RowVersion rowversion NOT NULL,
+ CONSTRAINT UQ_Materials_Identity UNIQUE(MaterialCategoryId,Name,ColourId),CONSTRAINT CK_Materials_Name CHECK(LEN(TRIM(Name))>0),CONSTRAINT CK_Materials_Tracking CHECK(TrackingType IN(1,2)),CONSTRAINT CK_Materials_Minimum CHECK(MinimumStock>=0));
+ CREATE INDEX IX_Materials_Unit ON dbo.Materials(BaseUnitId,IsActive);
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshMaterialCategories @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
+ IF @id<=0 THROW 53952,''Invalid category filter'',1;
+ DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
+ SELECT MaterialCategoryId,CategoryCode,Name,NameAr,IsActive,CONVERT(binary(8),RowVersion) FROM dbo.MaterialCategories
+ WHERE (@id IS NULL OR MaterialCategoryId=@id) AND (@active IS NULL OR IsActive=@active)
+ AND (@search IS NULL OR CategoryCode LIKE @pattern ESCAPE N''~'' OR Name LIKE @pattern ESCAPE N''~'' OR NameAr LIKE @pattern ESCAPE N''~'') ORDER BY CategoryCode;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveMaterialCategory @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,@code varchar(12),@name nvarchar(80),@nameAr nvarchar(80)=NULL,@active bit AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
+ SET @code=UPPER(TRIM(@code));SET @name=NULLIF(TRIM(@name),N'''');SET @nameAr=NULLIF(TRIM(@nameAr),N'''');
+ IF @code IS NULL OR LEN(@code) NOT BETWEEN 1 AND 12 OR @code COLLATE Latin1_General_100_BIN2 LIKE ''%[^A-Z0-9]%'' OR @name IS NULL OR @active IS NULL OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL)) THROW 53952,''Invalid category'',1;
+ DECLARE @oldCode varchar(12),@oldActive bit,@previous nvarchar(max),@new nvarchar(max);
+ IF @id IS NOT NULL
+ BEGIN
+ SELECT @oldCode=CategoryCode,@oldActive=IsActive FROM dbo.MaterialCategories WITH(UPDLOCK,HOLDLOCK) WHERE MaterialCategoryId=@id AND RowVersion=@expected;
+ IF @oldCode IS NULL THROW 53953,''Category changed'',1;
+ IF @oldCode<>@code THROW 53955,''Category code immutable'',1;
+ IF @active=0 AND EXISTS(SELECT 1 FROM dbo.Materials WITH(UPDLOCK,HOLDLOCK) WHERE MaterialCategoryId=@id AND IsActive=1) THROW 53956,''Category in use'',1;
+ SELECT @previous=(SELECT CategoryCode,Name,NameAr,IsActive FROM dbo.MaterialCategories WHERE MaterialCategoryId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ END;
+ IF EXISTS(SELECT 1 FROM dbo.MaterialCategories WITH(UPDLOCK,HOLDLOCK) WHERE (CategoryCode=@code OR Name=@name) AND (@id IS NULL OR MaterialCategoryId<>@id)) THROW 53954,''Duplicate category'',1;
+ IF @id IS NULL BEGIN INSERT dbo.MaterialCategories(CategoryCode,Name,NameAr,IsActive) VALUES(@code,@name,@nameAr,@active);SET @id=CONVERT(int,SCOPE_IDENTITY());END
+ ELSE UPDATE dbo.MaterialCategories SET Name=@name,NameAr=@nameAr,IsActive=@active WHERE MaterialCategoryId=@id;
+ SELECT @new=(SELECT CategoryCode,Name,NameAr,IsActive FROM dbo.MaterialCategories WHERE MaterialCategoryId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks,ChangesJson) VALUES(@actor,CASE WHEN @oldCode IS NULL THEN 195 ELSE 196 END,22,@id,@oldActive,@active,N''MaterialCategory.Save'',(SELECT JSON_QUERY(@previous) AS oldValues,JSON_QUERY(@new) AS newValues FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ SELECT @id;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshMaterials @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL,@category int=NULL,@before int=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
+ IF @id<=0 OR @category<=0 OR @before<=0 THROW 53952,''Invalid material filter'',1;
+ DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
+ SELECT TOP(26) m.MaterialId,m.MaterialCode,m.Name,m.NameAr,m.MaterialCategoryId,m.BaseUnitId,m.ColourId,m.TrackingType,m.MinimumStock,m.Specification,m.IsActive,CONVERT(binary(8),m.RowVersion),c.Name,c.NameAr,u.UnitCode,cl.Name,cl.NameAr
+ FROM dbo.Materials m JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId
+ WHERE (@id IS NULL OR m.MaterialId=@id) AND (@active IS NULL OR m.IsActive=@active) AND (@category IS NULL OR m.MaterialCategoryId=@category) AND (@before IS NULL OR m.MaterialId<@before)
+ AND (@search IS NULL OR m.MaterialCode LIKE @pattern ESCAPE N''~'' OR m.Name LIKE @pattern ESCAPE N''~'' OR m.NameAr LIKE @pattern ESCAPE N''~'' OR m.Specification LIKE @pattern ESCAPE N''~'') ORDER BY m.MaterialId DESC;
+ SELECT MaterialCategoryId,Name,NameAr,IsActive FROM dbo.MaterialCategories ORDER BY Name;
+ SELECT UnitId,Name,NameAr,IsActive,UnitCode FROM dbo.Units ORDER BY UnitCode;
+ SELECT ColourId,Name,NameAr,IsActive FROM dbo.Colours ORDER BY Name;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveMaterial @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,@name nvarchar(120),@nameAr nvarchar(120)=NULL,@category int,@unit int,@colour int=NULL,@tracking tinyint,@minimum decimal(28,9),@spec nvarchar(300)=NULL,@active bit AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
+ SET @name=NULLIF(TRIM(@name),N'''');SET @nameAr=NULLIF(TRIM(@nameAr),N'''');SET @spec=NULLIF(TRIM(@spec),N'''');
+ IF @name IS NULL OR @category IS NULL OR @category<=0 OR @unit IS NULL OR @unit<=0 OR @colour<=0 OR @tracking IS NULL OR @tracking NOT IN(1,2) OR @minimum IS NULL OR @minimum<0 OR @minimum>999999999999999.999 OR @active IS NULL OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL)) THROW 53952,''Invalid material'',1;
+ DECLARE @categoryActive bit,@unitActive bit,@colourActive bit=1,@places tinyint,@unitCode varchar(12);
+ SELECT @categoryActive=IsActive FROM dbo.MaterialCategories WITH(UPDLOCK,HOLDLOCK) WHERE MaterialCategoryId=@category;
+ SELECT @unitActive=IsActive,@places=DecimalPlaces,@unitCode=UnitCode FROM dbo.Units WITH(UPDLOCK,HOLDLOCK) WHERE UnitId=@unit;
+ IF @colour IS NOT NULL BEGIN SET @colourActive=NULL;SELECT @colourActive=IsActive FROM dbo.Colours WITH(UPDLOCK,HOLDLOCK) WHERE ColourId=@colour;END;
+ IF @categoryActive IS NULL OR @unitActive IS NULL OR @colourActive IS NULL OR @minimum<>ROUND(@minimum,@places) OR (@tracking=2 AND @unitCode<>''MTR'') THROW 53952,''Invalid reference or precision'',1;
+ DECLARE @oldActive bit,@oldUnit int,@oldTracking tinyint,@oldCategory int,@oldColour int,@previous nvarchar(max),@new nvarchar(max);
+ IF @id IS NOT NULL
+ BEGIN
+ SELECT @oldActive=IsActive,@oldUnit=BaseUnitId,@oldTracking=TrackingType,@oldCategory=MaterialCategoryId,@oldColour=ColourId FROM dbo.Materials WITH(UPDLOCK,HOLDLOCK) WHERE MaterialId=@id AND RowVersion=@expected;
+ IF @oldUnit IS NULL THROW 53953,''Material changed'',1;
+ IF @unit<>@oldUnit OR @tracking<>@oldTracking THROW 53955,''Base unit and tracking immutable'',1;
+ SELECT @previous=(SELECT Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive FROM dbo.Materials WHERE MaterialId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ END;
+ IF ((@id IS NULL OR @active=1 OR @category<>@oldCategory) AND @categoryActive=0) OR ((@id IS NULL OR @active=1) AND @unitActive=0) OR ((@id IS NULL OR @active=1 OR ISNULL(@colour,0)<>ISNULL(@oldColour,0)) AND @colourActive=0) THROW 53956,''Inactive reference'',1;
+ IF EXISTS(SELECT 1 FROM dbo.Materials WITH(UPDLOCK,HOLDLOCK) WHERE MaterialCategoryId=@category AND Name=@name AND ISNULL(ColourId,0)=ISNULL(@colour,0) AND (@id IS NULL OR MaterialId<>@id)) THROW 53954,''Duplicate material'',1;
+ IF @id IS NULL BEGIN INSERT dbo.Materials(Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive) VALUES(@name,@nameAr,@category,@unit,@colour,@tracking,@minimum,@spec,@active);SET @id=CONVERT(int,SCOPE_IDENTITY());END
+ ELSE UPDATE dbo.Materials SET Name=@name,NameAr=@nameAr,MaterialCategoryId=@category,ColourId=@colour,MinimumStock=@minimum,Specification=@spec,IsActive=@active WHERE MaterialId=@id;
+ SELECT @new=(SELECT Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive FROM dbo.Materials WHERE MaterialId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks,ChangesJson) VALUES(@actor,CASE WHEN @oldUnit IS NULL THEN 197 ELSE 198 END,23,@id,@oldActive,@active,N''Material.Save'',(SELECT JSON_QUERY(@previous) AS oldValues,JSON_QUERY(@new) AS newValues FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ SELECT @id;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.MaterialCategories TO ibdaa_runtime_guard;
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.Materials TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshMaterialCategories TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveMaterialCategory TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshMaterials TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveMaterial TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

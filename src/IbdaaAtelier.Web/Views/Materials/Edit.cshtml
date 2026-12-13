@@ -1,0 +1,32 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshMaterialForm
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ string T(string en,string arabic)=>ar?arabic:en;
+ string L(string? en,string? arabic)=>ar&&!string.IsNullOrWhiteSpace(arabic)?arabic:en??"";
+ var refs=(FreshMaterialPage)ViewData["References"]!;
+ var edit=Model.Id.HasValue;
+ ViewData["Title"]=edit?T("Edit material","تعديل المادة"):T("New material","مادة جديدة");
+}
+<section class="card p-3" data-material-editor>
+ <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-secondary">@T("Material list","قائمة المواد")</a></div>
+ <form method="post" asp-action="Edit" asp-antiforgery="true"><input asp-for="Id" type="hidden"/><input asp-for="Version" type="hidden"/><div asp-validation-summary="All" class="text-danger" role="alert"></div>
+ <div class="row g-3">
+ <div class="col-md-4"><label for="material-code" class="form-label">@T("Material code","رمز المادة")</label><input id="material-code" readonly class="form-control" value="@(edit?"MAT-"+Model.Id!.Value.ToString("D5",CultureInfo.InvariantCulture):T("Auto-generated","تلقائي"))"/></div>
+ <div class="col-md-4"><label asp-for="Name" class="form-label">@T("Material name *","اسم المادة *")</label><input asp-for="Name" class="form-control" required maxlength="120" autofocus/></div>
+ <div class="col-md-4"><label asp-for="NameAr" class="form-label">@T("Arabic name","الاسم بالعربية")</label><input asp-for="NameAr" class="form-control" maxlength="120" dir="rtl"/></div>
+ <div class="col-md-4"><label asp-for="CategoryId" class="form-label">@T("Category *","الفئة *")</label><select asp-for="CategoryId" class="form-select" required><option value="">@T("Select category","اختر الفئة")</option>@foreach(var c in refs.Categories.Where(c=>c.Active||c.Id==Model.CategoryId)){<option value="@c.Id">@L(c.Name,c.NameAr) @(!c.Active?T("(Inactive)","(غير نشط)"):"")</option>}</select></div>
+ <div class="col-md-4"><label asp-for="BaseUnitId" class="form-label">@T("Base unit *","الوحدة الأساسية *")</label>
+ @if(edit){<input asp-for="BaseUnitId" type="hidden"/><input class="form-control" readonly value="@(refs.Units.FirstOrDefault(u=>u.Id==Model.BaseUnitId)?.Code)"/>}
+ else{<select asp-for="BaseUnitId" class="form-select" required><option value="">@T("Select unit","اختر الوحدة")</option>@foreach(var u in refs.Units.Where(u=>u.Active)){<option value="@u.Id">@u.Code — @L(u.Name,u.NameAr)</option>}</select>}</div>
+ <div class="col-md-4"><label asp-for="ColourId" class="form-label">@T("Colour (optional)","اللون (اختياري)")</label><select asp-for="ColourId" class="form-select"><option value="">@T("Not specified","غير محدد")</option>@foreach(var c in refs.Colours.Where(c=>c.Active||c.Id==Model.ColourId)){<option value="@c.Id">@L(c.Name,c.NameAr) @(!c.Active?T("(Inactive)","(غير نشط)"):"")</option>}</select></div>
+ <div class="col-md-4"><label asp-for="TrackingType" class="form-label">@T("Tracking type *","نوع التتبع *")</label>
+ @if(edit){<input asp-for="TrackingType" type="hidden"/><input class="form-control" readonly value="@(Model.TrackingType==2?T("Individual fabric piece","قطعة قماش فردية"):T("Quantity","الكمية"))"/>}
+ else{<select asp-for="TrackingType" class="form-select"><option value="1">@T("Quantity","الكمية")</option><option value="2">@T("Individual fabric piece","قطعة قماش فردية")</option></select>}</div>
+ <div class="col-md-4"><label asp-for="MinimumStock" class="form-label">@T("Minimum stock (base unit)","الحد الأدنى (الوحدة الأساسية)")</label><input asp-for="MinimumStock" type="number" min="0" step="0.001" class="form-control" dir="ltr"/></div>
+ <div class="col-12"><small class="text-secondary">@T("Base unit and tracking type are fixed after creation. Individual fabric pieces use MTR. Record actual lengths during purchase. Minimum stock is an alert threshold, not opening stock.","الوحدة الأساسية ونوع التتبع ثابتان بعد الإنشاء. قطع القماش الفردية تستخدم المتر. تسجل الأطوال عند الشراء. الحد الأدنى للتنبيه وليس رصيداً افتتاحياً.")</small></div>
+ <div class="col-12"><label asp-for="Specification" class="form-label">@T("Specification / notes","المواصفات / ملاحظات")</label><textarea asp-for="Specification" maxlength="300" rows="2" class="form-control"></textarea></div>
+ <div class="col-12"><label class="form-check"><input asp-for="IsActive" class="form-check-input"/><span class="form-check-label">@T("Active material","مادة نشطة")</span></label></div></div>
+ <div class="d-flex flex-wrap gap-2 mt-3"><button type="submit" class="btn btn-primary">@T("Save material","حفظ المادة")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Cancel","إلغاء")</a>@if(edit){<a asp-action="Edit" asp-route-id="@Model.Id" class="btn btn-outline-secondary">@T("Reload record","إعادة تحميل السجل")</a>}</div></form>
+</section>

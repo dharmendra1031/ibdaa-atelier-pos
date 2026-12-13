@@ -999,6 +999,42 @@ with sync_playwright() as pw:
         assert restricted.request.get(BASE+"/units",max_redirects=0).status==403
         assert restricted.request.get(BASE+"/units/edit",max_redirects=0).status==403
     print("PASS: unit browser create, edit, deactivate, reactivate, search, Arabic RTL and permission denial")
+
+    goto("/material-categories")
+    page.get_by_role("link",name="New material category").click()
+    page.locator("#Code").fill("CIBMAT")
+    page.locator("#Name").fill("CI Browser Material Category")
+    page.get_by_role("button",name="Save category").click()
+    expect(page).to_have_url(re.compile(re.escape(BASE+"/material-categories")+"\\?search=CIBMAT"))
+    expect(page.locator("tr[data-material-category-id]")).to_contain_text("CI Browser Material Category")
+    goto("/materials")
+    page.get_by_role("link",name="New material").click()
+    page.locator("#Name").fill("CI Browser Fabric")
+    page.locator("#CategoryId").select_option(label="CI Browser Material Category")
+    page.locator("#BaseUnitId").select_option(page.locator("#BaseUnitId option").filter(has_text=re.compile("^MTR")).get_attribute("value"))
+    page.locator("#TrackingType").select_option("2")
+    page.locator("#MinimumStock").fill("1.250")
+    page.get_by_role("button",name="Save material").click()
+    expect(page).to_have_url(re.compile(re.escape(BASE+"/materials")+"\\?search=MAT-"))
+    expect(page.locator("tr[data-material-id]")).to_contain_text("CI Browser Fabric")
+    page.locator("tr[data-material-id]").get_by_role("link",name="Edit",exact=True).click()
+    page.locator("#Name").fill("CI Browser Fabric revised")
+    page.locator("#IsActive").uncheck()
+    page.get_by_role("button",name="Save material").click()
+    expect(page.locator("tr[data-material-id]").get_by_text("Inactive",exact=True)).to_be_visible()
+    page.locator("tr[data-material-id]").get_by_role("link",name="Edit",exact=True).click()
+    page.locator("#IsActive").check()
+    page.get_by_role("button",name="Save material").click()
+    expect(page.locator("tr[data-material-id]").get_by_text("Active",exact=True)).to_be_visible()
+    page.locator('button.language-button[value="ar-KW"]').click()
+    goto("/materials")
+    expect(page.locator("html")).to_have_attribute("dir","rtl")
+    expect(page.get_by_role("heading",name="المواد")).to_be_visible()
+    page.locator('button.language-button[value="en-US"]').click()
+    for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
+        for path in ("/materials","/materials/edit","/material-categories","/material-categories/edit"):
+            assert restricted.request.get(BASE+path,max_redirects=0).status==403
+    print("PASS: material category and material browser CRUD, Arabic RTL and permissions")
     assert not errors, errors
     admin_ctx.close()
     tailor_ctx.close()
