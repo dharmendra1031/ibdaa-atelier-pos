@@ -1684,13 +1684,13 @@ BEGIN
  WHERE (@purchase IS NULL OR sm.PurchaseId=@purchase) AND (@before IS NULL OR sm.StockMovementId<@before)
  ORDER BY sm.StockMovementId DESC;
  IF @purchase IS NULL
- SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,COALESCE(m.Name,pr.Name),l.UnitCode,s.Name,cl.Name,l.TrackingType,
+ SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.UnitCode,s.Name,cl.Name,l.TrackingType,
  CONVERT(decimal(28,3),SUM(sm.Quantity)),CONVERT(decimal(28,3),SUM(sm.ValueKwd))
  FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo]
  LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Products pr ON pr.ProductId=l.ProductId
  LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId
  GROUP BY l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.Name,pr.Name,l.UnitCode,s.Name,cl.Name,l.TrackingType
- ORDER BY COALESCE(m.Name,pr.Name),l.MaterialId,l.ProductId,l.SizeId,l.ColourId;
+ ORDER BY COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.MaterialId,l.ProductId,l.SizeId,l.ColourId;
 END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.StockMovements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPostPurchase TO ibdaa_runtime_guard;
