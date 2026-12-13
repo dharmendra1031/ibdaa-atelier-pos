@@ -1077,7 +1077,28 @@ with sync_playwright() as pw:
     for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
         assert restricted.request.get(BASE+"/purchases",max_redirects=0).status==403
         assert restricted.request.get(BASE+"/purchases/edit",max_redirects=0).status==403
-    print("PASS: ready-made browser master and mixed purchase draft create, edit, cancel and permissions")
+    goto("/purchases/edit")
+    editor=page.locator("[data-purchase-editor]")
+    editor.get_by_label("Supplier",exact=True).select_option(label="CI Browser Supplier Edited")
+    editor.get_by_label("Invoice currency",exact=True).select_option("KWD")
+    editor.get_by_label("Supplier invoice / reference",exact=True).fill("CI-BROWSER-POST")
+    item=editor.get_by_label("Material / ready-made item",exact=True)
+    item.select_option(item.locator("option").filter(has_text="CI Browser Fabric revised").get_attribute("value"))
+    editor.get_by_label("Quantity / length (MTR)",exact=True).fill("12")
+    editor.get_by_label("Unit cost in invoice currency",exact=True).fill("2")
+    editor.get_by_label("Shipping (KWD)",exact=True).fill("1")
+    editor.get_by_role("button",name="Save draft",exact=True).click()
+    expect(editor.get_by_text("25.000",exact=True)).to_be_visible()
+    page.once("dialog",lambda dialog:dialog.accept())
+    editor.get_by_role("button",name="Post saved draft",exact=True).click()
+    expect(editor.get_by_role("link",name="View stock receipts",exact=True)).to_be_visible()
+    expect(editor.get_by_role("button",name="Save draft",exact=True)).to_have_count(0)
+    editor.get_by_role("link",name="View stock receipts",exact=True).click()
+    expect(page.locator("tr[data-stock-receipt]")).to_contain_text("25.000")
+    expect(page.locator("tr[data-stock-receipt]")).to_contain_text("12 MTR")
+    for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
+        assert restricted.request.get(BASE+"/inventory",max_redirects=0).status==403
+    print("PASS: ready-made browser master, mixed draft lifecycle, stock posting and permissions")
     assert not errors, errors
     admin_ctx.close()
     tailor_ctx.close()

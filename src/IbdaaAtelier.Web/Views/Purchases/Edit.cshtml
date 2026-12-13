@@ -4,13 +4,15 @@
 @{
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
  string T(string en,string arabic)=>ar?arabic:en;
- ViewData["Title"]=T("Purchase draft","مسودة شراء");
+ ViewData["Title"]=T("Purchase","شراء");
  var json=new JsonSerializerOptions(JsonSerializerDefaults.Web);
 }
 <section class="card p-3" data-purchase-editor data-ar="@(ar?"true":"false")">
  <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-secondary">@T("Purchase list","قائمة المشتريات")</a></div>
  <p class="text-secondary">@T("One purchase may contain materials and ready-made garments. Enter one line per individually tracked fabric piece. Saving a draft does not change stock or balances.","قد يشمل الشراء مواد وملابس جاهزة. أدخل سطراً لكل قطعة قماش فردية. حفظ المسودة لا يغير المخزون أو الأرصدة.")</p>
- @if(Model.Draft.Id.HasValue){<p><strong>@T("Saved total (KWD)","الإجمالي المحفوظ (د.ك)"):</strong> <span dir="ltr">@Model.Draft.TotalKwd.ToString("0.000",CultureInfo.InvariantCulture)</span> — @(Model.Draft.Status==1?T("Draft","مسودة"):T("Cancelled","ملغاة"))</p>}
+ @if(Model.Draft.Id.HasValue){<p><strong>@T("Saved total (KWD)","الإجمالي المحفوظ (د.ك)"):</strong> <span dir="ltr">@Model.Draft.TotalKwd.ToString("0.000",CultureInfo.InvariantCulture)</span> — @(Model.Draft.Status==1?T("Draft","مسودة"):Model.Draft.Status==3?T("Posted","مرحلة"):T("Cancelled","ملغاة"))</p>}
+ @if(TempData["PurchaseError"] is string error){<p class="text-danger" role="alert">@error</p>}
+ @if(Model.Draft.Status==3){<a asp-action="Stock" asp-route-purchase="@Model.Draft.Id" class="btn btn-outline-primary mb-2">@T("View stock receipts","عرض إيصالات المخزون")</a>}
  <form method="post" asp-action="Edit" asp-antiforgery="true" data-purchase-form>
  <input type="hidden" name="payload" data-purchase-payload/>
  <div asp-validation-summary="All" class="text-danger" role="alert"></div>
@@ -18,6 +20,7 @@
  <div class="d-flex gap-2 mt-3">@if(Model.Draft.Status==1){<button type="submit" disabled data-purchase-save class="btn btn-primary">@T("Save draft","حفظ المسودة")</button>}<a asp-action="Index" class="btn btn-outline-secondary">@T("Back","رجوع")</a></div>
  </form>
  @if(Model.Draft.Id.HasValue&&Model.Draft.Status==1){
+ <form method="post" asp-action="Post" asp-antiforgery="true" class="mt-3" data-purchase-post data-message="@T("Post the saved draft? Unsaved changes are not included. This creates stock receipts.","ترحيل المسودة المحفوظة؟ لن يتم تضمين التعديلات غير المحفوظة. سيتم إنشاء إيصالات المخزون.")"><input name="id" type="hidden" value="@Model.Draft.Id"/><input name="version" type="hidden" value="@Model.Draft.Version"/><button type="submit" class="btn btn-success">@T("Post saved draft","ترحيل المسودة المحفوظة")</button></form>
  <form method="post" asp-action="Cancel" asp-antiforgery="true" class="mt-3" data-purchase-cancel data-message="@T("Cancel this draft?","إلغاء هذه المسودة؟")"><input name="id" type="hidden" value="@Model.Draft.Id"/><input name="version" type="hidden" value="@Model.Draft.Version"/><button type="submit" class="btn btn-outline-danger">@T("Cancel draft","إلغاء المسودة")</button></form>
  }
  <script type="application/json" data-purchase-data>@Html.Raw(JsonSerializer.Serialize(Model,json))</script>

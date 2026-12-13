@@ -186,6 +186,30 @@ await purchaseSvc.CancelAsync(actor,purchaseId,editedPurchase.Version!,ct);
 Check((await purchaseSvc.ReadAsync(actor,purchaseId,null,ct)).Rows.Single().Status==2,"Purchase draft cancel preserves record");
 var roundingPurchaseId=await purchaseSvc.SaveAsync(actor,purchaseDraft with {InvoiceReference="CI-PURCHASE-ROUND",ExchangeRate=0.00049999m,AgentFeeKwd=0.001m,ShippingKwd=0.002m,Lines=[new(matId,null,null,null,1m,1m)]},ct);
 Check((await purchaseSvc.ReadAsync(actor,roundingPurchaseId,null,ct)).Rows.Single().TotalKwd==0.003m,"Purchase currency exact rounding and KWD fils retained");
+var postingDraft=purchaseDraft with {InvoiceReference="CI-PURCHASE-POST"};
+var postingId=await purchaseSvc.SaveAsync(actor,postingDraft,ct);
+var posting=(await purchaseSvc.ReadAsync(actor,postingId,null,ct)).Rows.Single();
+Check((await purchaseSvc.StockAsync(actor,postingId,null,ct)).Rows.Count==0,"Draft has no stock receipts");
+await purchaseSvc.SaveAsync(actor,posting,ct);
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.PostAsync(actor,postingId,posting.Version!,ct),"Stale purchase posting rejected");
+posting=(await purchaseSvc.ReadAsync(actor,postingId,null,ct)).Rows.Single();
+await purchaseSvc.PostAsync(actor,postingId,posting.Version!,ct);
+await purchaseSvc.PostAsync(actor,postingId,posting.Version!,ct);
+var posted=(await purchaseSvc.ReadAsync(actor,postingId,null,ct)).Rows.Single();
+var receiptRows=(await purchaseSvc.StockAsync(actor,postingId,null,ct)).Rows;
+Check(posted.Status==3&&receiptRows.Count==2&&receiptRows.Sum(x=>x.ValueKwd)==13.500m,"Posting atomic, exact landed value and safe retry");
+Check(receiptRows.Single(x=>x.MaterialId==matId).ValueKwd==5.786m&&receiptRows.Single(x=>x.ProductId==readyId).ValueKwd==7.714m,"Proportional expense allocation in integer KWD fils");
+Check(receiptRows.Single(x=>x.MaterialId==matId).TrackingType==2&&receiptRows.Single(x=>x.MaterialId==matId).Quantity==15m,"Individual fabric receipt identity and length");
+Check(receiptRows.Single(x=>x.ProductId==readyId).SizeId==readySize&&receiptRows.Single(x=>x.ProductId==readyId).ColourId==readyColour,"Ready-made receipt variant preserved");
+await Reject<FreshPurchaseDuplicateException>(()=>purchaseSvc.SaveAsync(actor,postingDraft,ct),"Posted invoice prevents duplicate");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.CancelAsync(actor,postingId,posted.Version!,ct),"Posted purchase cannot be draft-cancelled");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveAsync(actor,posted,ct),"Posted purchase immutable");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.StockAsync(actor with {Role=FreshRole.Admin},null,null,ct),"Stock costs hidden from Admin");
+var zeroBase=(await purchaseSvc.ReadAsync(actor,roundingPurchaseId,null,ct)).Rows.Single();
+await Reject<ArgumentException>(()=>purchaseSvc.PostAsync(actor,roundingPurchaseId,zeroBase.Version!,ct),"Zero rounded base cost cannot allocate landed expenses");
+Check((await purchaseSvc.StockAsync(actor,roundingPurchaseId,null,ct)).Rows.Count==0&&(await purchaseSvc.ReadAsync(actor,roundingPurchaseId,null,ct)).Rows.Single().Status==1,"Rejected posting does not change draft or stock");
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Any(x=>x.MaterialId==matId&&x.Quantity==15m&&x.ValueKwd==5.786m),"Received stock summary");
+
 
 var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="Alteration",NameAr="تعديل",Type=3,ProductionMinutes=15,
     RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
@@ -197,7 +221,7 @@ await using(var db=new SqlConnection(bootstrap))
     await db.OpenAsync(ct);
     await using var cmd=new SqlCommand("SELECT COUNT(*) FROM dbo.ActivityLogs WHERE UserId=@owner AND Remarks IN(N'Product.Create',N'Product.Update',N'Category.Create',N'Category.Update');",db);
     cmd.Parameters.Add("@owner",System.Data.SqlDbType.Int).Value=owner;
-    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==5,"Five successful writes audited, failed writes not audited");
+    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==6,"Six successful writes audited, failed writes not audited");
 }
 Console.WriteLine("V2 CATALOGUE SERVICE ACCEPTANCE PASS");
 

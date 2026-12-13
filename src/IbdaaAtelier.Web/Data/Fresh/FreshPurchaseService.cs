@@ -12,6 +12,9 @@ public sealed record FreshPurchaseOption(int ProductId,int Id,string Name);
 public sealed record FreshPurchaseReferences(IReadOnlyList<FreshPurchaseSupplier> Suppliers,IReadOnlyList<FreshPurchaseMaterial> Materials,IReadOnlyList<FreshPurchaseProduct> Products,IReadOnlyList<FreshPurchaseOption> Sizes,IReadOnlyList<FreshPurchaseOption> Colours);
 public sealed record FreshPurchaseEditor(FreshPurchaseDraft Draft,FreshPurchaseReferences References);
 public sealed record FreshPurchasePage(IReadOnlyList<FreshPurchaseDraft> Rows,int? NextBefore);
+public sealed record FreshStockReceipt(long Id,int PurchaseId,int LineNumber,string InvoiceReference,DateOnly PurchaseDate,int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd);
+public sealed record FreshStockBalance(int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd);
+public sealed record FreshStockPage(int? PurchaseId,long? NextBefore,IReadOnlyList<FreshStockReceipt> Rows,IReadOnlyList<FreshStockBalance> Balances);
 public sealed class FreshPurchaseConflictException:Exception { }
 public sealed class FreshPurchaseDuplicateException:Exception { }
 
@@ -87,6 +90,38 @@ public sealed class FreshPurchaseService
         catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Check supplier, product variant, unit and amounts.");}
         catch(SqlException ex) when(ex.Number==53963){throw new FreshPurchaseConflictException();}
         catch(SqlException ex) when(ex.Number is 53965 or 2601 or 2627){throw new FreshPurchaseDuplicateException();}
+    }
+    public async Task PostAsync(FreshAuthIdentity actor,int id,string version,CancellationToken ct)
+    {
+        Guard(actor);var expected=Version(id,version);
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var c=new SqlCommand("dbo.FreshPostPurchase",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@id",SqlDbType.Int,id);Param(c,"@expected",SqlDbType.Binary,expected,8);
+        try{await c.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);}
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53963){throw new FreshPurchaseConflictException();}
+        catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Purchase references or cost allocation invalid.");}
+    }
+    public async Task<FreshStockPage> StockAsync(FreshAuthIdentity actor,int? purchase,long? before,CancellationToken ct)
+    {
+        Guard(actor);if(purchase is <=0||before is <=0)throw new ArgumentException("Invalid stock filter.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var c=new SqlCommand("dbo.FreshStockReceipts",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@purchase",SqlDbType.Int,purchase);Param(c,"@before",SqlDbType.BigInt,before);
+        try
+        {
+            var rows=new List<FreshStockReceipt>();var balances=new List<FreshStockBalance>();
+            await using(var rd=await c.ExecuteReaderAsync(ct))
+            {
+                int? I(int i)=>rd.IsDBNull(i)?null:rd.GetInt32(i);
+                string? S(int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
+                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetString(3),DateOnly.FromDateTime(rd.GetDateTime(4)),I(5),I(6),I(7),I(8),rd.GetString(9),rd.GetString(10),S(11),S(12),rd.GetByte(13),rd.GetDecimal(14),rd.GetDecimal(15)));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))balances.Add(new(I(0),I(1),I(2),I(3),rd.GetString(4),rd.GetString(5),S(6),S(7),rd.GetByte(8),rd.GetDecimal(9),rd.GetDecimal(10)));
+            }
+            await tx.CommitAsync(ct);return new(purchase,rows.Count>25?rows[24].Id:null,rows.Take(25).ToArray(),balances);
+        }
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number==53962){throw new ArgumentException("Invalid stock filter.");}
     }
     public async Task CancelAsync(FreshAuthIdentity actor,int id,string version,CancellationToken ct)
     {

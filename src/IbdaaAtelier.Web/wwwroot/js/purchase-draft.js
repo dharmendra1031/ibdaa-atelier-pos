@@ -2,7 +2,7 @@
     "use strict";
     const host=document.querySelector("[data-purchase-editor]");if(!host)return;
     const {draft:d, references:refs}=JSON.parse(host.querySelector("[data-purchase-data]").textContent);
-    const root=host.querySelector("[data-purchase-fields]"),form=host.querySelector("[data-purchase-form]"),ar=host.dataset.ar==="true",locked=d.status===2;
+    const root=host.querySelector("[data-purchase-fields]"),form=host.querySelector("[data-purchase-form]"),ar=host.dataset.ar==="true",locked=d.status!==1;
     const tr=(e,a)=>ar?a:e;
     function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;}
     function wrap(parent,label,input){const w=el("div","col-12 col-md-4");const l=el("label","form-label",label);l.append(input);w.append(l);parent.append(w);return input;}
@@ -56,5 +56,5 @@
     renderLines();
     if(!locked){const add=el("button","btn btn-outline-primary",tr("Add line","إضافة بند"));add.type="button";add.addEventListener("click",()=>{if(d.lines.length<200){d.lines.push(blank());renderLines();}});root.append(add);host.querySelector("[data-purchase-save]").disabled=false;}
     form.addEventListener("submit",()=>{host.querySelector("[data-purchase-payload]").value=JSON.stringify(d);});
-    const cancel=host.querySelector("[data-purchase-cancel]");if(cancel)cancel.addEventListener("submit",e=>{if(!window.confirm(cancel.dataset.message))e.preventDefault();});
+    for(const action of host.querySelectorAll("[data-purchase-cancel],[data-purchase-post]"))action.addEventListener("submit",e=>{if(!window.confirm(action.dataset.message))e.preventDefault();});
 })();

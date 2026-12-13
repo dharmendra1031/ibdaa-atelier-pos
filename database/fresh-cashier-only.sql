@@ -1500,7 +1500,7 @@ END;';
  GRANT EXECUTE ON dbo.FreshSaveMaterialCategory TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshMaterials TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveMaterial TO ibdaa_runtime_guard;
- -- Purchase capture only. Posting and landed-cost allocation must be atomic with the future stock ledger.
+ -- Common purchase draft capture and atomic receipt posting.
  IF OBJECT_ID(N'dbo.Purchases',N'U') IS NULL
  BEGIN
  CREATE TABLE dbo.Purchases(PurchaseId int IDENTITY(1,1) PRIMARY KEY,PurchaseDate date NOT NULL,SupplierId int NOT NULL REFERENCES dbo.Suppliers(SupplierId),SupplierName nvarchar(120) NOT NULL,
@@ -1574,7 +1574,7 @@ BEGIN
  IF @totalWide IS NULL OR @totalWide<=0 OR @totalWide>999999999999999.999 THROW 53962,''Purchase amount out of range'',1;
  DECLARE @total decimal(18,3)=@totalWide;
  IF @id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id AND RowVersion=@expected AND Status=1) THROW 53963,''Draft changed or cancelled'',1;
- IF EXISTS(SELECT 1 FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND InvoiceReference=@invoice AND Status=1 AND (@id IS NULL OR PurchaseId<>@id)) THROW 53965,''Duplicate supplier invoice'',1;
+ IF EXISTS(SELECT 1 FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND InvoiceReference=@invoice AND Status<>2 AND (@id IS NULL OR PurchaseId<>@id)) THROW 53965,''Duplicate supplier invoice'',1;
  DECLARE @created bit=CASE WHEN @id IS NULL THEN 1 ELSE 0 END;
  IF @id IS NULL
  BEGIN
@@ -1607,6 +1607,94 @@ END;';
  GRANT EXECUTE ON dbo.FreshPurchaseReferences TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSavePurchaseDraft TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCancelPurchaseDraft TO ibdaa_runtime_guard;
+ -- Upgrade draft-only purchases to posted receipts, without replacing existing rows.
+ IF EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.Purchases') AND name=N'CK_Purchases_Draft')
+ BEGIN
+ ALTER TABLE dbo.Purchases DROP CONSTRAINT CK_Purchases_Draft;
+ ALTER TABLE dbo.Purchases WITH CHECK ADD CONSTRAINT CK_Purchases_Status CHECK(Status IN(1,2,3) AND PurchaseKind IN(1,2) AND ExchangeRate>0 AND AgentFeeKwd>=0 AND ShippingKwd>=0 AND OtherKwd>=0 AND TotalKwd>0 AND LEN(TRIM(InvoiceReference))>0);
+ END;
+ IF EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.Purchases') AND name=N'UX_Purchases_DraftInvoice') DROP INDEX UX_Purchases_DraftInvoice ON dbo.Purchases;
+ IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.Purchases') AND name=N'UX_Purchases_Invoice') CREATE UNIQUE INDEX UX_Purchases_Invoice ON dbo.Purchases(SupplierId,InvoiceReference) WHERE Status<>2;
+ IF OBJECT_ID(N'dbo.StockMovements',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.StockMovements(StockMovementId bigint IDENTITY(1,1) PRIMARY KEY,
+ PurchaseId int NOT NULL,[LineNo] int NOT NULL,Quantity decimal(18,3) NOT NULL,ValueKwd decimal(18,3) NOT NULL,
+ CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT FK_StockMovements_PurchaseLine FOREIGN KEY(PurchaseId,[LineNo]) REFERENCES dbo.PurchaseLines(PurchaseId,[LineNo]),
+ CONSTRAINT UQ_StockMovements_PurchaseLine UNIQUE(PurchaseId,[LineNo]),
+ CONSTRAINT CK_StockMovements_Receipt CHECK(Quantity>0 AND ValueKwd>=0));
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPostPurchase @actor int,@version int,@id int,@expected binary(8) AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ IF @id IS NULL OR @id<=0 OR @expected IS NULL THROW 53962,''Invalid purchase version'',1;
+ DECLARE @status tinyint,@actual binary(8),@supplier int,@total decimal(18,3),@fees decimal(19,0);
+ SELECT @status=Status,@actual=RowVersion,@supplier=SupplierId,@total=TotalKwd,
+ @fees=CONVERT(decimal(19,0),(AgentFeeKwd+ShippingKwd+OtherKwd)*1000)
+ FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id;
+ IF @status=3 RETURN;
+ IF @status IS NULL OR @status<>1 OR @actual<>@expected THROW 53963,''Draft changed or cancelled'',1;
+ IF NOT EXISTS(SELECT 1 FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND IsActive=1) THROW 53964,''Supplier unavailable'',1;
+ IF EXISTS(SELECT 1 FROM dbo.PurchaseLines l
+ LEFT JOIN dbo.Materials m WITH(UPDLOCK,HOLDLOCK) ON m.MaterialId=l.MaterialId
+ LEFT JOIN dbo.Units u WITH(HOLDLOCK) ON u.UnitId=m.BaseUnitId
+ LEFT JOIN dbo.MaterialCategories c WITH(HOLDLOCK) ON c.MaterialCategoryId=m.MaterialCategoryId
+ LEFT JOIN dbo.Colours cl WITH(HOLDLOCK) ON cl.ColourId=m.ColourId
+ WHERE l.PurchaseId=@id AND l.MaterialId IS NOT NULL
+ AND (m.MaterialId IS NULL OR m.IsActive=0 OR u.IsActive=0 OR c.IsActive=0 OR (m.ColourId IS NOT NULL AND cl.IsActive=0)
+ OR m.BaseUnitId<>l.BaseUnitId OR m.TrackingType<>l.TrackingType OR l.Quantity<>ROUND(l.Quantity,u.DecimalPlaces))) THROW 53964,''Material unavailable or changed'',1;
+ IF EXISTS(SELECT 1 FROM dbo.PurchaseLines l LEFT JOIN dbo.Products p WITH(UPDLOCK,HOLDLOCK) ON p.ProductId=l.ProductId LEFT JOIN dbo.Categories c WITH(HOLDLOCK) ON c.CategoryId=p.CategoryId
+ WHERE l.PurchaseId=@id AND l.ProductId IS NOT NULL AND (p.ProductId IS NULL OR p.ProductType<>1 OR p.IsActive=0 OR c.IsActive=0
+ OR (l.SizeId IS NULL AND (p.RequireSize=1 OR EXISTS(SELECT 1 FROM dbo.ProductSizes ps WITH(HOLDLOCK) WHERE ps.ProductId=p.ProductId AND ps.IsActive=1)))
+ OR (l.ColourId IS NULL AND (p.RequireColour=1 OR EXISTS(SELECT 1 FROM dbo.ProductColours pc WITH(HOLDLOCK) WHERE pc.ProductId=p.ProductId AND pc.IsActive=1)))
+ OR (l.SizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductSizes ps WITH(HOLDLOCK) JOIN dbo.Sizes s WITH(HOLDLOCK) ON s.SizeId=ps.SizeId WHERE ps.ProductId=p.ProductId AND ps.SizeId=l.SizeId AND ps.IsActive=1 AND s.IsActive=1))
+ OR (l.ColourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductColours pc WITH(HOLDLOCK) JOIN dbo.Colours cl WITH(HOLDLOCK) ON cl.ColourId=pc.ColourId WHERE pc.ProductId=p.ProductId AND pc.ColourId=l.ColourId AND pc.IsActive=1 AND cl.IsActive=1)))) THROW 53964,''Ready-made variant unavailable'',1;
+ DECLARE @base decimal(19,0),@count int;
+ SELECT @base=SUM(CONVERT(decimal(19,0),LineKwd*1000)),@count=COUNT(*) FROM dbo.PurchaseLines WITH(HOLDLOCK) WHERE PurchaseId=@id;
+ IF @count NOT BETWEEN 1 AND 200 OR @base IS NULL OR @base<=0 OR @base+@fees<>CONVERT(decimal(19,0),@total*1000) THROW 53962,''Purchase cost cannot be allocated'',1;
+ -- Allocate expenses by cumulative rounded base value in integer KWD fils.
+ -- Integer remainder avoids floating point drift and preserves the exact header total.
+ DECLARE @half decimal(19,0)=(@base-@base%2)/2;
+ ;WITH bases AS (
+ SELECT [LineNo],Quantity,LineKwd,
+ CONVERT(decimal(19,0),SUM(CONVERT(decimal(19,0),LineKwd*1000)) OVER(ORDER BY [LineNo] ROWS UNBOUNDED PRECEDING)) AS RunningFils
+ FROM dbo.PurchaseLines WHERE PurchaseId=@id
+ ), numerators AS (
+ SELECT *,CONVERT(decimal(38,0),@fees*RunningFils)+@half AS Numerator FROM bases
+ ), allocated AS (
+ SELECT *,CONVERT(decimal(19,0),(Numerator-Numerator%@base)/@base) AS RunningExpense FROM numerators
+ ), delta AS (
+ SELECT *,RunningExpense-LAG(RunningExpense,1,CONVERT(decimal(19,0),0)) OVER(ORDER BY [LineNo]) AS ExpenseFils FROM allocated
+ )
+ INSERT dbo.StockMovements(PurchaseId,[LineNo],Quantity,ValueKwd,CreatedBy)
+ SELECT @id,[LineNo],Quantity,CONVERT(decimal(18,3),LineKwd+CONVERT(decimal(19,3),ExpenseFils)/1000),@actor FROM delta;
+ IF @@ROWCOUNT<>@count OR (SELECT SUM(ValueKwd) FROM dbo.StockMovements WHERE PurchaseId=@id)<>@total THROW 53962,''Stock receipt total mismatch'',1;
+ UPDATE dbo.Purchases SET Status=3 WHERE PurchaseId=@id AND Status=1;
+ IF @@ROWCOUNT<>1 THROW 53963,''Draft changed'',1;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks) VALUES(@actor,202,24,@id,1,3,N''Purchase.Post'');
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshStockReceipts @actor int,@version int,@purchase int=NULL,@before bigint=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ IF @purchase<=0 OR @before<=0 THROW 53962,''Invalid receipt filter'',1;
+ SELECT TOP(26) sm.StockMovementId,sm.PurchaseId,sm.[LineNo],p.InvoiceReference,p.PurchaseDate,l.MaterialId,l.ProductId,l.SizeId,l.ColourId,l.ItemName,l.UnitCode,l.SizeName,l.ColourName,l.TrackingType,sm.Quantity,sm.ValueKwd
+ FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo] JOIN dbo.Purchases p ON p.PurchaseId=sm.PurchaseId
+ WHERE (@purchase IS NULL OR sm.PurchaseId=@purchase) AND (@before IS NULL OR sm.StockMovementId<@before)
+ ORDER BY sm.StockMovementId DESC;
+ IF @purchase IS NULL
+ SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,COALESCE(m.Name,pr.Name),l.UnitCode,s.Name,cl.Name,l.TrackingType,
+ CONVERT(decimal(28,3),SUM(sm.Quantity)),CONVERT(decimal(28,3),SUM(sm.ValueKwd))
+ FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo]
+ LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Products pr ON pr.ProductId=l.ProductId
+ LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId
+ GROUP BY l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.Name,pr.Name,l.UnitCode,s.Name,cl.Name,l.TrackingType
+ ORDER BY COALESCE(m.Name,pr.Name),l.MaterialId,l.ProductId,l.SizeId,l.ColourId;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.StockMovements TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshPostPurchase TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshStockReceipts TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

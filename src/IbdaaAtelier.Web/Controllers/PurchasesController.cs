@@ -43,6 +43,20 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         if(draft is null)return BadRequest();
         try{return View(new FreshPurchaseEditor(draft,await purchases.ReferencesAsync(Actor(),ct)));}catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+    [HttpGet("/inventory")]
+    public async Task<IActionResult> Stock(int? purchase,long? before,CancellationToken ct)
+    {
+        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.StockAsync(Actor(),purchase,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost("/purchases/post"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Post(int id,string version,CancellationToken ct)
+    {
+        try{if(!ModelState.IsValid)return BadRequest();await purchases.PostAsync(Actor(),id,version,ct);return RedirectToAction(nameof(Edit),new{id});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPurchaseConflictException){TempData["PurchaseError"]=T("Draft changed or cancelled. Reload and check it.","تم تغيير المسودة أو إلغاؤها. أعد التحميل والتحقق.");return RedirectToAction(nameof(Edit),new{id});}
+        catch(ArgumentException){TempData["PurchaseError"]=T("Cannot post: check active supplier, item variants and positive base cost.","تعذر الترحيل: تحقق من المورد والأصناف والتكلفة الأساسية الموجبة.");return RedirectToAction(nameof(Edit),new{id});}
+    }
     [HttpPost("/purchases/cancel"),ValidateAntiForgeryToken]
     public async Task<IActionResult> Cancel(int id,string version,CancellationToken ct)
     {
