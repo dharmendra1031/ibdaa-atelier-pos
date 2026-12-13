@@ -4,30 +4,34 @@
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
  string T(string en,string arabic)=>ar?arabic:en;
  string Q(decimal q)=>q.ToString("0.###",CultureInfo.InvariantCulture);
- string V(decimal q)=>q.ToString("0.000",CultureInfo.InvariantCulture);
+ string V(decimal? q)=>q?.ToString("0.000",CultureInfo.InvariantCulture)??"";
+ string Action(byte kind)=>kind switch{1=>T("Take","أخذ"),2=>T("Return","إرجاع"),3=>T("Waste","هدر"),_=>T("Actual usage","استهلاك فعلي")};
  ViewData["Title"]=T("Material usage","استهلاك المواد");
 }
 <section class="card p-3">
  <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"] — @Model.Invoice</h1><a asp-controller="JobCards" asp-action="Card" asp-route-id="@Model.Item" class="btn btn-outline-secondary">@T("Job card","بطاقة العمل")</a></div>
  <p>@Model.ProductName</p>
- <p class="text-secondary">@T("Record actual usage after cutting: taken minus returned equals stock deducted; waste is included in that deduction. Customer-supplied fabric does not require a stock entry.","سجل الاستهلاك الفعلي بعد القص: المأخوذ ناقص المرتجع يساوي خصم المخزون، والهدر ضمن هذا الخصم. قماش العميل لا يحتاج إلى حركة مخزون.")</p>
+ <p class="text-secondary">@T("Take deducts stock. Return restores stock from the original issue. Waste is recorded against material already taken; no second deduction. Customer-owned material needs no shop stock entry.","الأخذ يخصم المخزون. الإرجاع يعيد المادة من الصرف الأصلي. يسجل الهدر على المادة المأخوذة دون خصم ثان. مواد العميل لا تخصم من مخزون المتجر.")</p>
  @if(TempData["UsageError"] is string error){<p role="alert" class="text-danger">@error</p>}
  @if(TempData["UsageSuccess"] is string success){<p role="status" class="text-success">@success</p>}
- @if(Model.Stage is >=2 and <=4 && Model.OrderStatus is >=1 and <=3 && Model.Sources.Count>0){
+ @if(Model.Stage is >=2 and <=4 && Model.OrderStatus is >=1 and <=3 && (Model.Sources.Count>0||Model.Issues.Count>0)){
  <form method="post" asp-action="Usage" asp-antiforgery="true" data-material-usage>
  <input type="hidden" name="item" value="@Model.Item"/><input type="hidden" name="key" value="@Model.Key"/>
- <div class="row g-3"><div class="col-12"><label for="usage-source" class="form-label">@T("Material / receipt / piece","المادة / الإيصال / القطعة")</label><select id="usage-source" name="source" class="form-select" required><option value="">@T("Select available material","اختر المادة المتاحة")</option>@foreach(var s in Model.Sources){<option value="@($"{s.Kind}:{s.Id}")" data-places="@s.DecimalPlaces" data-available="@Q(s.Available)">@s.Name — @(s.Kind==1?"REC-":"OPN-")@s.Id — @Q(s.Available) @s.Unit</option>}</select></div>
- <div class="col-4"><label for="usage-taken" class="form-label">@T("Taken","المأخوذ")</label><input id="usage-taken" name="taken" type="number" min="0.001" step="0.001" required class="form-control"/></div>
- <div class="col-4"><label for="usage-returned" class="form-label">@T("Returned leftover","المتبقي المرتجع")</label><input id="usage-returned" name="returned" type="number" min="0" step="0.001" value="0" required class="form-control"/></div>
- <div class="col-4"><label for="usage-wasted" class="form-label">@T("Waste","الهدر")</label><input id="usage-wasted" name="wasted" type="number" min="0" step="0.001" value="0" required class="form-control"/></div>
+ <div class="row g-3">
+ <div class="col-12"><label for="usage-movement" class="form-label">@T("Action","الإجراء")</label><select id="usage-movement" name="movement" class="form-select">
+ @if(Model.Sources.Count>0){<option value="1">@T("Take material","أخذ مادة")</option>}
+ @if(Model.Issues.Count>0){<option value="2">@T("Return material","إرجاع مادة")</option><option value="3">@T("Record waste","تسجيل الهدر")</option>}
+ </select></div>
+ <div class="col-12" data-source-field><label for="usage-source" class="form-label">@T("Material / receipt / piece","المادة / الإيصال / القطعة")</label><select id="usage-source" name="source" class="form-select"><option value="">@T("Select available material","اختر المادة المتاحة")</option>@foreach(var s in Model.Sources){<option value="@($"{s.Kind}:{s.Id}")" data-places="@s.DecimalPlaces" data-available="@Q(s.Available)">@s.Name — @(s.Kind==1?"REC-":"OPN-")@s.Id — @Q(s.Available) @s.Unit</option>}</select></div>
+ <div class="col-12" data-issue-field hidden><label for="usage-issue" class="form-label">@T("Original material issue","صرف المادة الأصلي")</label><select id="usage-issue" name="issue" class="form-select" disabled><option value="">@T("Select issue","اختر الصرف")</option>@foreach(var s in Model.Issues){<option value="@s.Id" data-places="@s.DecimalPlaces" data-available="@Q(s.Remaining)">@s.Name — #@s.Id — @Q(s.Remaining) @s.Unit</option>}</select></div>
+ <div class="col-6"><label for="usage-quantity" class="form-label">@T("Quantity","الكمية")</label><input id="usage-quantity" name="quantity" type="number" min="0.001" step="0.001" required class="form-control"/></div>
  <div class="col-12"><label for="usage-notes" class="form-label">@T("Notes / waste reason","ملاحظات / سبب الهدر")</label><input id="usage-notes" name="notes" maxlength="300" class="form-control"/></div>
- </div><p class="mt-2">@T("Consumed excluding waste","المستهلك دون الهدر"): <strong data-usage-consumed dir="ltr">0</strong></p>
- <button class="btn btn-primary" type="submit">@T("Save actual usage","حفظ الاستهلاك الفعلي")</button>
+ </div><button class="btn btn-primary mt-3" type="submit" data-save-usage>@T("Save material entry","حفظ حركة المواد")</button>
  </form>
- }else{<p>@T("Usage can be recorded on received, tailoring or QC-pending jobs with available stock.","يمكن تسجيل الاستهلاك للأعمال المستلمة أو قيد الخياطة أو بانتظار الفحص مع توفر المخزون.")</p>}
+ }else{<p>@T("No material entry available for this job stage or stock.","لا توجد حركة مواد متاحة لهذه المرحلة أو المخزون.")</p>}
  <h2 class="h5 mt-4">@T("Usage history","سجل الاستهلاك")</h2>
- <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Material / receipt","المادة / الإيصال")</th><th>@T("Taken","المأخوذ")</th><th>@T("Returned","المرتجع")</th><th>@T("Consumed","المستهلك")</th><th>@T("Waste","الهدر")</th><th>@T("Cost (KWD)","التكلفة (د.ك)")</th><th>@T("Notes","ملاحظات")</th></tr></thead><tbody>
- @foreach(var x in Model.Rows){<tr data-material-usage-row="@x.Id"><td>@x.Name — @(x.Kind==1?"REC-":"OPN-")@x.SourceId</td><td dir="ltr">@Q(x.Taken) @x.Unit</td><td dir="ltr">@Q(x.Returned) @x.Unit</td><td dir="ltr">@Q(x.Consumed) @x.Unit</td><td dir="ltr">@Q(x.Wasted) @x.Unit</td><td dir="ltr">@V(x.CostKwd)</td><td>@x.Notes</td></tr>}
+ <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Material / receipt","المادة / الإيصال")</th><th>@T("Action","الإجراء")</th><th>@T("Taken","المأخوذ")</th><th>@T("Returned","المرتجع")</th><th>@T("Waste","الهدر")</th>@if(Model.CanViewCost){<th data-material-cost>@T("Cost (KWD)","التكلفة (د.ك)")</th>}<th>@T("Notes","ملاحظات")</th></tr></thead><tbody>
+ @foreach(var x in Model.Rows){<tr data-material-usage-row="@x.Id"><td>@x.Name — @(x.Kind==1?"REC-":"OPN-")@x.SourceId</td><td>@Action(x.MovementKind)</td><td dir="ltr">@Q(x.Taken) @x.Unit</td><td dir="ltr">@Q(x.Returned) @x.Unit</td><td dir="ltr">@Q(x.Wasted) @x.Unit</td>@if(Model.CanViewCost){<td data-material-cost dir="ltr">@V(x.CostKwd)</td>}<td>@x.Notes</td></tr>}
  </tbody></table></div>
  @if(Model.NextBefore.HasValue){<a asp-action="Usage" asp-route-item="@Model.Item" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}
 </section>

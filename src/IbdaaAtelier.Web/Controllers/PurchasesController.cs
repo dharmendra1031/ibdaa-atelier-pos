@@ -70,26 +70,27 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         catch(ArgumentException){TempData["RequirementError"]=T("Check material and quantity precision.","تحقق من المادة ودقة الكمية.");}
         return RedirectToAction(nameof(Requirements),new{product});
     }
+    private FreshAuthIdentity UsageActor()=>FreshHttpSession.Read(User) is {} actor&&FreshPurchaseService.CanRecordUsage(actor)?actor:throw new UnauthorizedAccessException();
     [HttpGet("/inventory/usage")]
     public async Task<IActionResult> Usage(long item,long? before,CancellationToken ct)
     {
-        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.MaterialUsageAsync(Actor(),item,before,ct));}
+        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.MaterialUsageAsync(UsageActor(),item,before,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}catch(KeyNotFoundException){return NotFound();}catch(ArgumentException){return BadRequest();}
     }
     [HttpPost("/inventory/usage"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Usage(long item,Guid key,string source,string taken,string returned,string wasted,string? notes,CancellationToken ct)
+    public async Task<IActionResult> Usage(long item,Guid key,byte movement,string? source,long? issue,string quantity,string? notes,CancellationToken ct)
     {
         try
         {
-            var actor=Actor();
-            if(!ModelState.IsValid||item<=0||string.IsNullOrEmpty(source)||source.Length<3||source[1]!=':'||!byte.TryParse(source[..1],out var kind)||!long.TryParse(source[2..],out var sourceId)||
-                !decimal.TryParse(taken,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var t)||!decimal.TryParse(returned,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var r)||!decimal.TryParse(wasted,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var w))throw new ArgumentException();
-            await purchases.SaveMaterialUsageAsync(actor,key,item,kind,sourceId,t,r,w,notes,ct);
-            TempData["UsageSuccess"]=T("Material usage saved.","تم حفظ استهلاك المواد.");
+            var actor=UsageActor();byte kind=0;long sourceId=0;
+            if(!ModelState.IsValid||item<=0||movement is <1 or >3||!decimal.TryParse(quantity,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var q))throw new ArgumentException();
+            if(movement==1&&(string.IsNullOrEmpty(source)||source.Length<3||source[1]!=':'||!byte.TryParse(source[..1],out kind)||!long.TryParse(source[2..],out sourceId)))throw new ArgumentException();
+            await purchases.SaveMaterialUsageAsync(actor,key,item,kind,sourceId,movement==1?q:0,movement==2?q:0,movement==3?q:0,notes,ct,movement,issue);
+            TempData["UsageSuccess"]=T("Material entry saved.","تم حفظ حركة المواد.");
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshPurchaseConflictException){TempData["UsageError"]=T("Request changed or stock is busy. Check history and retry.","تغير الطلب أو المخزون مشغول. تحقق من السجل وأعد المحاولة.");}
-        catch(ArgumentException){TempData["UsageError"]=T("Check job stage, available stock, quantities and waste reason.","تحقق من مرحلة العمل والمخزون والكميات وسبب الهدر.");}
+        catch(ArgumentException){TempData["UsageError"]=T("Check job stage, available or issued quantity and waste reason.","تحقق من مرحلة العمل والكمية المتاحة أو المصروفة وسبب الهدر.");}
         return RedirectToAction(nameof(Usage),new{item});
     }
     [HttpGet("/inventory/opening")]

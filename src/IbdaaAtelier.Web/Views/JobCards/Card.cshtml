@@ -57,7 +57,7 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 <strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
 <p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
 </div>}
-@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanManage(materialViewer)){
+@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanRecordUsage(materialViewer)){
  <div class="d-print-none mb-3"><a asp-controller="Purchases" asp-action="Usage" asp-route-item="@r.Id" class="btn btn-outline-primary">@(ar?"استهلاك المواد":"Material usage")</a></div>
 }
 @if(Model.MaterialRequirements is {Count:>0} planned){
@@ -72,7 +72,7 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 @if(Model.MaterialQuantities is {Count:>0} usage){
 <section class="border rounded p-3 mb-3" data-job-material-quantities>
 <h2 class="h5">@(ar?"كميات المواد":"Material quantities")</h2>
-<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المأخوذ":"Taken")</th><th>@(ar?"المرتجع":"Returned")</th><th>@(ar?"المستهلك":"Consumed")</th><th>@(ar?"الهدر":"Waste")</th></tr></thead><tbody>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المأخوذ":"Taken")</th><th>@(ar?"المرتجع":"Returned")</th><th>@(ar?"الصافي دون الهدر":"Net excluding waste")</th><th>@(ar?"الهدر":"Waste")</th></tr></thead><tbody>
 @foreach(var x in usage){<tr><td>@x.Name</td><td dir="ltr">@x.Taken.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Returned.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Consumed.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Wasted.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
 </tbody></table></div>
 </section>
