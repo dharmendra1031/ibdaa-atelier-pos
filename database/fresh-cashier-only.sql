@@ -72,7 +72,7 @@ BEGIN
  IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127
  THROW 52504,''Configure the working calendar first'',1;
  DECLARE @automatic bit=CASE WHEN JSON_VALUE(@settings,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END;
- IF @automatic=0 AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
+
  DECLARE @holidays nvarchar(max)=JSON_QUERY(@settings,''$.holidays'');
  IF @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)
  THROW 52504,''Calendar format not supported'',1;
@@ -109,16 +109,35 @@ BEGIN
  IF (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
  THROW 52501,''Invalid cart'',1;
  IF @automatic=1 AND EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NOT NULL) THROW 52501,''Automatic assignment enabled'',1;
- IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NULL AND (@optionsLine IS NULL OR n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
+ IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType IN(2,3)) AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
+ IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType IN(2,3) AND l.chosenTailor IS NULL AND (@optionsLine IS NULL OR l.n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
+ -- Serialize sales and purchases by the existing ready-made product row. All variants of one product share this lock.
+ DECLARE @stockProduct int,@stockLock int;
+ DECLARE stock_lock CURSOR LOCAL FAST_FORWARD FOR SELECT DISTINCT product FROM @lines ORDER BY product;
+ OPEN stock_lock;FETCH NEXT FROM stock_lock INTO @stockProduct;
+ WHILE @@FETCH_STATUS=0
+ BEGIN
+ SELECT @stockLock=ProductId FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@stockProduct AND ProductType=1;
+ FETCH NEXT FROM stock_lock INTO @stockProduct;
+ END;
+ CLOSE stock_lock;DEALLOCATE stock_lock;
  IF @optionsLine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM @lines WHERE n=@optionsLine) THROW 52501,''Invalid tailor options request'',1;
  IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
- WHERE p.ProductId IS NULL OR p.ProductType NOT IN(2,3) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
+ WHERE p.ProductId IS NULL OR p.ProductType NOT IN(1,2,3) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
  OR (p.ProductType=3 AND (l.sizeId IS NOT NULL OR l.colourId IS NOT NULL))
+ OR (p.ProductType=1 AND (l.chosenTailor IS NOT NULL OR EXISTS(SELECT 1 FROM OPENJSON(l.measurements))
+ OR (l.sizeId IS NULL AND EXISTS(SELECT 1 FROM dbo.ProductSizes ps WHERE ps.ProductId=p.ProductId AND ps.IsActive=1))
+ OR (l.colourId IS NULL AND EXISTS(SELECT 1 FROM dbo.ProductColours pc WHERE pc.ProductId=p.ProductId AND pc.IsActive=1))))
  OR (p.RequireSize=1 AND l.sizeId IS NULL)
   OR (p.RequireColour=1 AND l.colourId IS NULL)
   OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId WHERE ps.ProductId=l.product AND ps.SizeId=l.sizeId AND ps.IsActive=1 AND s.IsActive=1))
  OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductColours pc JOIN dbo.Colours c ON c.ColourId=pc.ColourId WHERE pc.ProductId=l.product AND pc.ColourId=l.colourId AND pc.IsActive=1 AND c.IsActive=1)))
  THROW 52501,''Product or price changed; reload cart'',1;
+ IF EXISTS(SELECT 1 FROM (SELECT l.product,l.sizeId,l.colourId,SUM(l.qty) AS RequiredQuantity FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=1 GROUP BY l.product,l.sizeId,l.colourId) requested
+ LEFT JOIN dbo.FreshReadyMadeStock stock ON stock.ProductId=requested.product AND ISNULL(stock.SizeId,0)=ISNULL(requested.sizeId,0) AND ISNULL(stock.ColourId,0)=ISNULL(requested.colourId,0)
+ WHERE ISNULL(stock.AvailableQuantity,0)<requested.RequiredQuantity)
+ THROW 52501,''Insufficient ready-made stock'',1;
+ IF @fulfillment=1 AND NOT EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType<>1) SET @baseline=@today;
  DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
  IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],''$.id'')) IS NULL OR JSON_VALUE(j.[value],''$.value'') IS NULL OR LEN(JSON_VALUE(j.[value],''$.value''))>500)
  THROW 52501,''Invalid measurement input'',1;
@@ -136,7 +155,7 @@ BEGIN
  OR (m.InputType=3 AND NOT EXISTS(SELECT 1 FROM OPENJSON(m.ChoicesJson) WITH(code nvarchar(40) ''$.code'') AS choice WHERE choice.code COLLATE Latin1_General_100_BIN2=v.val COLLATE Latin1_General_100_BIN2)))
  THROW 52501,''Invalid or foreign measurement'',1;
  IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product JOIN dbo.ProductMeasurements m ON m.IsActive=1 AND m.IsRequired=1 AND m.ProductId=p.ProductId JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId AND md.IsActive=1
- WHERE NOT EXISTS(SELECT 1 FROM @values v WHERE v.n=l.n AND v.id=m.MeasurementId))
+ WHERE p.ProductType<>1 AND NOT EXISTS(SELECT 1 FROM @values v WHERE v.n=l.n AND v.id=m.MeasurementId))
  THROW 52501,''Required measurement missing'',1;
  DECLARE @subtotal decimal(18,3)=(SELECT SUM(COALESCE(p.DiscountPrice,p.RegularPrice)*l.qty) FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product),@total decimal(18,3);
  SET @total=@subtotal+@shipping;
@@ -167,7 +186,7 @@ BEGIN
  BEGIN
    SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId,@chosen=chosenTailor FROM @lines WHERE n=@n;
    SELECT @category=CategoryId,@type=ProductType,@estimated=ProductionMinutes FROM dbo.Products WHERE ProductId=@product;
-   SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @due=@baseline;
+   SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @due=CASE WHEN @type=1 AND @fulfillment=1 THEN @today ELSE @baseline END;
    DELETE @best;
    IF @type IN(2,3)
    BEGIN
@@ -233,8 +252,8 @@ BEGIN
    SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId FROM @lines WHERE n=@n;
    SELECT @type=ProductType FROM dbo.Products WHERE ProductId=@product;
    SELECT @tailor=tailor,@bestWork=work,@due=due FROM @schedule WHERE n=@n;
-   INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,SizeOptionId,ColorOptionId,SizeName,SizeNameAr,ColorName,ColorNameAr,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate)
-   SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,COALESCE(p.DiscountPrice,p.RegularPrice),COALESCE(p.DiscountPrice,p.RegularPrice)*@qty,@tailor,@bestWork,@due
+   INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,SizeOptionId,ColorOptionId,SizeName,SizeNameAr,ColorName,ColorNameAr,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate,ProductionStatus)
+   SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,COALESCE(p.DiscountPrice,p.RegularPrice),COALESCE(p.DiscountPrice,p.RegularPrice)*@qty,@tailor,@bestWork,@due,CASE WHEN p.ProductType=1 THEN 5 ELSE 1 END
    FROM dbo.Products p LEFT JOIN dbo.Sizes s ON s.SizeId=@size LEFT JOIN dbo.Colours c ON c.ColourId=@colour WHERE p.ProductId=@product;
    SET @item=SCOPE_IDENTITY();
    INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,InputType,NumericValue,TextValue)
@@ -575,7 +594,7 @@ BEGIN
  CONVERT(bit,CASE WHEN EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductionStatus<>5) THEN 1 ELSE 0 END),
  CONVERT(bit,COALESCE((SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC),0)),
  o.RowVersion,CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND i.ProductType IN(2,3) AND i.ProductionStatus<5) THEN 1 ELSE 0 END),
- CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND COALESCE(f.Net,0)=0 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WHERE x.OrderId=o.OrderId AND (x.TransactionType NOT IN(1,2,4) OR (x.TransactionType IN(2,4) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.TransactionId=x.ReversalOfTransactionId AND original.OrderId=x.OrderId AND original.TransactionType=1 AND original.PaymentMethod=x.PaymentMethod)))) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.OrderId=o.OrderId AND original.TransactionType=1 AND original.Amount<>COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WHERE x.OrderId=original.OrderId AND x.ReversalOfTransactionId=original.TransactionId AND x.TransactionType IN(2,4)),0)) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND (i.ProductType NOT IN(2,3) OR i.ProductionStatus<>1)) AND NOT EXISTS(SELECT 1 FROM dbo.Shipments sh WHERE sh.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=o.OrderId AND r.Status=2) THEN 1 ELSE 0 END)
+ CONVERT(bit,CASE WHEN o.OrderStatus IN(1,2,3) AND COALESCE(f.Net,0)=0 AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions x WHERE x.OrderId=o.OrderId AND (x.TransactionType NOT IN(1,2,4) OR (x.TransactionType IN(2,4) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.TransactionId=x.ReversalOfTransactionId AND original.OrderId=x.OrderId AND original.TransactionType=1 AND original.PaymentMethod=x.PaymentMethod)))) AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WHERE original.OrderId=o.OrderId AND original.TransactionType=1 AND original.Amount<>COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WHERE x.OrderId=original.OrderId AND x.ReversalOfTransactionId=original.TransactionId AND x.TransactionType IN(2,4)),0)) AND EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.OrderId=o.OrderId AND ((i.ProductType=1 AND i.ProductionStatus<>5) OR (i.ProductType IN(2,3) AND i.ProductionStatus<>1))) AND NOT EXISTS(SELECT 1 FROM dbo.Shipments sh WHERE sh.OrderId=o.OrderId) AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=o.OrderId AND r.Status=2) THEN 1 ELSE 0 END)
  FROM dbo.Orders o
  OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(SignedAmount)) Net FROM dbo.FreshFinancialMovement WHERE OrderId=o.OrderId) f
  WHERE (@before IS NULL OR o.OrderId<@before)
@@ -1052,7 +1071,7 @@ BEGIN
  OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions original WITH(UPDLOCK,HOLDLOCK) WHERE original.OrderId=@order AND original.TransactionType=1 AND original.Amount<>COALESCE((SELECT SUM(x.Amount) FROM dbo.FinancialTransactions x WITH(HOLDLOCK) WHERE x.OrderId=original.OrderId AND x.ReversalOfTransactionId=original.TransactionId AND x.TransactionType IN(2,4)),0))
  THROW 53814,''Settle all original payments before cancellation'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order)
- OR EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND (ProductType NOT IN(2,3) OR ProductionStatus<>1))
+ OR EXISTS(SELECT 1 FROM dbo.OrderItems WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order AND ((ProductType=1 AND ProductionStatus<>5) OR (ProductType IN(2,3) AND ProductionStatus<>1)))
  OR EXISTS(SELECT 1 FROM dbo.Shipments WITH(UPDLOCK,HOLDLOCK) WHERE OrderId=@order)
  OR EXISTS(SELECT 1 FROM dbo.ProductionReservations r WITH(UPDLOCK,HOLDLOCK) JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order AND r.Status=2)
  THROW 53815,''Order has started work or shipment'',1;
@@ -1674,6 +1693,17 @@ BEGIN
  IF @@ROWCOUNT<>1 THROW 53963,''Draft changed'',1;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks) VALUES(@actor,202,24,@id,1,3,N''Purchase.Post'');
 END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.FreshReadyMadeStock AS
+ SELECT ProductId,SizeId,ColourId,CONVERT(decimal(28,3),SUM(Quantity)) AS AvailableQuantity
+ FROM (
+ SELECT l.ProductId,l.SizeId,l.ColourId,CONVERT(decimal(28,3),sm.Quantity) AS Quantity
+ FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo] JOIN dbo.Purchases p ON p.PurchaseId=l.PurchaseId
+ WHERE l.ProductId IS NOT NULL AND p.Status=3
+ UNION ALL
+ SELECT i.ProductId,i.SizeOptionId,i.ColorOptionId,-CONVERT(decimal(28,3),i.Quantity)
+ FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.ProductType=1 AND o.OrderStatus<>7
+ ) movements GROUP BY ProductId,SizeId,ColourId;';
+ GRANT SELECT ON dbo.FreshReadyMadeStock TO ibdaa_runtime_guard;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshStockReceipts @actor int,@version int,@purchase int=NULL,@before bigint=NULL AS
 BEGIN
  SET NOCOUNT ON;
@@ -1685,10 +1715,11 @@ BEGIN
  ORDER BY sm.StockMovementId DESC;
  IF @purchase IS NULL
  SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.UnitCode,s.Name,cl.Name,l.TrackingType,
- CONVERT(decimal(28,3),SUM(sm.Quantity)),CONVERT(decimal(28,3),SUM(sm.ValueKwd))
+ CONVERT(decimal(28,3),SUM(sm.Quantity)),CONVERT(decimal(28,3),SUM(sm.ValueKwd)),CASE WHEN l.ProductId IS NULL THEN CONVERT(decimal(28,3),SUM(sm.Quantity)) ELSE COALESCE(MAX(ready.AvailableQuantity),CONVERT(decimal(28,3),0)) END
  FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo]
  LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Products pr ON pr.ProductId=l.ProductId
  LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId
+ LEFT JOIN dbo.FreshReadyMadeStock ready ON ready.ProductId=l.ProductId AND ISNULL(ready.SizeId,0)=ISNULL(l.SizeId,0) AND ISNULL(ready.ColourId,0)=ISNULL(l.ColourId,0)
  GROUP BY l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.Name,pr.Name,l.UnitCode,s.Name,cl.Name,l.TrackingType
  ORDER BY COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.MaterialId,l.ProductId,l.SizeId,l.ColourId;
 END;';

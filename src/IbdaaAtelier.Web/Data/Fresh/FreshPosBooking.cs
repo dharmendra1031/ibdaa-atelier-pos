@@ -133,6 +133,7 @@ public sealed partial class FreshProductService
                 "Manual tailor required"=>"Select a qualified tailor for every item before booking.",
                 "Automatic assignment enabled"=>"Tailor assignment setting changed. Reload POS.",
                 "Required measurement missing"=>"Required measurement missing. Edit the item in the cart.",
+                "Insufficient ready-made stock"=>"Insufficient ready-made stock for the selected size and colour. Review quantity.",
                 "Product or price changed; reload cart"=>"Product or price changed. Edit the cart and confirm the updated price.",
                 _=>ex.Number switch{52504=>"Working calendar or delivery policy not configured.",52505=>"No eligible tailor with available production capacity. Review tailor skills, working days and capacity.",_=>"Invalid product, price or measurement; review cart."}
             };

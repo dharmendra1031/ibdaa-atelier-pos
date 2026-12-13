@@ -13,7 +13,7 @@ public sealed record FreshPurchaseReferences(IReadOnlyList<FreshPurchaseSupplier
 public sealed record FreshPurchaseEditor(FreshPurchaseDraft Draft,FreshPurchaseReferences References);
 public sealed record FreshPurchasePage(IReadOnlyList<FreshPurchaseDraft> Rows,int? NextBefore);
 public sealed record FreshStockReceipt(long Id,int PurchaseId,int LineNumber,string InvoiceReference,DateOnly PurchaseDate,int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd);
-public sealed record FreshStockBalance(int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd);
+public sealed record FreshStockBalance(int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd,decimal AvailableQuantity);
 public sealed record FreshStockPage(int? PurchaseId,long? NextBefore,IReadOnlyList<FreshStockReceipt> Rows,IReadOnlyList<FreshStockBalance> Balances);
 public sealed class FreshPurchaseConflictException:Exception { }
 public sealed class FreshPurchaseDuplicateException:Exception { }
@@ -116,7 +116,7 @@ public sealed class FreshPurchaseService
                 int? I(int i)=>rd.IsDBNull(i)?null:rd.GetInt32(i);
                 string? S(int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
                 while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetInt32(1),rd.GetInt32(2),rd.GetString(3),DateOnly.FromDateTime(rd.GetDateTime(4)),I(5),I(6),I(7),I(8),rd.GetString(9),rd.GetString(10),S(11),S(12),rd.GetByte(13),rd.GetDecimal(14),rd.GetDecimal(15)));
-                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))balances.Add(new(I(0),I(1),I(2),I(3),rd.GetString(4),rd.GetString(5),S(6),S(7),rd.GetByte(8),rd.GetDecimal(9),rd.GetDecimal(10)));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))balances.Add(new(I(0),I(1),I(2),I(3),rd.GetString(4),rd.GetString(5),S(6),S(7),rd.GetByte(8),rd.GetDecimal(9),rd.GetDecimal(10),rd.GetDecimal(11)));
             }
             await tx.CommitAsync(ct);return new(purchase,rows.Count>25?rows[24].Id:null,rows.Take(25).ToArray(),balances);
         }

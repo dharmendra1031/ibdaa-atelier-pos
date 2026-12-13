@@ -1077,6 +1077,37 @@ Check(settledReceipt.Refunded==settleOriginal.Amount&&settledReceipt.Outstanding
 await Reject<ArgumentException>(()=>pos.RefundAsync(actor,Guid.NewGuid(),settleOrder.Id,settleOriginal.Id,0.001m,"CI cancelled refund","CI-CANCEL-EXTRA",ct),"Cancelled order cannot refund again");
 Console.WriteLine("V2 SETTLED ORDER CANCELLATION ACCEPTANCE PASS");
 
+// Ready-made bookings use existing order items as quantity issues; cancelled orders release stock.
+var readySetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+await pos.ShopSetupAsync(actor,8,readySetup.Version,null,ct,automaticTailorAssignment:false);
+Check((await pos.PosSearchAsync(actor,"CI-READY",null,ct,mode:"products")).Single().Id==readyId,"Posted ready-made appears in POS products");
+var readyPos=(await pos.PosItemAsync(actor,readyId,readySize,ct))!;
+Check(readyPos.Fields.Count==0&&readyPos.Product.RequireSize&&readyPos.Product.RequireColour,"Ready-made POS has variants without measurements");
+var readySaleCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(readyId,2,readySize,readyColour,readyPos.Product.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var readyKey=Guid.NewGuid();var otherReadyKey=Guid.NewGuid();
+var readyQuote=await pos.BookWalkInAsync(actor,readyKey,gccIds["KW"],readySaleCart,ct,preview:true);
+var otherReadyQuote=await pos.BookWalkInAsync(actor,otherReadyKey,gccIds["KW"],readySaleCart,ct,preview:true);
+Check(readyQuote.LineDates!.Single().TailorId is null,"Ready-made does not require manual tailor assignment");
+var readyOrder=await pos.BookWalkInAsync(actor,readyKey,gccIds["KW"],readySaleCart,ct,confirmedQuote:readyQuote.Quote);
+Check((await pos.BookWalkInAsync(actor,readyKey,gccIds["KW"],readySaleCart,ct,confirmedQuote:readyQuote.Quote)).Replayed,"Ready-made retry deducts stock only once");
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,otherReadyKey,gccIds["KW"],readySaleCart,ct,confirmedQuote:otherReadyQuote.Quote),"Ready-made stale quote cannot oversell stock");
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.ProductId==readyId).AvailableQuantity==0,"Ready-made stock deducted at booking");
+Check(await pos.PosItemAsync(actor,readyId,readySize,ct)==null,"Sold-out ready-made hidden from POS");
+var readyOrderRow=(await pos.OrderRegisterAsync(actor,readyOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+Check(readyOrderRow.CanCancel,"Unpaid ready-made order can cancel before delivery");
+await pos.CancelUnpaidOrderAsync(actor,readyOrderRow.Id,readyOrderRow.Version,"CI release ready-made",ct);
+await pos.CancelUnpaidOrderAsync(actor,readyOrderRow.Id,readyOrderRow.Version,"CI release ready-made",ct);
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.ProductId==readyId).AvailableQuantity==2,"Cancellation restores ready-made stock once");
+Check((await pos.PaymentOrderAsync(actor,readyOrder.InvoiceNumber,ct))!.Status==7,"Cancelled ready-made preserves invoice");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var checkReady=new SqlCommand("SELECT COUNT(*) FROM dbo.OrderItems i WHERE i.OrderId=@order AND i.ProductType=1 AND i.ProductionStatus=5 AND i.AssignedTailorId IS NULL AND i.RequiredWorkMinutes IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r WHERE r.OrderItemId=i.OrderItemId);",db);
+    checkReady.Parameters.AddWithValue("@order",readyOrder.Id);
+    Check((int)(await checkReady.ExecuteScalarAsync(ct))! ==1,"Ready-made has no production reservation and is ready for fulfillment");
+}
+Console.WriteLine("V2 READY-MADE STOCK ACCEPTANCE PASS");
+
 // Dedicated last order for the four management actions in the real browser.
 var browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:false);

@@ -9,12 +9,12 @@
 }
 <section class="card p-3">
  <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-secondary">@T("Purchases","المشتريات")</a></div>
- <p class="text-secondary">@T("Posted purchase receipts only. Sales and tailoring stock deductions are not enabled yet.","إيصالات الشراء المرحلة فقط. خصومات مخزون البيع والتفصيل غير مفعلة بعد.")</p>
+ <p class="text-secondary">@T("Purchase receipts and available ready-made stock. Received value is historical landed cost, not current valuation; tailoring deductions are not enabled yet.","إيصالات الشراء والمخزون الجاهز المتاح. القيمة المستلمة هي التكلفة التاريخية وليست التقييم الحالي؛ خصم مواد التفصيل غير مفعل بعد.")</p>
  @if(Model.PurchaseId.HasValue){<p>@T("Purchase","شراء") #@Model.PurchaseId — <a asp-action="Stock">@T("All receipts","جميع الإيصالات")</a></p>}
  else{
  <h2 class="h5">@T("Received stock by item and variant","المخزون المستلم حسب الصنف والخيارات")</h2>
- <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Item","الصنف")</th><th>@T("Size","المقاس")</th><th>@T("Colour","اللون")</th><th>@T("Received quantity","الكمية المستلمة")</th><th>@T("Landed value (KWD)","القيمة الإجمالية (د.ك)")</th></tr></thead>
- <tbody>@foreach(var x in Model.Balances){<tr data-stock-balance><td>@x.ItemName</td><td>@x.SizeName</td><td>@x.ColourName</td><td dir="ltr">@Q(x.Quantity) @x.UnitCode</td><td dir="ltr">@V(x.ValueKwd)</td></tr>}</tbody></table></div>
+ <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Item","الصنف")</th><th>@T("Size","المقاس")</th><th>@T("Colour","اللون")</th><th>@T("Received quantity","الكمية المستلمة")</th><th>@T("Available quantity","الكمية المتاحة")</th><th>@T("Received value (KWD)","القيمة المستلمة (د.ك)")</th></tr></thead>
+ <tbody>@foreach(var x in Model.Balances){<tr data-stock-balance><td>@x.ItemName</td><td>@x.SizeName</td><td>@x.ColourName</td><td dir="ltr">@Q(x.Quantity) @x.UnitCode</td><td dir="ltr">@Q(x.AvailableQuantity) @x.UnitCode</td><td dir="ltr">@V(x.ValueKwd)</td></tr>}</tbody></table></div>
  @if(Model.Balances.Count==0){<p>@T("No received stock.","لا يوجد مخزون مستلم.")</p>}
  }
  <h2 class="h5 mt-3">@T("Stock receipt ledger","سجل إيصالات المخزون")</h2>
