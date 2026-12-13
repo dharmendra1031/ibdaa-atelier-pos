@@ -1,0 +1,31 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshUnitPage
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=T("Units","الوحدات");
+}
+<section class="card p-3" data-unit-register>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1>
+        <a class="btn btn-primary" asp-action="Edit">+ @T("New unit","وحدة جديدة")</a>
+    </div>
+    <form method="get" asp-action="Index" class="row g-2 my-3">
+        <div class="col-md-7"><label for="unit-search" class="form-label">@T("Search","بحث")</label><input id="unit-search" class="form-control" name="search" value="@Model.Search" maxlength="100" placeholder="@T("Code or name","الرمز أو الاسم")"/></div>
+        <div class="col-md-3"><label for="unit-status" class="form-label">@T("Status","الحالة")</label><select id="unit-status" name="active" class="form-select"><option value="">@T("All","الكل")</option><option value="true" selected="@(Model.Active==true)">@T("Active","نشط")</option><option value="false" selected="@(Model.Active==false)">@T("Inactive","غير نشط")</option></select></div>
+        <div class="col-md-2 d-flex align-items-end gap-2"><button class="btn btn-primary" type="submit">@T("Search","بحث")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Clear","مسح")</a></div>
+    </form>
+    <div class="table-responsive"><table class="table table-hover align-middle">
+        <thead><tr><th>@T("Code","الرمز")</th><th>@T("Name","الاسم")</th><th>@T("Quantity","الكمية")</th><th>@T("Decimal places","المنازل العشرية")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
+        <tbody>
+        @foreach(var row in Model.Rows){
+            <tr data-unit-id="@row.Id"><td dir="ltr">@row.Code</td><td>@(ar&&!string.IsNullOrWhiteSpace(row.NameAr)?row.NameAr:row.Name)</td>
+            <td>@(row.DecimalPlaces==0?T("Whole number","عدد صحيح"):T("Decimal","عشري"))</td><td>@row.DecimalPlaces</td>
+            <td><span class="badge @(row.IsActive?"text-bg-success":"text-bg-secondary")">@(row.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</span></td>
+            <td><a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if(Model.Rows.Count==0){<p role="status">@T("No matching units.","لا توجد وحدات مطابقة.")</p>}
+    <small class="text-secondary">@T("Results","النتائج"): @Model.Rows.Count</small>
+</section>

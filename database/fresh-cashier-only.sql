@@ -1341,6 +1341,71 @@ END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.Suppliers TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSuppliers TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveSupplier TO ibdaa_runtime_guard;
+ -- Unit master. A unit code and its precision are immutable; pack conversions belong to material/purchase lines.
+ IF OBJECT_ID(N'dbo.Units',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.Units(
+  UnitId int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  UnitCode varchar(12) COLLATE Latin1_General_100_BIN2 NOT NULL UNIQUE,
+  Name nvarchar(80) COLLATE Latin1_General_100_CI_AS NOT NULL UNIQUE,
+  NameAr nvarchar(80) NULL,DecimalPlaces tinyint NOT NULL,IsActive bit NOT NULL DEFAULT 1,RowVersion rowversion NOT NULL,
+  CONSTRAINT CK_Units_Code CHECK(LEN(UnitCode) BETWEEN 1 AND 12 AND UnitCode NOT LIKE '%[^A-Z0-9]%' AND DATALENGTH(UnitCode)=LEN(UnitCode)),
+  CONSTRAINT CK_Units_Name CHECK(LEN(TRIM(Name))>0),
+  CONSTRAINT CK_Units_Precision CHECK(DecimalPlaces BETWEEN 0 AND 3)
+ );
+ INSERT dbo.Units(UnitCode,Name,NameAr,DecimalPlaces) VALUES
+ ('MTR',N'Meter',N'متر',3),('CM',N'Centimeter',N'سنتيمتر',2),('PCS',N'Piece',N'قطعة',0),
+ ('ROLL',N'Roll',N'لفة',0),('SPOOL',N'Spool',N'بكرة',0),('BOX',N'Box',N'صندوق',0),
+ ('PKT',N'Packet',N'عبوة',0),('KG',N'Kilogram',N'كيلوغرام',3),('GM',N'Gram',N'غرام',3),('SET',N'Set',N'طقم',0);
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshUnits @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53941,''Unit permission required'',1;
+ IF @id<=0 THROW 53942,''Invalid unit filter'',1;
+ DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
+ SELECT UnitId,UnitCode,Name,NameAr,DecimalPlaces,IsActive,CONVERT(binary(8),RowVersion)
+ FROM dbo.Units WHERE (@id IS NULL OR UnitId=@id) AND (@active IS NULL OR IsActive=@active)
+ AND (@search IS NULL OR UnitCode LIKE @pattern ESCAPE N''~'' OR Name LIKE @pattern ESCAPE N''~'' OR NameAr LIKE @pattern ESCAPE N''~'')
+ ORDER BY UnitCode;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveUnit @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,
+ @code varchar(12),@name nvarchar(80),@nameAr nvarchar(80)=NULL,@places tinyint,@active bit
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53941,''Unit permission required'',1;
+ SET @code=UPPER(TRIM(@code)); SET @name=NULLIF(TRIM(@name),N''''); SET @nameAr=NULLIF(TRIM(@nameAr),N'''');
+ IF @code IS NULL OR LEN(@code) NOT BETWEEN 1 AND 12 OR @code COLLATE Latin1_General_100_BIN2 LIKE ''%[^A-Z0-9]%'' OR @name IS NULL OR @places IS NULL OR @places>3 OR @active IS NULL
+ OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL)) THROW 53942,''Invalid unit details'',1;
+ DECLARE @previous nvarchar(max),@new nvarchar(max),@oldActive bit,@oldCode varchar(12),@oldPlaces tinyint;
+ IF @id IS NOT NULL
+ BEGIN
+ SELECT @oldCode=UnitCode,@oldPlaces=DecimalPlaces,@oldActive=IsActive FROM dbo.Units WITH(UPDLOCK,HOLDLOCK) WHERE UnitId=@id AND RowVersion=@expected;
+ IF @oldCode IS NULL THROW 53943,''Unit changed or unavailable'',1;
+ IF @code<>@oldCode OR @places<>@oldPlaces THROW 53945,''Unit code and precision cannot change'',1;
+ SELECT @previous=(SELECT UnitCode,Name,NameAr,DecimalPlaces,IsActive FROM dbo.Units WHERE UnitId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ END;
+ IF EXISTS(SELECT 1 FROM dbo.Units WITH(UPDLOCK,HOLDLOCK) WHERE (UnitCode=@code OR Name=@name) AND (@id IS NULL OR UnitId<>@id))
+ THROW 53944,''Unit code or name already exists'',1;
+ IF @id IS NULL
+ BEGIN
+ INSERT dbo.Units(UnitCode,Name,NameAr,DecimalPlaces,IsActive) VALUES(@code,@name,@nameAr,@places,@active);
+ SET @id=CONVERT(int,SCOPE_IDENTITY());
+ END
+ ELSE
+ UPDATE dbo.Units SET Name=@name,NameAr=@nameAr,IsActive=@active WHERE UnitId=@id;
+ SELECT @new=(SELECT UnitCode,Name,NameAr,DecimalPlaces,IsActive FROM dbo.Units WHERE UnitId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks,ChangesJson)
+ VALUES(@actor,CASE WHEN @oldCode IS NULL THEN 193 ELSE 194 END,21,@id,@oldActive,@active,
+ CASE WHEN @oldCode IS NULL THEN N''Unit.Create'' WHEN @oldActive<>@active THEN CASE WHEN @active=1 THEN N''Unit.Activate'' ELSE N''Unit.Deactivate'' END ELSE N''Unit.Update'' END,
+ (SELECT JSON_QUERY(@previous) AS oldValues,JSON_QUERY(@new) AS newValues FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ SELECT @id;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.Units TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshUnits TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveUnit TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

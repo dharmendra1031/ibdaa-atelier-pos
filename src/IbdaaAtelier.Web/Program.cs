@@ -32,6 +32,7 @@ builder.Services.AddSingleton(new FreshUserService(connection));
 builder.Services.AddSingleton(new FreshCustomerService(connection, new FreshNationalIdProtector(nationalIdKey)));
 builder.Services.AddSingleton(new FreshProductService(connection));
 builder.Services.AddSingleton(new FreshSupplierService(connection));
+builder.Services.AddSingleton(new FreshUnitService(connection));
 builder.Services.AddSingleton(new CategoryService(connection));
 builder.Services.AddSingleton(new ProductService(connection));
 builder.Services.AddSingleton(new FreshJobCardService(connection));
