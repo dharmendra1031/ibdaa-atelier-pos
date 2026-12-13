@@ -29,7 +29,10 @@ var admin=await Login("ci-auth-admin");
 var cashier=await Login("ci-auth-cashier");
 var tailor=await Login("ci-auth-tailor");
 var emptyAdmin=await Login("ci-auth-empty-admin");
-Require(owner.Permissions==FreshPermission.All && owner.Grantable==FreshPermission.All,"Owner must have all 28 permissions and delegation rights");
+// This historical V13 fixture deliberately retains its original 28-bit permission contract.
+var historicalFullMask=(FreshPermission)((1L<<28)-1);
+Require(owner.Permissions==historicalFullMask && owner.Grantable==historicalFullMask,"Historical Owner must have all original 28 permissions and delegation rights");
+Require(!FreshAuthorization.Can(owner,FreshPermission.ManageSuppliers),"Historical fixture must not implicitly gain supplier permission");
 for(int bit=0;bit<28;bit++) Require(FreshAuthorization.Can(owner,(FreshPermission)(1L<<bit)),"Owner missing permission "+bit);
 Require(FreshAuthorization.Can(owner,FreshPermission.ViewFullFinancialReports),"Owner finance");
 Require(!FreshAuthorization.Can(admin,FreshPermission.ViewFullFinancialReports),"Admin full finance");

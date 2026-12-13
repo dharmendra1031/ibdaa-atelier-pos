@@ -14,7 +14,8 @@ public enum FreshPermission : long
     ManageSettings=1L<<19, ManageUsers=1L<<20, DelegatePermissions=1L<<21,
     ApproveRefund=1L<<22, ApproveCashExpense=1L<<23, CancelOrder=1L<<24,
     ApproveUrgentSchedule=1L<<25, ViewAudit=1L<<26, ManageTailorCalendar=1L<<27,
-    All=(1L<<28)-1
+    ManageSuppliers=1L<<28,
+    All=(1L<<29)-1
 }
 
 // Only construct from a server-validated account; never bind this record from HTTP input.

@@ -28,7 +28,7 @@ await using(var db=new SqlConnection(bootstrap))
     await db.OpenAsync(ct);
     await using var cmd=new SqlCommand("""
         INSERT dbo.Users(EmployeeCode,UserName,Name,NameAr,PasswordHash,Role,PermissionMask,GrantablePermissionMask)
-        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner',N'مالك تجريبي',@hash,1,268435455,268435455);
+        OUTPUT INSERTED.UserId VALUES('CI-CAT','catalogue-owner',N'Catalogue test owner',N'مالك تجريبي',@hash,1,536870911,536870911);
         """,db);
     cmd.Parameters.Add("@hash",System.Data.SqlDbType.NVarChar,512).Value=new Microsoft.AspNetCore.Identity.PasswordHasher<object>().HashPassword(new object(),password);
     owner=(int)(await cmd.ExecuteScalarAsync(ct))!;
@@ -52,6 +52,13 @@ Check((await suppliers.GetAsync(actor,supplierId,ct))!.IsActive,"Supplier reacti
 await Reject<UnauthorizedAccessException>(()=>suppliers.SearchAsync(actor with {AuthVersion=2},null,null,null,ct),"Stale supplier SQL identity rejected");
 await Reject<UnauthorizedAccessException>(()=>suppliers.SaveAsync(actor with {Permissions=FreshPermission.None,Grantable=FreshPermission.None},new FreshSupplierForm{Name="Forbidden"},ct),"Supplier permission required");
 await Reject<ArgumentException>(()=>suppliers.SaveAsync(actor,new FreshSupplierForm{Name="Bad supplier",Mobile="123"},ct),"Invalid supplier mobile rejected");
+Check(FreshSupplierService.NormalizeMobile("MA","0612345678")=="+212612345678"&&FreshSupplierService.NormalizeMobile("KW","55501234")=="+96555501234","Supplier local mobile normalized");
+await Reject<ArgumentException>(()=>suppliers.SaveAsync(actor,new FreshSupplierForm{Name="Bad Morocco mobile",CountryCode="MA",Mobile="+2121234567"},ct),"Known calling-code length rejected");
+var matches=await suppliers.SearchAsync(actor,null,true,null,ct,"MA",2);
+Check(matches.Rows.Any(x=>x.Id==supplierId)&&matches.Total>=1&&matches.ActiveCount>=1,"Supplier country/type filters and counts");
+await Reject<FreshSupplierPossibleDuplicateException>(()=>suppliers.SaveAsync(actor,new FreshSupplierForm{Name="CI shared phone",CountryCode="MA",Mobile="+212612345678"},ct),"Possible duplicate mobile needs confirmation");
+var confirmedSupplier=await suppliers.SaveAsync(actor,new FreshSupplierForm{Name="CI shared phone",CountryCode="MA",Mobile="+212612345678",ConfirmDuplicate=true},ct);
+Check(confirmedSupplier!=supplierId,"Confirmed shared contact permitted");
 var category=new CategoryService(cs);
 var product=new ProductService(cs);
 var pos=new FreshProductService(cs);
@@ -159,6 +166,10 @@ await users.ChangePermissionsAsync(actor,adminId,FreshPermission.ManageCatalog,F
 Check(!await auth.ValidateSessionAsync(admin,ct),"Catalogue grant invalidates old Admin session");
 var grantedAdmin=await auth.AuthenticateAsync(admin.UserName,password,ct)??throw new Exception("Granted Admin login failed");
 Check((await category.ListAsync(grantedAdmin,"Mor",null,ct)).Rows.Any(x=>x.Id==cid),"Granted Admin can access category");
+await Reject<UnauthorizedAccessException>(()=>suppliers.SearchAsync(grantedAdmin,null,null,null,ct),"Catalogue permission alone cannot manage suppliers");
+await users.ChangePermissionsAsync(actor,adminId,FreshPermission.ManageCatalog|FreshPermission.ManageSuppliers,FreshPermission.None,ct);
+grantedAdmin=await auth.AuthenticateAsync(admin.UserName,password,ct)??throw new Exception("Supplier grant login failed");
+Check((await suppliers.SearchAsync(grantedAdmin,null,null,null,ct)).Rows.Any(x=>x.Id==supplierId),"Dedicated supplier grant works");
 var temporaryCategory=await category.SaveAsync(grantedAdmin,new(null,null,"CI Role Category","فئة اختبار الصلاحية",0,true,[]),ct);
 var temporaryForm=(await category.GetAsync(grantedAdmin,temporaryCategory,ct))!;
 await category.SaveAsync(grantedAdmin,temporaryForm with {IsActive=false},ct);

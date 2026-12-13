@@ -11,20 +11,43 @@
         <h1 class="h3 mb-0">@ViewData["Title"]</h1>
         <a class="btn btn-primary" asp-action="Edit">+ @T("New supplier","مورد جديد")</a>
     </div>
-    <form method="get" asp-action="Index" class="row g-2 my-3">
-        <div class="col-md-7"><label for="supplier-search" class="form-label">@T("Search","بحث")</label><input id="supplier-search" class="form-control" name="search" value="@Model.Search" maxlength="100" placeholder="@T("Code, name, mobile or city","الرمز أو الاسم أو الهاتف أو المدينة")"/></div>
-        <div class="col-md-3"><label for="supplier-status" class="form-label">@T("Status","الحالة")</label><select id="supplier-status" name="active" class="form-select"><option value="">@T("All","الكل")</option><option value="true" selected="@(Model.Active==true)">@T("Active","نشط")</option><option value="false" selected="@(Model.Active==false)">@T("Inactive","غير نشط")</option></select></div>
-        <div class="col-md-2 d-flex align-items-end gap-2"><button class="btn btn-primary" type="submit">@T("Search","بحث")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Clear","مسح")</a></div>
+    <div class="row g-2 my-2" aria-label="@T("All supplier counts","إجمالي الموردين")">
+        <div class="col-4"><div class="border rounded p-2"><small>@T("Total suppliers","إجمالي الموردين")</small><strong class="d-block h5 mb-0">@Model.Total</strong></div></div>
+        <div class="col-4"><div class="border rounded p-2"><small>@T("Active","نشط")</small><strong class="d-block h5 mb-0">@Model.ActiveCount</strong></div></div>
+        <div class="col-4"><div class="border rounded p-2"><small>@T("Inactive","غير نشط")</small><strong class="d-block h5 mb-0">@Model.InactiveCount</strong></div></div>
+    </div>
+    <form method="get" asp-action="Index" class="row g-2 my-2">
+        <div class="col-12 col-lg-5"><label for="supplier-search" class="form-label">@T("Search","بحث")</label><input id="supplier-search" class="form-control" name="search" value="@Model.Search" maxlength="100" placeholder="@T("Code, name, mobile, city or email","الرمز أو الاسم أو الهاتف أو المدينة أو البريد")"/></div>
+        <div class="col-6 col-lg-2"><label for="supplier-country" class="form-label">@T("Country","الدولة")</label><select id="supplier-country" name="country" class="form-select"><option value="">@T("All","الكل")</option>@foreach(var code in FreshSupplierService.CountryCodes){<option value="@code" selected="@(Model.Country==code)">@FreshSupplierService.CountryLabel(code,ar)</option>}</select></div>
+        <div class="col-6 col-lg-2"><label for="supplier-type" class="form-label">@T("Type","النوع")</label><select id="supplier-type" name="type" class="form-select"><option value="">@T("All","الكل")</option>@foreach(var type in Enumerable.Range(1,3)){<option value="@type" selected="@(Model.Type==type)">@FreshSupplierService.TypeLabel((byte)type,ar)</option>}</select></div>
+        <div class="col-6 col-lg-3"><label for="supplier-status" class="form-label">@T("Status","الحالة")</label><select id="supplier-status" name="active" class="form-select"><option value="">@T("All","الكل")</option><option value="true" selected="@(Model.Active==true)">@T("Active","نشط")</option><option value="false" selected="@(Model.Active==false)">@T("Inactive","غير نشط")</option></select></div>
+        <div class="col-12 d-flex gap-2"><button class="btn btn-primary" type="submit">@T("Search","بحث")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Clear","مسح")</a></div>
     </form>
     <div class="table-responsive"><table class="table table-hover align-middle">
-        <thead><tr><th>@T("Code","الرمز")</th><th>@T("Name","الاسم")</th><th>@T("Type","النوع")</th><th>@T("Country","الدولة")</th><th>@T("Mobile","الهاتف")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
+        <thead><tr><th>@T("Supplier","المورد")</th><th>@T("Type","النوع")</th><th>@T("Country / city","الدولة / المدينة")</th><th>@T("Mobile","الهاتف")</th><th>@T("Currency","العملة")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
         <tbody>
         @foreach(var row in Model.Rows){
-            <tr data-supplier-id="@row.Id"><td dir="ltr">@row.Code</td><td>@(ar&&!string.IsNullOrWhiteSpace(row.NameAr)?row.NameAr:row.Name)</td><td>@FreshSupplierService.TypeLabel(row.SupplierType,ar)</td><td>@FreshSupplierService.CountryLabel(row.CountryCode,ar)</td><td dir="ltr">@row.Mobile</td><td><span class="badge @(row.IsActive?"text-bg-success":"text-bg-secondary")">@(row.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</span></td><td><a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>
+            <tr data-supplier-id="@row.Id">
+                <td><strong>@(ar&&!string.IsNullOrWhiteSpace(row.NameAr)?row.NameAr:row.Name)</strong><small class="d-block text-secondary" dir="ltr">@row.Code</small></td>
+                <td>@FreshSupplierService.TypeLabel(row.SupplierType,ar)</td><td>@FreshSupplierService.CountryLabel(row.CountryCode,ar)<small class="d-block text-secondary">@row.City</small></td>
+                <td dir="ltr">@row.Mobile</td><td dir="ltr">@row.DefaultCurrency</td>
+                <td><span class="badge @(row.IsActive?"text-bg-success":"text-bg-secondary")">@(row.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</span></td>
+                <td><div class="d-flex flex-wrap gap-1"><a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">✎ @T("Edit","تعديل")</a>
+                <form method="post" asp-action="Status" asp-antiforgery="true" data-supplier-status-form data-confirm-message="@(row.IsActive?T("Deactivate this supplier?","تعطيل هذا المورد؟"):T("Activate this supplier?","تنشيط هذا المورد؟"))">
+                    <input name="id" type="hidden" value="@row.Id"/><input name="version" type="hidden" value="@row.Version"/>
+                    <input name="active" type="hidden" value="@(row.IsActive?"false":"true")"/><input name="confirmed" type="hidden" value="false"/>
+                    <button type="submit" class="btn btn-sm @(row.IsActive?"btn-outline-danger":"btn-outline-success")">@(row.IsActive?T("Deactivate","تعطيل"):T("Activate","تنشيط"))</button>
+                </form></div></td>
+            </tr>
         }
         </tbody>
     </table></div>
     @if(Model.Rows.Count==0){<p role="status">@T("No matching suppliers.","لا يوجد موردون مطابقون.")</p>}
-    <div class="d-flex justify-content-between"><small class="text-secondary">@T("Results on this page","النتائج في هذه الصفحة"): @Model.Rows.Count</small>
-    @if(Model.NextBefore.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-active="@Model.Active" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}</div>
+    <div class="d-flex flex-wrap justify-content-between gap-2"><small class="text-secondary">@T("Results on this page","النتائج في هذه الصفحة"): @Model.Rows.Count</small>
+        <div class="d-flex gap-2">
+            @if(Model.PreviousAfter.HasValue){<a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-search="@Model.Search" asp-route-active="@Model.Active" asp-route-country="@Model.Country" asp-route-type="@Model.Type" asp-route-after="@Model.PreviousAfter">@T("Previous","السابق")</a>}
+            @if(Model.NextBefore.HasValue){<a class="btn btn-sm btn-outline-secondary" asp-action="Index" asp-route-search="@Model.Search" asp-route-active="@Model.Active" asp-route-country="@Model.Country" asp-route-type="@Model.Type" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}
+        </div>
+    </div>
 </section>
+<script src="~/js/fresh-supplier.js" asp-append-version="true"></script>

@@ -22,10 +22,13 @@ public sealed class FreshSupplierForm
     [Range(0,365)] public short CreditDays { get; set; }
     [StringLength(500)] public string? Notes { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool ConfirmDuplicate { get; set; }
 }
-public sealed record FreshSupplierPage(string? Search,bool? Active,IReadOnlyList<FreshSupplierForm> Rows,int? NextBefore);
+public sealed record FreshSupplierPage(string? Search,bool? Active,IReadOnlyList<FreshSupplierForm> Rows,int? NextBefore,
+    int? PreviousAfter,string? Country,byte? Type,long Total,long ActiveCount,long InactiveCount);
 public sealed class FreshSupplierConflictException : Exception { }
 public sealed class FreshSupplierDuplicateException : Exception { }
+public sealed class FreshSupplierPossibleDuplicateException : Exception { }
 
 public sealed class FreshSupplierService
 {
@@ -35,7 +38,7 @@ public sealed class FreshSupplierService
         FreshSqlConnection.Validate(connectionString);
         cs=connectionString;
     }
-    public static bool CanManage(FreshAuthIdentity actor)=>FreshProductService.CanManage(actor);
+    public static bool CanManage(FreshAuthIdentity actor)=>(actor.Role is FreshRole.Owner or FreshRole.Admin)&&FreshAuthorization.Can(actor,FreshPermission.ManageSuppliers);
     public static readonly IReadOnlyList<string> CountryCodes=Array.AsReadOnly(new[]{"KW","MA","SA","AE","BH","QA","OM","IN"});
     public static readonly IReadOnlyList<string> CurrencyCodes=Array.AsReadOnly(new[]{"KWD","MAD","SAR","AED","BHD","QAR","OMR","INR","USD","EUR"});
     public static string CountryLabel(string code,bool ar)=>code switch
@@ -44,6 +47,35 @@ public sealed class FreshSupplierService
         "AE"=>ar?"الإمارات":"UAE","BH"=>ar?"البحرين":"Bahrain","QA"=>ar?"قطر":"Qatar",
         "OM"=>ar?"عمان":"Oman","IN"=>ar?"الهند":"India",_=>code
     };
+    public static (string Prefix,string Currency,int Digits) CountryDefaults(string code)=>code switch
+    {
+        "KW"=>("+965","KWD",8),"MA"=>("+212","MAD",9),"SA"=>("+966","SAR",9),"AE"=>("+971","AED",9),
+        "BH"=>("+973","BHD",8),"QA"=>("+974","QAR",8),"OM"=>("+968","OMR",8),"IN"=>("+91","INR",10),
+        _=>("","KWD",0)
+    };
+    public static string? NormalizeMobile(string country,string? value)
+    {
+        var phone=Clean(value);
+        if(phone is null)return null;
+        phone=phone.Replace(" ","").Replace("-","").Replace("(","").Replace(")","");
+        if(phone.StartsWith("00",StringComparison.Ordinal))phone="+"+phone[2..];
+        if(!phone.StartsWith('+'))
+        {
+            var local=CountryDefaults(country);
+            if(local.Digits==0)throw new ArgumentException("Invalid mobile number.");
+            if(phone.Length==local.Digits+1&&phone.StartsWith('0')&&(country is "MA" or "SA" or "AE" or "IN"))phone=phone[1..];
+            phone=local.Prefix+phone;
+        }
+        if(!System.Text.RegularExpressions.Regex.IsMatch(phone,@"^\+[1-9][0-9]{6,14}$"))
+            throw new ArgumentException("Invalid international mobile number.");
+        foreach(var code in CountryCodes)
+        {
+            var d=CountryDefaults(code);
+            if(phone.StartsWith(d.Prefix,StringComparison.Ordinal)&&phone.Length!=d.Prefix.Length+d.Digits)
+                throw new ArgumentException("Invalid mobile length for its country calling code.");
+        }
+        return phone;
+    }
     public static string TypeLabel(byte type,bool ar)=>type switch{1=>ar?"مورد":"Supplier",2=>ar?"وسيط":"Agent",3=>ar?"مورد ووسيط":"Both",_=>"—"};
     private static void Param(SqlCommand cmd,string name,SqlDbType type,int size,object? value)
         =>cmd.Parameters.Add(name,type,size).Value=value??DBNull.Value;
@@ -59,19 +91,24 @@ public sealed class FreshSupplierService
     {
         if(!CanManage(actor))throw new UnauthorizedAccessException();
     }
-    public async Task<FreshSupplierPage> SearchAsync(FreshAuthIdentity actor,string? search,bool? active,int? before,CancellationToken ct)
+    public async Task<FreshSupplierPage> SearchAsync(FreshAuthIdentity actor,string? search,bool? active,int? before,CancellationToken ct,string? country=null,byte? type=null,int? after=null)
     {
-        search=Clean(search);
-        if(search?.Length>100||before is <=0)throw new ArgumentException("Invalid search.");
-        var rows=await ReadAsync(actor,null,search,active,before,ct);
-        return new(search,active,rows.Take(25).ToArray(),rows.Count>25?rows[24].Id:null);
+        search=Clean(search);country=Clean(country);
+        if(search?.Length>100||before is <=0||after is <=0||(before.HasValue&&after.HasValue)||
+            (country is not null&&!CountryCodes.Contains(country))||type is <1 or >3)throw new ArgumentException("Invalid search.");
+        var result=await ReadAsync(actor,null,search,active,before,ct,country,type,after);
+        var rows=result.Rows.Take(25).ToArray();
+        if(after.HasValue)Array.Reverse(rows);
+        int? next=rows.Length>0&&(after.HasValue||result.Rows.Count>25)?rows[^1].Id:null;
+        int? previous=rows.Length>0&&(before.HasValue||after.HasValue&&result.Rows.Count>25)?rows[0].Id:null;
+        return new(search,active,rows,next,previous,country,type,result.Total,result.Active,result.Inactive);
     }
     public async Task<FreshSupplierForm?> GetAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
     {
         if(id<=0)throw new ArgumentException("Invalid supplier.");
-        return (await ReadAsync(actor,id,null,null,null,ct)).SingleOrDefault();
+        return (await ReadAsync(actor,id,null,null,null,ct)).Rows.SingleOrDefault();
     }
-    private async Task<List<FreshSupplierForm>> ReadAsync(FreshAuthIdentity actor,int? id,string? search,bool? active,int? before,CancellationToken ct)
+    private async Task<(List<FreshSupplierForm> Rows,long Total,long Active,long Inactive)> ReadAsync(FreshAuthIdentity actor,int? id,string? search,bool? active,int? before,CancellationToken ct,string? country=null,byte? type=null,int? after=null)
     {
         Guard(actor);
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
@@ -79,9 +116,10 @@ public sealed class FreshSupplierService
         await using var cmd=new SqlCommand("dbo.FreshSuppliers",conn,tx){CommandType=CommandType.StoredProcedure};
         Actor(cmd,actor);Value(cmd,"@id",SqlDbType.Int,id);Param(cmd,"@search",SqlDbType.NVarChar,100,search);
         Value(cmd,"@active",SqlDbType.Bit,active);Value(cmd,"@before",SqlDbType.Int,before);
+        Param(cmd,"@countryFilter",SqlDbType.Char,2,country);Value(cmd,"@typeFilter",SqlDbType.TinyInt,type);Value(cmd,"@after",SqlDbType.Int,after);
         try
         {
-            var rows=new List<FreshSupplierForm>();
+            var rows=new List<FreshSupplierForm>();long total=0,activeCount=0,inactiveCount=0;
             await using(var r=await cmd.ExecuteReaderAsync(ct))
             {
                 while(await r.ReadAsync(ct))
@@ -92,8 +130,9 @@ public sealed class FreshSupplierService
                         Email=Text(9),Address=Text(10),DefaultCurrency=r.GetString(11),CreditDays=r.GetInt16(12),Notes=Text(13),
                         IsActive=r.GetBoolean(14),Version=Convert.ToHexString(r.GetFieldValue<byte[]>(15))});
                 }
+                if(await r.NextResultAsync(ct)&&await r.ReadAsync(ct)){total=r.GetInt64(0);activeCount=r.GetInt64(1);inactiveCount=r.GetInt64(2);}
             }
-            await tx.CommitAsync(ct);return rows;
+            await tx.CommitAsync(ct);return (rows,total,activeCount,inactiveCount);
         }
         catch(SqlException e) when(e.Number==53931){throw new UnauthorizedAccessException();}
         catch(SqlException e) when(e.Number==53932){throw new ArgumentException("Invalid supplier filter.");}
@@ -103,14 +142,12 @@ public sealed class FreshSupplierService
         Guard(actor);
         form.Name=Clean(form.Name)??"";
         form.NameAr=Clean(form.NameAr);form.City=Clean(form.City);form.ContactPerson=Clean(form.ContactPerson);
-        form.Mobile=Clean(form.Mobile)?.Replace(" ","").Replace("-","");
+        form.Mobile=NormalizeMobile(form.CountryCode,form.Mobile);
         form.Email=Clean(form.Email);form.Address=Clean(form.Address);form.Notes=Clean(form.Notes);
         Validator.ValidateObject(form,new ValidationContext(form),true);
         if(!CountryCodes.Contains(form.CountryCode)||!CurrencyCodes.Contains(form.DefaultCurrency)||form.Id is <=0
             ||(form.Id.HasValue?(form.Version is null||form.Version.Length!=16||!form.Version.All(Uri.IsHexDigit)):!string.IsNullOrEmpty(form.Version)))
             throw new ArgumentException("Invalid supplier details.");
-        if(form.Mobile is string phone&&!System.Text.RegularExpressions.Regex.IsMatch(phone,@"^\+[1-9][0-9]{6,14}$"))
-            throw new ArgumentException("Enter an international mobile number beginning with +.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await using var cmd=new SqlCommand("dbo.FreshSaveSupplier",conn,tx){CommandType=CommandType.StoredProcedure};
@@ -122,7 +159,7 @@ public sealed class FreshSupplierService
         Param(cmd,"@mobile",SqlDbType.VarChar,16,form.Mobile);Param(cmd,"@email",SqlDbType.NVarChar,254,form.Email);
         Param(cmd,"@address",SqlDbType.NVarChar,500,form.Address);Param(cmd,"@currency",SqlDbType.Char,3,form.DefaultCurrency);
         Value(cmd,"@creditDays",SqlDbType.SmallInt,form.CreditDays);Param(cmd,"@notes",SqlDbType.NVarChar,500,form.Notes);
-        Value(cmd,"@active",SqlDbType.Bit,form.IsActive);
+        Value(cmd,"@active",SqlDbType.Bit,form.IsActive);Value(cmd,"@confirmDuplicate",SqlDbType.Bit,form.ConfirmDuplicate);
         try
         {
             var id=(int)(await cmd.ExecuteScalarAsync(ct))!;
@@ -131,6 +168,7 @@ public sealed class FreshSupplierService
         catch(SqlException e) when(e.Number==53931){throw new UnauthorizedAccessException();}
         catch(SqlException e) when(e.Number==53932){throw new ArgumentException("Invalid supplier details.");}
         catch(SqlException e) when(e.Number==53933){throw new FreshSupplierConflictException();}
+        catch(SqlException e) when(e.Number==53935){throw new FreshSupplierPossibleDuplicateException();}
         catch(SqlException e) when(e.Number is 53934 or 2601 or 2627){throw new FreshSupplierDuplicateException();}
     }
 }

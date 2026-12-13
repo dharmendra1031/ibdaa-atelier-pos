@@ -45,8 +45,8 @@
 </div>
 </details>
 }
+@if(FreshSupplierService.CanManage(Model)){<a class="workspace-nav-link @Active("Suppliers")" data-module="suppliers" asp-controller="Suppliers" asp-action="Index">@T("Suppliers","الموردون")</a>}
 @if(catalogue){
-<a class="workspace-nav-link @Active("Suppliers")" data-module="suppliers" asp-controller="Suppliers" asp-action="Index">@T("Suppliers","الموردون")</a>
 <a class="workspace-nav-link @Active("Products","Index","Create","Edit")" data-module="products" asp-controller="Products" asp-action="Index">@T("Products","المنتجات")</a>
 <a class="workspace-nav-link @Active("Products","Categories","CreateCategory","EditCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>
 }

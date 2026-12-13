@@ -1248,6 +1248,11 @@ END;';
  GRANT EXECUTE ON dbo.FreshRecordLabourCost TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshChangeDeliveryDate TO ibdaa_runtime_guard;
  -- Supplier master is an additive V2 upgrade; no historical order or stock changes.
+ -- Grant the new permission only to existing full-privilege Owners; Admins need an explicit grant.
+ UPDATE dbo.Users SET PermissionMask=PermissionMask | 268435456,GrantablePermissionMask=GrantablePermissionMask | 268435456,AuthVersion=AuthVersion+1
+ OUTPUT inserted.UserId,192,2,inserted.UserId,N'Supplier.OwnerPermissionUpgrade'
+ INTO dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks)
+ WHERE Role=1 AND PermissionMask=268435455 AND GrantablePermissionMask=268435455;
  IF OBJECT_ID(N'dbo.Suppliers',N'U') IS NULL
  BEGIN
  CREATE TABLE dbo.Suppliers(
@@ -1270,28 +1275,30 @@ END;';
   CONSTRAINT CK_Suppliers_Mobile CHECK(Mobile IS NULL OR (LEN(Mobile) BETWEEN 8 AND 16 AND LEFT(Mobile,1)='+' AND SUBSTRING(Mobile,2,1)<>'0' AND SUBSTRING(Mobile,2,15) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'))
  );
  END;
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSuppliers @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL,@before int=NULL
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSuppliers @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL,@before int=NULL,@countryFilter char(2)=NULL,@typeFilter tinyint=NULL,@after int=NULL
 AS
 BEGIN
  SET NOCOUNT ON;
- IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53931,''Supplier permission required'',1;
- IF @id<=0 OR @before<=0 THROW 53932,''Invalid supplier filter'',1;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&268435456)=268435456 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53931,''Supplier permission required'',1;
+ IF @id<=0 OR @before<=0 OR @after<=0 OR (@before IS NOT NULL AND @after IS NOT NULL) OR @typeFilter NOT BETWEEN 1 AND 3 OR @countryFilter NOT IN(''KW'',''MA'',''SA'',''AE'',''BH'',''QA'',''OM'',''IN'') THROW 53932,''Invalid supplier filter'',1;
  DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
  SELECT TOP(26) SupplierId,SupplierCode,Name,NameAr,SupplierType,CountryCode,City,ContactPerson,Mobile,Email,Address,DefaultCurrency,CreditDays,Notes,IsActive,CONVERT(binary(8),RowVersion)
  FROM dbo.Suppliers
  WHERE (@id IS NULL OR SupplierId=@id) AND (@active IS NULL OR IsActive=@active)
- AND (@before IS NULL OR SupplierId<@before)
- AND (@search IS NULL OR Name LIKE @pattern ESCAPE N''~'' OR NameAr LIKE @pattern ESCAPE N''~'' OR SupplierCode LIKE @pattern ESCAPE N''~'' OR Mobile LIKE @pattern ESCAPE N''~'' OR City LIKE @pattern ESCAPE N''~'')
- ORDER BY SupplierId DESC;
+ AND (@before IS NULL OR SupplierId<@before) AND (@after IS NULL OR SupplierId>@after)
+ AND (@countryFilter IS NULL OR CountryCode=@countryFilter) AND (@typeFilter IS NULL OR SupplierType=@typeFilter)
+ AND (@search IS NULL OR Name LIKE @pattern ESCAPE N''~'' OR NameAr LIKE @pattern ESCAPE N''~'' OR SupplierCode LIKE @pattern ESCAPE N''~'' OR Mobile LIKE @pattern ESCAPE N''~'' OR City LIKE @pattern ESCAPE N''~'' OR Email LIKE @pattern ESCAPE N''~'')
+ ORDER BY CASE WHEN @after IS NOT NULL THEN SupplierId END ASC,SupplierId DESC;
+ SELECT COUNT_BIG(*),COUNT_BIG(CASE WHEN IsActive=1 THEN 1 END),COUNT_BIG(CASE WHEN IsActive=0 THEN 1 END) FROM dbo.Suppliers;
 END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveSupplier @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,
  @name nvarchar(120),@nameAr nvarchar(120)=NULL,@type tinyint,@country char(2),@city nvarchar(100)=NULL,
  @contact nvarchar(120)=NULL,@mobile varchar(16)=NULL,@email nvarchar(254)=NULL,@address nvarchar(500)=NULL,
- @currency char(3),@creditDays smallint,@notes nvarchar(500)=NULL,@active bit
+ @currency char(3),@creditDays smallint,@notes nvarchar(500)=NULL,@active bit,@confirmDuplicate bit=0
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON;
- IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53931,''Supplier permission required'',1;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&268435456)=268435456 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53931,''Supplier permission required'',1;
  SET @name=NULLIF(TRIM(@name),N'''');SET @city=ISNULL(NULLIF(TRIM(@city),N''''),N'''');
  IF @name IS NULL OR @type IS NULL OR @type NOT BETWEEN 1 AND 3 OR @country IS NULL OR @country NOT IN(''KW'',''MA'',''SA'',''AE'',''BH'',''QA'',''OM'',''IN'')
  OR @currency IS NULL OR @currency NOT IN(''KWD'',''MAD'',''SAR'',''AED'',''BHD'',''QAR'',''OMR'',''INR'',''USD'',''EUR'') OR @creditDays IS NULL OR @creditDays NOT BETWEEN 0 AND 365
@@ -1307,6 +1314,14 @@ BEGIN
  END;
  IF EXISTS(SELECT 1 FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE Name=@name AND CountryCode=@country AND City=@city AND (@id IS NULL OR SupplierId<>@id))
  THROW 53934,''Supplier already exists'',1;
+ IF ISNULL(@confirmDuplicate,0)=0 AND EXISTS(
+ SELECT 1 FROM dbo.Suppliers s WITH(UPDLOCK,HOLDLOCK)
+ WHERE (@id IS NULL OR s.SupplierId<>@id)
+ AND ((@mobile IS NOT NULL AND s.Mobile=@mobile) OR (@email IS NOT NULL AND s.Email COLLATE Latin1_General_100_CI_AS=@email) OR
+ (s.CountryCode=@country AND (s.Name=@name OR (@nameAr IS NOT NULL AND s.NameAr=@nameAr))))
+ ) AND (@id IS NULL OR EXISTS(SELECT 1 FROM dbo.Suppliers WHERE SupplierId=@id AND
+ (Name<>@name OR CountryCode<>@country OR City<>@city OR ISNULL(NameAr,N'''')<>ISNULL(@nameAr,N'''') OR ISNULL(Mobile,'''')<>ISNULL(@mobile,'''') OR ISNULL(Email,N'''')<>ISNULL(@email,N''''))))
+ THROW 53935,''Possible duplicate supplier. Review existing records and confirm.'',1;
  IF @id IS NULL
  BEGIN
  INSERT dbo.Suppliers(Name,NameAr,SupplierType,CountryCode,City,ContactPerson,Mobile,Email,Address,DefaultCurrency,CreditDays,Notes,IsActive)

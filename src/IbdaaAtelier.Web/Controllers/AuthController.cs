@@ -91,7 +91,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanManageStaff(actor)||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
-        static bool Bits(long[]? values)=>values is not null&&values.Length<=28&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
+        static bool Bits(long[]? values)=>values is not null&&values.Length<=29&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
         if(!ModelState.IsValid||!Bits(permissions)||!Bits(grantable)||id is <=0)return BadRequest("Invalid employee form.");
         try
         {
@@ -122,7 +122,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
-        static bool Bits(long[]? values)=>values is not null&&values.Length<=28&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
+        static bool Bits(long[]? values)=>values is not null&&values.Length<=29&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
         if(!ModelState.IsValid||id<=0||expectedVersion<=0||!Bits(permissions)||!Bits(grantable))return BadRequest("Invalid permission selection.");
         var mask=(FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y);
         var grant=(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y);
