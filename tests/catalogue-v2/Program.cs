@@ -184,6 +184,8 @@ var editedPurchase=(await purchaseSvc.ReadAsync(actor,purchaseId,null,ct)).Rows.
 Check(editedPurchase.TotalKwd==14.500m,"Purchase draft edit");
 await purchaseSvc.CancelAsync(actor,purchaseId,editedPurchase.Version!,ct);
 Check((await purchaseSvc.ReadAsync(actor,purchaseId,null,ct)).Rows.Single().Status==2,"Purchase draft cancel preserves record");
+var roundingPurchaseId=await purchaseSvc.SaveAsync(actor,purchaseDraft with {InvoiceReference="CI-PURCHASE-ROUND",ExchangeRate=0.00049999m,AgentFeeKwd=0.001m,ShippingKwd=0.002m,Lines=[new(matId,null,null,null,1m,1m)]},ct);
+Check((await purchaseSvc.ReadAsync(actor,roundingPurchaseId,null,ct)).Rows.Single().TotalKwd==0.003m,"Purchase currency exact rounding and KWD fils retained");
 
 var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="Alteration",NameAr="تعديل",Type=3,ProductionMinutes=15,
     RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);

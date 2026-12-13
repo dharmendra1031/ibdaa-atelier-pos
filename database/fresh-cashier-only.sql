@@ -1570,7 +1570,7 @@ BEGIN
  OR (l.SizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId WHERE ps.ProductId=p.ProductId AND ps.SizeId=l.SizeId AND ps.IsActive=1 AND s.IsActive=1))
  OR (l.ColourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductColours pc JOIN dbo.Colours c2 ON c2.ColourId=pc.ColourId WHERE pc.ProductId=p.ProductId AND pc.ColourId=l.ColourId AND pc.IsActive=1 AND c2.IsActive=1)))) THROW 53964,''Ready-made item or variant unavailable'',1;
  DECLARE @totalWide decimal(38,6);
- SELECT @totalWide=SUM(CONVERT(decimal(28,3),ROUND(CONVERT(decimal(18,3),Quantity)*CONVERT(decimal(18,6),UnitPrice)*@rate,3)))+@agent+@shipping+@other FROM @input;
+ SELECT @totalWide=CONVERT(decimal(28,3),SUM(CONVERT(decimal(28,3),ROUND(CONVERT(decimal(10,3),Quantity)*CONVERT(decimal(13,6),UnitPrice)*CONVERT(decimal(13,8),@rate),3))))+@agent+@shipping+@other FROM @input;
  IF @totalWide IS NULL OR @totalWide<=0 OR @totalWide>999999999999999.999 THROW 53962,''Purchase amount out of range'',1;
  DECLARE @total decimal(18,3)=@totalWide;
  IF @id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id AND RowVersion=@expected AND Status=1) THROW 53963,''Draft changed or cancelled'',1;
@@ -1588,7 +1588,7 @@ BEGIN
  END;
  INSERT dbo.PurchaseLines(PurchaseId,LineNo,MaterialId,ProductId,SizeId,ColourId,BaseUnitId,TrackingType,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName,LineKwd)
  SELECT @id,l.LineNo,l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.BaseUnitId,COALESCE(m.TrackingType,1),l.Quantity,l.UnitPrice,COALESCE(m.Name,p.Name),COALESCE(u.UnitCode,''PCS''),s.Name,COALESCE(cl.Name,mc.Name),
- CONVERT(decimal(18,3),ROUND(CONVERT(decimal(18,3),l.Quantity)*CONVERT(decimal(18,6),l.UnitPrice)*@rate,3))
+ CONVERT(decimal(18,3),ROUND(CONVERT(decimal(10,3),l.Quantity)*CONVERT(decimal(13,6),l.UnitPrice)*CONVERT(decimal(13,8),@rate),3))
  FROM @input l LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Units u ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.Products p ON p.ProductId=l.ProductId LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId LEFT JOIN dbo.Colours mc ON mc.ColourId=m.ColourId;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks) VALUES(@actor,CASE WHEN @created=1 THEN 199 ELSE 200 END,24,@id,CASE WHEN @created=1 THEN N''Purchase.DraftCreate'' ELSE N''Purchase.DraftUpdate'' END);
  SELECT @id;
