@@ -1249,10 +1249,12 @@ END;';
  GRANT EXECUTE ON dbo.FreshChangeDeliveryDate TO ibdaa_runtime_guard;
  -- Supplier master is an additive V2 upgrade; no historical order or stock changes.
  -- Grant the new permission only to existing full-privilege Owners; Admins need an explicit grant.
+ DECLARE @supplierOwners TABLE(UserId int PRIMARY KEY);
  UPDATE dbo.Users SET PermissionMask=PermissionMask | 268435456,GrantablePermissionMask=GrantablePermissionMask | 268435456,AuthVersion=AuthVersion+1
- OUTPUT inserted.UserId,192,2,inserted.UserId,N'Supplier.OwnerPermissionUpgrade'
- INTO dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks)
+ OUTPUT inserted.UserId INTO @supplierOwners(UserId)
  WHERE Role=1 AND PermissionMask=268435455 AND GrantablePermissionMask=268435455;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks)
+ SELECT UserId,192,2,UserId,N'Supplier.OwnerPermissionUpgrade' FROM @supplierOwners;
  IF OBJECT_ID(N'dbo.Suppliers',N'U') IS NULL
  BEGIN
  CREATE TABLE dbo.Suppliers(
