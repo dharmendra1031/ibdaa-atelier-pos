@@ -78,7 +78,11 @@
             if(!chosen)return;
             const copy={...chosen,isActive:true,displayOrder:items.length};keyFor(copy);items.push(copy);refresh();
         });
-        button(row,label,()=>{const item=make();keyFor(item);items.push(item);refresh();});
+        if(make)button(row,label,()=>{const item=make();keyFor(item);items.push(item);refresh();});
+        else {
+            const link=el("a","btn btn-outline-secondary",tr("Measurement Master","دليل القياسات"));
+            link.href="/measurement-master";link.target="_blank";link.rel="noopener";row.append(link);
+        }
         parent.append(row);
     }
     function remove(parent,list,item){
@@ -109,7 +113,7 @@
     function renderMeasurements(){
         const sec=section(tr(product?"Product measurements":"Default measurements",product?"قياسات المنتج":"القياسات الافتراضية"),product?"measurements":null,form.measurements.filter(x=>x.isActive).length);
         if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
-        addPicker(sec,form.measurements,"measurementId",refs.measurements,newField,tr("New measurement","قياس جديد"));
+        addPicker(sec,form.measurements,"measurementId",refs.measurements,null,null);
         for(const item of form.measurements){
             const row=el("div","border rounded p-2 mb-2");sec.append(row);const g=grid(row);
             input(g,tr("Code","الرمز"),item,"code",{...text(40),readOnly:!!item.measurementId});

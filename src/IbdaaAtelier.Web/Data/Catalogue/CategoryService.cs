@@ -90,6 +90,41 @@ public sealed class CategoryService
         return new(categories,sizes,colours,measurements,defaults);
     }
 
+    // Master identities are immutable once created. Unit, method and choices belong to the mapping.
+    public async Task<int> CreateMeasurementAsync(FreshAuthIdentity actor,string name,string nameAr,byte inputType,CancellationToken ct)
+    {
+        name=CatalogueSql.Required(name,100);nameAr=CatalogueSql.Required(nameAr,100);
+        if(inputType is <1 or >3)throw new ArgumentException("Invalid measurement type.");
+        await using var conn=new SqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await CatalogueSql.AuthorizeAsync(conn,tx,actor,ct);
+            // Existing aliases are not rewritten. Reuse an identical active definition.
+            await using(var find=new SqlCommand("""
+                SELECT TOP(1) MeasurementId FROM dbo.Measurements WITH(UPDLOCK,HOLDLOCK)
+                WHERE IsActive=1 AND InputType=@type
+                  AND TRIM(Name) COLLATE Latin1_General_100_CI_AS=@name COLLATE Latin1_General_100_CI_AS
+                  AND TRIM(NameAr) COLLATE Latin1_General_100_CI_AS=@ar COLLATE Latin1_General_100_CI_AS
+                ORDER BY MeasurementId;
+                """,conn,tx))
+            {
+                CatalogueSql.Add(find,"@name",SqlDbType.NVarChar,name,100);
+                CatalogueSql.Add(find,"@ar",SqlDbType.NVarChar,nameAr,100);
+                CatalogueSql.Add(find,"@type",SqlDbType.TinyInt,inputType);
+                if(await find.ExecuteScalarAsync(ct) is int found){await tx.CommitAsync(ct);return found;}
+            }
+            var field=new CatalogueMeasurement(null,"M-"+Guid.NewGuid().ToString("N").ToUpperInvariant(),name,nameAr,inputType,inputType==1?"cm":null,0,null,null,false,null,0,true);
+            var id=await CatalogueSql.ResolveMeasurementAsync(conn,tx,field,ct);
+            await CatalogueSql.AuditAsync(conn,tx,actor,id,207,29,"Catalogue.MeasurementCreated",ct);
+            await tx.CommitAsync(ct);
+            return id;
+        }
+        catch(SqlException ex) when(ex.Number is 2601 or 2627 or 1205)
+        {throw new CatalogueConflictException("Measurement changed or is busy. Reload and retry.");}
+    }
+
     public async Task<CatalogueCategoryPage> ListAsync(FreshAuthIdentity actor, string? search, int? before, CancellationToken ct)
     {
         search = search?.Trim() ?? "";

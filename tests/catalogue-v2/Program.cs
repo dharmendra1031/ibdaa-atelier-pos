@@ -259,6 +259,11 @@ var aliasCategory=await category.SaveAsync(actor,new(null,null,"CI historical al
 Check((await category.GetAsync(actor,aliasCategory,ct))!.Measurements.Single().MeasurementId==historicalChest,"Historical measurement identity preserved");
 await Reject<CatalogueConflictException>(()=>category.SaveAsync(actor,new(null,null,"CI conflicting code","رمز متعارض",101,true,[numeric with {Name="Different field"}]),ct),"Existing measurement code cannot be reused for another definition");
 Check((await product.GetAsync(actor,id,ct))!.Measurements.Single(x=>x.InputType==1).MeasurementId==cat.Measurements[0].MeasurementId,"Existing product measurement identity remains unchanged");
+var masterMeasurement=await category.CreateMeasurementAsync(actor,"CI shared length","طول مشترك تجريبي",1,ct);
+Check(await category.CreateMeasurementAsync(actor," ci shared length ","طول مشترك تجريبي",1,ct)==masterMeasurement,"Common master duplicate reuses identity");
+var masterReference=(await category.ReferencesAsync(actor,ct)).Measurements.Single(x=>x.MeasurementId==masterMeasurement);
+Check(masterReference.Code.StartsWith("M-")&&masterReference.Name=="CI shared length","Common measurement master generates code automatically");
+await Reject<UnauthorizedAccessException>(()=>category.CreateMeasurementAsync(actor with {Role=FreshRole.Cashier},"Forbidden","ممنوع",1,ct),"Cashier cannot create master measurements");
 Console.WriteLine("V2 CATALOGUE SERVICE ACCEPTANCE PASS");
 
 var users=new FreshUserService(cs);

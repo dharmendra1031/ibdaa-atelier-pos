@@ -8,7 +8,7 @@
 <section class="card p-3">
     <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
         <h1 class="h3 mb-0">@ViewData["Title"]</h1>
-        <a href="/categories/create" class="btn btn-primary">@(ar?"فئة جديدة":"Add Category")</a>
+        <div class="d-flex flex-wrap gap-2"><a href="/measurement-master" class="btn btn-outline-primary">@(ar?"دليل القياسات":"Measurement Master")</a><a href="/categories/create" class="btn btn-primary">@(ar?"فئة جديدة":"Add Category")</a></div>
     </div>
     <form method="get" action="/categories" class="d-flex gap-2 my-3">
         <input name="search" value="@search" maxlength="100" class="form-control" aria-label="@(ar?"بحث":"Search")" />

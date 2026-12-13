@@ -16,6 +16,29 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
     private FreshAuthIdentity Actor()=>FreshHttpSession.Read(User) is { } actor&&FreshProductService.CanManage(actor)
         ?actor:throw new UnauthorizedAccessException();
 
+    [HttpGet("/measurement-master")]
+    public async Task<IActionResult> Measurements(CancellationToken ct)
+    {
+        try{return View("~/Views/Catalogue/MeasurementMaster.cshtml",(await categories.ReferencesAsync(Actor(),ct)).Measurements);}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
+    [HttpPost("/measurement-master"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> SaveMeasurement(string name,string nameAr,byte inputType,CancellationToken ct)
+    {
+        try
+        {
+            var actor=Actor();
+            if(!ModelState.IsValid)throw new ArgumentException("Invalid measurement.");
+            await categories.CreateMeasurementAsync(actor,name,nameAr,inputType,ct);
+            TempData["MeasurementSuccess"]="1";
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){TempData["MeasurementError"]="1";}
+        catch(CatalogueConflictException){TempData["MeasurementError"]="1";}
+        return RedirectToAction(nameof(Measurements));
+    }
+
     [HttpGet("/categories")]
     public async Task<IActionResult> Categories(string? search,int? before,CancellationToken ct)
     {
@@ -53,6 +76,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             var actor=Actor();
             form=JsonSerializer.Deserialize<CatalogueCategoryForm>(payload,JsonOptions)??throw new ArgumentException("Missing category.");
             if(form.Id.HasValue!=string.Equals(Request.Path.Value,"/categories/edit",StringComparison.OrdinalIgnoreCase))return BadRequest();
+            if(form.Measurements is null||form.Measurements.Any(x=>x.MeasurementId is null))throw new ArgumentException("Create measurements in Measurement Master before adding them.");
             await categories.SaveAsync(actor,form,ct);
             return RedirectToAction(nameof(Categories));
         }
@@ -112,6 +136,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             var actor=Actor();
             form=JsonSerializer.Deserialize<CatalogueProductForm>(payload,JsonOptions)??throw new ArgumentException("Missing product.");
             if(form.Id.HasValue!=string.Equals(Request.Path.Value,"/products/edit",StringComparison.OrdinalIgnoreCase))return BadRequest();
+            if(form.Measurements is null||form.Measurements.Any(x=>x.MeasurementId is null))throw new ArgumentException("Create measurements in Measurement Master before adding them.");
             if(images?.Count>5)throw new ArgumentException("Choose at most five new images per save.");
             var paths=new List<string>();
             var root=configuration["FreshAuth:ImageDirectory"];
