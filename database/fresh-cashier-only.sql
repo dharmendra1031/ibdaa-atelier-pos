@@ -2001,6 +2001,99 @@ END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.OrderMaterialRequirements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshProductMaterialRequirements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveProductMaterialRequirement TO ibdaa_runtime_guard;
+ IF OBJECT_ID(N'dbo.SupplierPayments',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.SupplierPayments(
+ SupplierPaymentId bigint IDENTITY(1,1) PRIMARY KEY,PurchaseId int NOT NULL REFERENCES dbo.Purchases(PurchaseId),
+ RequestId bigint NOT NULL UNIQUE REFERENCES dbo.TransactionRequests(RequestId),Method tinyint NOT NULL,AmountKwd decimal(18,3) NOT NULL,
+ Reference nvarchar(100) NULL,Reason nvarchar(300) NULL,ReversalOfPaymentId bigint NULL REFERENCES dbo.SupplierPayments(SupplierPaymentId),
+ CashTransactionId bigint NULL REFERENCES dbo.FinancialTransactions(TransactionId),
+ CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT CK_SupplierPayments_Amount CHECK(AmountKwd>0 AND Method IN(1,5) AND ((Method=1 AND CashTransactionId IS NOT NULL) OR (Method=5 AND CashTransactionId IS NULL AND Reference IS NOT NULL)) AND (ReversalOfPaymentId IS NULL OR Reason IS NOT NULL)));
+ CREATE UNIQUE INDEX UX_SupplierPayments_Reverse ON dbo.SupplierPayments(ReversalOfPaymentId) WHERE ReversalOfPaymentId IS NOT NULL;
+ CREATE UNIQUE INDEX UX_SupplierPayments_Cash ON dbo.SupplierPayments(CashTransactionId) WHERE CashTransactionId IS NOT NULL;
+ CREATE INDEX IX_SupplierPayments_Purchase ON dbo.SupplierPayments(PurchaseId,SupplierPaymentId) INCLUDE(AmountKwd,ReversalOfPaymentId);
+ ALTER TABLE dbo.TransactionRequests DROP CONSTRAINT CK_Requests_Type;
+ ALTER TABLE dbo.TransactionRequests WITH CHECK ADD CONSTRAINT CK_Requests_Type CHECK(RequestType BETWEEN 1 AND 8);
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.FreshSupplierInvoiceBalance AS
+ SELECT p.PurchaseId,p.SupplierId,p.SupplierName,p.InvoiceReference,p.PurchaseDate,
+ CONVERT(decimal(18,3),p.TotalKwd-p.AgentFeeKwd-p.ShippingKwd-p.OtherKwd) AS InvoiceKwd,p.TotalKwd AS LandedKwd,
+ CONVERT(decimal(18,3),COALESCE(t.Paid,0)) AS PaidKwd,
+ CONVERT(decimal(18,3),p.TotalKwd-p.AgentFeeKwd-p.ShippingKwd-p.OtherKwd-COALESCE(t.Paid,0)) AS OutstandingKwd
+ FROM dbo.Purchases p OUTER APPLY(SELECT SUM(CASE WHEN ReversalOfPaymentId IS NULL THEN AmountKwd ELSE -AmountKwd END) Paid FROM dbo.SupplierPayments WHERE PurchaseId=p.PurchaseId) t WHERE p.Status=3;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSupplierPaymentRegister @actor int,@version int,@id int=NULL,@supplier int=NULL,@before bigint=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Supplier payment access required'',1;
+ IF @id<=0 OR @supplier<=0 OR @before<=0 OR (@id IS NOT NULL AND @supplier IS NOT NULL) THROW 53962,''Invalid payment filter'',1;
+ SELECT s.SupplierId,s.Name,CONVERT(decimal(28,3),SUM(b.InvoiceKwd)),CONVERT(decimal(28,3),SUM(b.PaidKwd)),CONVERT(decimal(28,3),SUM(b.OutstandingKwd))
+ FROM dbo.FreshSupplierInvoiceBalance b JOIN dbo.Suppliers s ON s.SupplierId=b.SupplierId
+ WHERE @id IS NULL AND (@supplier IS NULL OR b.SupplierId=@supplier) GROUP BY s.SupplierId,s.Name ORDER BY s.Name,s.SupplierId;
+ SELECT TOP(26) PurchaseId,SupplierId,SupplierName,InvoiceReference,PurchaseDate,InvoiceKwd,LandedKwd,PaidKwd,OutstandingKwd
+ FROM dbo.FreshSupplierInvoiceBalance WHERE (@id IS NULL OR PurchaseId=@id) AND (@supplier IS NULL OR SupplierId=@supplier) AND (@id IS NOT NULL OR @before IS NULL OR PurchaseId<@before) ORDER BY PurchaseId DESC;
+ IF @id IS NOT NULL
+ SELECT TOP(26) p.SupplierPaymentId,p.Method,p.AmountKwd,p.Reference,p.Reason,p.ReversalOfPaymentId,p.CreatedAtUtc,
+ CONVERT(bit,CASE WHEN p.ReversalOfPaymentId IS NULL AND NOT EXISTS(SELECT 1 FROM dbo.SupplierPayments rev WHERE rev.ReversalOfPaymentId=p.SupplierPaymentId) AND (p.Method=5 OR EXISTS(SELECT 1 FROM dbo.FinancialTransactions f JOIN dbo.CashRegisterSessions s ON s.SessionId=f.RegisterSessionId WHERE f.TransactionId=p.CashTransactionId AND s.OpenedByUserId=@actor AND s.ClosedAtUtc IS NULL)) THEN 1 ELSE 0 END)
+ FROM dbo.SupplierPayments p WHERE p.PurchaseId=@id AND (@before IS NULL OR p.SupplierPaymentId<@before) ORDER BY p.SupplierPaymentId DESC;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveSupplierPayment @actor int,@version int,@key uniqueidentifier,@id int,@method tinyint,@amount decimal(18,6),@reference nvarchar(100)=NULL,@reverse bigint=NULL,@reason nvarchar(300)=NULL AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Supplier payment access required'',1;
+ SET @reference=NULLIF(TRIM(@reference),N''''); SET @reason=NULLIF(TRIM(@reason),N'''');
+ IF @key IS NULL OR @key=''00000000-0000-0000-0000-000000000000'' OR ISNULL(@id,0)<=0 OR @amount IS NULL OR @method IS NULL
+ OR (@reverse IS NULL AND (@method NOT IN(1,5) OR @amount<=0 OR @amount>1000000000 OR @amount<>ROUND(@amount,3) OR (@method=5 AND @reference IS NULL)))
+ OR (@reverse IS NOT NULL AND (@reverse<=0 OR @method<>0 OR @amount<>0 OR @reference IS NOT NULL OR @reason IS NULL)) THROW 53962,''Invalid supplier payment'',1;
+ DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',(SELECT @id AS purchaseId,@method AS method,@amount AS amount,@reference AS reference,@reverse AS reverseId,@reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
+ DECLARE @request bigint,@storedActor int,@storedHash binary(32),@storedType tinyint,@existing bigint,@due decimal(18,3),@paid decimal(18,3),@status tinyint;
+ SELECT @request=RequestId,@storedActor=UserId,@storedHash=Fingerprint,@storedType=RequestType FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
+ IF @request IS NOT NULL
+ BEGIN
+ SELECT @existing=SupplierPaymentId FROM dbo.SupplierPayments WHERE RequestId=@request;
+ IF @storedActor<>@actor OR @storedHash<>@fingerprint OR @storedType<>8 OR @existing IS NULL THROW 53963,''Supplier payment request conflict'',1;
+ SELECT @existing;RETURN;
+ END;
+ SELECT @status=Status,@due=TotalKwd-AgentFeeKwd-ShippingKwd-OtherKwd FROM dbo.Purchases WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id;
+ IF @status IS NULL OR @status<>3 THROW 53964,''Posted purchase required'',1;
+ SELECT @paid=COALESCE(SUM(CASE WHEN ReversalOfPaymentId IS NULL THEN AmountKwd ELSE -AmountKwd END),0) FROM dbo.SupplierPayments WITH(UPDLOCK,HOLDLOCK) WHERE PurchaseId=@id;
+ DECLARE @originalCash bigint,@session bigint,@opening decimal(18,3),@available decimal(18,3),@cashTransaction bigint;
+ IF @reverse IS NOT NULL
+ BEGIN
+ SELECT @method=Method,@amount=AmountKwd,@reference=Reference,@originalCash=CashTransactionId FROM dbo.SupplierPayments WITH(UPDLOCK,HOLDLOCK) WHERE SupplierPaymentId=@reverse AND PurchaseId=@id AND ReversalOfPaymentId IS NULL;
+ IF @method=0 OR @amount<=0 OR @paid<@amount OR EXISTS(SELECT 1 FROM dbo.SupplierPayments WHERE ReversalOfPaymentId=@reverse) THROW 53963,''Payment already reversed or unavailable'',1;
+ END
+ ELSE IF @amount>@due-@paid THROW 53964,''Payment exceeds invoice outstanding'',1;
+ IF @method=1
+ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&8394752)=8394752) THROW 53961,''Cash expense permission required'',1;
+ SELECT @session=SessionId,@opening=OpeningCash FROM dbo.CashRegisterSessions WITH(UPDLOCK,HOLDLOCK) WHERE OpenedByUserId=@actor AND ClosedAtUtc IS NULL;
+ IF @session IS NULL THROW 53964,''Own open cash register required'',1;
+ IF @reverse IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.FinancialTransactions WHERE TransactionId=@originalCash AND RegisterSessionId=@session AND TransactionType=3) THROW 53964,''Original register must still be open'',1;
+ IF @reverse IS NULL
+ BEGIN
+ SELECT @available=@opening+COALESCE(SUM(SignedAmount),0) FROM dbo.FreshFinancialMovement WITH(HOLDLOCK) WHERE RegisterSessionId=@session AND PaymentMethod=1;
+ IF @available<@amount THROW 53964,''Insufficient register cash'',1;
+ END;
+ END;
+ INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,8,@actor,@fingerprint);
+ SET @request=SCOPE_IDENTITY();
+ IF @method=1
+ BEGIN
+ INSERT dbo.FinancialTransactions(RequestId,[LineNo],RegisterSessionId,TransactionType,PaymentMethod,Amount,ReversalOfTransactionId,ApprovedByUserId,Remarks)
+ VALUES(@request,1,@session,CASE WHEN @reverse IS NULL THEN 3 ELSE 5 END,1,@amount,@originalCash,@actor,CASE WHEN @reverse IS NULL THEN N''Supplier payment'' ELSE N''Supplier payment reversal'' END);
+ SET @cashTransaction=SCOPE_IDENTITY();
+ END;
+ INSERT dbo.SupplierPayments(PurchaseId,RequestId,Method,AmountKwd,Reference,Reason,ReversalOfPaymentId,CashTransactionId,CreatedBy)
+ VALUES(@id,@request,@method,@amount,@reference,@reason,@reverse,@cashTransaction,@actor);
+ SET @existing=SCOPE_IDENTITY();
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,206,28,@existing,CASE WHEN @reverse IS NULL THEN N''Purchase.SupplierPayment'' ELSE N''Purchase.SupplierPaymentReversal'' END,(SELECT @id AS purchaseId,@amount AS amountKwd,@method AS method,@reverse AS reversalOf FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ SELECT @existing;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.SupplierPayments TO ibdaa_runtime_guard;
+ DENY SELECT ON dbo.FreshSupplierInvoiceBalance TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSupplierPaymentRegister TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveSupplierPayment TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

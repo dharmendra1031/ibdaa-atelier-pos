@@ -6,8 +6,8 @@
  ViewData["Title"]=T("Purchases","المشتريات");
 }
 <section class="card p-3">
- <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><a asp-action="Edit" class="btn btn-primary">+ @T("New purchase draft","مسودة شراء جديدة")</a></div>
- <p class="text-secondary">@T("Save drafts, then post them to stock. Supplier balances and payments are not posted yet.","احفظ المسودات ثم رحلها إلى المخزون. لم يتم ترحيل أرصدة الموردين والمدفوعات بعد.")</p>
+ <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><div class="d-flex gap-2 flex-wrap"><a asp-action="Payments" class="btn btn-outline-primary">@T("Supplier outstanding","أرصدة الموردين")</a><a asp-action="Edit" class="btn btn-primary">+ @T("New purchase draft","مسودة شراء جديدة")</a></div></div>
+ <p class="text-secondary">@T("Save drafts, then post them to stock and record supplier payments separately.","احفظ المسودات ثم رحلها إلى المخزون وسجل دفعات الموردين بشكل منفصل.")</p>
  <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Date","التاريخ")</th><th>@T("Supplier","المورد")</th><th>@T("Invoice","الفاتورة")</th><th>@T("Type","النوع")</th><th>KWD</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
  <tbody>@foreach(var p in Model.Rows){<tr data-purchase-id="@p.Id"><td>@p.PurchaseDate.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</td><td>@p.SupplierName</td><td>@p.InvoiceReference</td><td>@(p.PurchaseKind==1?T("Local","محلي"):T("Import","استيراد"))</td><td dir="ltr">@p.TotalKwd.ToString("0.000",CultureInfo.InvariantCulture)</td><td>@(p.Status==1?T("Draft","مسودة"):p.Status==3?T("Posted","مرحلة"):T("Cancelled","ملغاة"))</td><td><a asp-action="Edit" asp-route-id="@p.Id" class="btn btn-outline-primary btn-sm">@T("View / Edit","عرض / تعديل")</a></td></tr>}</tbody></table></div>
  @if(Model.Rows.Count==0){<p>@T("No purchases.","لا توجد مشتريات.")</p>}

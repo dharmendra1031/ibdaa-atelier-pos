@@ -43,6 +43,27 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         if(draft is null)return BadRequest();
         try{return View(new FreshPurchaseEditor(draft,await purchases.ReferencesAsync(Actor(),ct)));}catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+    [HttpGet("/purchases/payments")]
+    public async Task<IActionResult> Payments(int? id,int? supplier,long? before,CancellationToken ct)
+    {
+        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.SupplierPaymentsAsync(Actor(),id,supplier,before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}catch(KeyNotFoundException){return NotFound();}catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost("/purchases/payments"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Payments(int id,Guid key,byte method,string? amount,string? reference,long? reverse,string? reason,CancellationToken ct)
+    {
+        try
+        {
+            var actor=Actor();decimal value=0;
+            if(!ModelState.IsValid||id<=0||(!reverse.HasValue&&!decimal.TryParse(amount,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out value)))throw new ArgumentException();
+            await purchases.SaveSupplierPaymentAsync(actor,key,id,method,value,reference,reverse,reason,ct);
+            TempData["SupplierPaymentSuccess"]=T("Supplier settlement saved.","تم حفظ تسوية المورد.");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPurchaseConflictException){TempData["SupplierPaymentError"]=T("Payment already reversed, request changed or busy. Review history.","تم عكس الدفعة أو تغير الطلب أو النظام مشغول. راجع السجل.");}
+        catch(ArgumentException){TempData["SupplierPaymentError"]=T("Check invoice outstanding, own open register, cash availability and reference.","تحقق من رصيد الفاتورة والصندوق المفتوح والنقد والمرجع.");}
+        return RedirectToAction(nameof(Payments),new{id});
+    }
     [HttpGet("/inventory")]
     public async Task<IActionResult> Stock(int? purchase,long? before,CancellationToken ct)
     {

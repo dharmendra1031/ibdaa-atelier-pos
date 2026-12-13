@@ -1,0 +1,52 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshSupplierPaymentPage
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ string T(string en,string arabic)=>ar?arabic:en;
+ string V(decimal q)=>q.ToString("0.000",CultureInfo.InvariantCulture);
+ ViewData["Title"]=Model.PurchaseId.HasValue?T("Supplier payments","دفعات المورد"):T("Supplier outstanding","أرصدة الموردين");
+}
+<section class="card p-3">
+ <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-secondary">@T("Purchases","المشتريات")</a></div>
+ <p class="text-secondary">@T("Balances are posted invoice amounts in KWD, excluding separately recorded agent, shipping and other landed expenses. Payments are records of actual settlements, not bank transfers initiated by this system.","الأرصدة هي مبالغ الفواتير المرحلة بالدينار الكويتي دون مصاريف الوكيل والشحن والمصاريف الإضافية. الدفعات تسجل التسويات الفعلية ولا ينفذ النظام التحويلات البنكية.")</p>
+ @if(TempData["SupplierPaymentError"] is string error){<p class="text-danger" role="alert">@error</p>}
+ @if(TempData["SupplierPaymentSuccess"] is string success){<p class="text-success" role="status">@success</p>}
+ @if(Model.PurchaseId.HasValue){
+ var inv=Model.Invoices.Single();
+ <h2 class="h5">@inv.SupplierName — @inv.Invoice</h2>
+ <div class="row g-3 mb-3" data-payment-summary>
+ <div class="col-6 col-md-3"><span class="text-secondary">@T("Invoice amount","مبلغ الفاتورة")</span><div class="fw-bold" data-invoice-total dir="ltr">@V(inv.InvoiceKwd) KWD</div></div>
+ <div class="col-6 col-md-3"><span class="text-secondary">@T("Landed cost","التكلفة الإجمالية")</span><div class="fw-bold" dir="ltr">@V(inv.LandedKwd) KWD</div></div>
+ <div class="col-6 col-md-3"><span class="text-secondary">@T("Paid","المدفوع")</span><div class="fw-bold" data-payment-paid dir="ltr">@V(inv.PaidKwd) KWD</div></div>
+ <div class="col-6 col-md-3"><span class="text-secondary">@T("Outstanding","المتبقي")</span><div class="fw-bold" data-payment-due dir="ltr">@V(inv.OutstandingKwd) KWD</div></div></div>
+ @if(inv.OutstandingKwd>0){
+ <form method="post" asp-action="Payments" asp-antiforgery="true" data-supplier-payment class="row g-3 align-items-end">
+ <input type="hidden" name="id" value="@inv.Id"/><input type="hidden" name="key" value="@Model.Key"/>
+ <div class="col-md-3"><label class="form-label" for="supplier-method">@T("Payment method","طريقة الدفع")</label><select id="supplier-method" name="method" class="form-select"><option value="5">@T("Bank transfer","تحويل بنكي")</option><option value="1">@T("Cash — own open register","نقد — الصندوق المفتوح الخاص بك")</option></select></div>
+ <div class="col-md-3"><label class="form-label" for="supplier-amount">@T("Amount (KWD)","المبلغ (د.ك)")</label><input id="supplier-amount" type="number" name="amount" class="form-control" required min="0.001" max="@V(inv.OutstandingKwd)" step="0.001" value="@V(inv.OutstandingKwd)"/></div>
+ <div class="col-md-4"><label class="form-label" for="supplier-reference">@T("Transfer reference / notes","مرجع التحويل / ملاحظات")</label><input id="supplier-reference" name="reference" maxlength="100" class="form-control"/></div>
+ <div class="col-md-2"><button type="submit" class="btn btn-primary">@T("Record payment","تسجيل الدفعة")</button></div>
+ </form>
+ }
+ <h2 class="h5 mt-4">@T("Payment history","سجل الدفعات")</h2>
+ <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Reference","المرجع")</th><th>@T("Date","التاريخ")</th><th>@T("Method","الطريقة")</th><th>KWD</th><th>@T("Notes","ملاحظات")</th><th>@T("Action","الإجراء")</th></tr></thead><tbody>
+ @foreach(var x in Model.Payments){<tr data-supplier-payment-row="@x.Id"><td dir="ltr">SP-@x.Id</td><td>@x.CreatedUtc.AddHours(3).ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</td><td>@(x.Method==1?T("Cash","نقد"):T("Bank transfer","تحويل بنكي"))</td><td dir="ltr">@(x.ReversalOf.HasValue?"−":"")@V(x.Amount)</td><td>@x.Reference @x.Reason @if(x.ReversalOf.HasValue){<span> — @T("Reversal of","عكس") SP-@x.ReversalOf</span>}</td><td>
+ @if(x.CanReverse){<form method="post" asp-action="Payments" asp-antiforgery="true" class="d-flex gap-2 flex-wrap"><input type="hidden" name="id" value="@inv.Id"/><input type="hidden" name="key" value="@Guid.NewGuid()"/><input type="hidden" name="reverse" value="@x.Id"/><input type="hidden" name="method" value="0"/><input name="reason" required maxlength="300" class="form-control form-control-sm" aria-label="@T("Reversal reason","سبب العكس")" placeholder="@T("Reversal reason","سبب العكس")"/><button class="btn btn-outline-danger btn-sm">@T("Reverse entry","عكس القيد")</button></form>}
+ </td></tr>}
+ </tbody></table></div>
+ <p class="small text-secondary">@T("Reverse an erroneous entry only after verifying the actual money movement. Cash reversals require the original open register.","اعكس القيد الخاطئ فقط بعد التحقق من حركة الأموال الفعلية. يتطلب عكس النقد الصندوق الأصلي المفتوح.")</p>
+ <a asp-action="Payments" asp-route-supplier="@inv.SupplierId">@T("Supplier balance","رصيد المورد")</a>
+ }else{
+ <h2 class="h5">@T("Supplier balances","أرصدة الموردين")</h2>
+ @if(Model.SupplierId.HasValue){<a asp-action="Payments">@T("All suppliers","كل الموردين")</a>}
+ <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Supplier","المورد")</th><th>@T("Invoice total (KWD)","إجمالي الفواتير")</th><th>@T("Paid (KWD)","المدفوع")</th><th>@T("Outstanding (KWD)","المتبقي")</th></tr></thead><tbody>
+ @foreach(var s in Model.Suppliers){<tr><td><a asp-action="Payments" asp-route-supplier="@s.SupplierId">@s.Name</a></td><td dir="ltr">@V(s.InvoiceKwd)</td><td dir="ltr">@V(s.PaidKwd)</td><td dir="ltr">@V(s.OutstandingKwd)</td></tr>}
+ </tbody></table></div>
+ <h2 class="h5 mt-3">@T("Posted invoices","الفواتير المرحلة")</h2>
+ <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Date","التاريخ")</th><th>@T("Supplier","المورد")</th><th>@T("Invoice","الفاتورة")</th><th>@T("Invoice KWD","الفاتورة د.ك")</th><th>@T("Paid","المدفوع")</th><th>@T("Outstanding","المتبقي")</th></tr></thead><tbody>
+ @foreach(var inv in Model.Invoices){<tr data-supplier-invoice="@inv.Id"><td>@inv.Date.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</td><td>@inv.SupplierName</td><td><a asp-action="Payments" asp-route-id="@inv.Id">@inv.Invoice</a></td><td dir="ltr">@V(inv.InvoiceKwd)</td><td dir="ltr">@V(inv.PaidKwd)</td><td dir="ltr">@V(inv.OutstandingKwd)</td></tr>}
+ </tbody></table></div>
+ }
+ @if(Model.NextBefore.HasValue){<a asp-action="Payments" asp-route-id="@Model.PurchaseId" asp-route-supplier="@Model.SupplierId" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}
+</section>
+<script src="~/js/supplier-payment.js" asp-append-version="true"></script>

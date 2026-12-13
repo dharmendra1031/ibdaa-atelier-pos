@@ -1126,6 +1126,22 @@ with sync_playwright() as pw:
     editor.get_by_role("button",name="Post saved draft",exact=True).click()
     expect(editor.get_by_role("link",name="View stock receipts",exact=True)).to_be_visible()
     expect(editor.get_by_role("button",name="Save draft",exact=True)).to_have_count(0)
+    posted_url=page.url
+    editor.get_by_role("link",name="Supplier payments",exact=True).click()
+    expect(page.locator("[data-payment-due]")).to_have_text("24.000 KWD")
+    page.locator("#supplier-amount").fill("4")
+    page.locator("#supplier-reference").fill("CI browser transfer")
+    page.get_by_role("button",name="Record payment",exact=True).click()
+    expect(page.locator("[data-payment-due]")).to_have_text("20.000 KWD")
+    expect(page.locator("[data-payment-paid]")).to_have_text("4.000 KWD")
+    for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
+        assert restricted.request.get(page.url,max_redirects=0).status==403
+    payment=page.locator("[data-supplier-payment-row]").filter(has_text="CI browser transfer")
+    payment.get_by_role("textbox",name="Reversal reason").fill("CI browser correction")
+    payment.get_by_role("button",name="Reverse entry",exact=True).click()
+    expect(page.locator("[data-payment-due]")).to_have_text("24.000 KWD")
+    print("PASS: supplier bank payment and reversal browser with owner-only access")
+    assert page.goto(posted_url).status==200
     editor.get_by_role("link",name="View stock receipts",exact=True).click()
     expect(page.locator("tr[data-stock-receipt]")).to_contain_text("25.000")
     expect(page.locator("tr[data-stock-receipt]")).to_contain_text("12 MTR")

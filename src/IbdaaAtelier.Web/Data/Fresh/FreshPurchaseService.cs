@@ -23,6 +23,10 @@ public sealed record FreshOpenMaterialIssue(long Id,string Name,string Unit,deci
 public sealed record FreshMaterialUsagePage(long Item,string Invoice,string ProductName,byte Stage,byte OrderStatus,IReadOnlyList<FreshMaterialSource> Sources,IReadOnlyList<FreshMaterialUsageRow> Rows,long? NextBefore,Guid Key,IReadOnlyList<FreshOpenMaterialIssue> Issues,bool CanViewCost);
 public sealed record FreshMaterialRequirement(int MaterialId,string Name,string Unit,decimal Quantity);
 public sealed record FreshMaterialRequirementsPage(int ProductId,string ProductName,string Version,IReadOnlyList<FreshMaterialRequirement> Rows,IReadOnlyList<FreshPurchaseMaterial> Materials);
+public sealed record FreshSupplierBalance(int SupplierId,string Name,decimal InvoiceKwd,decimal PaidKwd,decimal OutstandingKwd);
+public sealed record FreshSupplierInvoiceBalance(int Id,int SupplierId,string SupplierName,string Invoice,DateOnly Date,decimal InvoiceKwd,decimal LandedKwd,decimal PaidKwd,decimal OutstandingKwd);
+public sealed record FreshSupplierPaymentRow(long Id,byte Method,decimal Amount,string? Reference,string? Reason,long? ReversalOf,DateTime CreatedUtc,bool CanReverse);
+public sealed record FreshSupplierPaymentPage(int? PurchaseId,int? SupplierId,IReadOnlyList<FreshSupplierBalance> Suppliers,IReadOnlyList<FreshSupplierInvoiceBalance> Invoices,IReadOnlyList<FreshSupplierPaymentRow> Payments,long? NextBefore,Guid Key);
 public sealed class FreshPurchaseConflictException:Exception { }
 public sealed class FreshPurchaseDuplicateException:Exception { }
 
@@ -232,6 +236,41 @@ public sealed class FreshPurchaseService
         catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid material or quantity.");}
         catch(SqlException ex) when(ex.Number is 53963 or 1205){throw new FreshPurchaseConflictException();}
+    }
+    public async Task<FreshSupplierPaymentPage> SupplierPaymentsAsync(FreshAuthIdentity actor,int? id,int? supplier,long? before,CancellationToken ct)
+    {
+        Guard(actor);if(id is <=0||supplier is <=0||before is <=0||(id.HasValue&&supplier.HasValue))throw new ArgumentException("Invalid supplier payment filter.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var c=new SqlCommand("dbo.FreshSupplierPaymentRegister",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@id",SqlDbType.Int,id);Param(c,"@supplier",SqlDbType.Int,supplier);Param(c,"@before",SqlDbType.BigInt,before);
+        try
+        {
+            var suppliers=new List<FreshSupplierBalance>();var invoices=new List<FreshSupplierInvoiceBalance>();var payments=new List<FreshSupplierPaymentRow>();
+            await using(var rd=await c.ExecuteReaderAsync(ct))
+            {
+                while(await rd.ReadAsync(ct))suppliers.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4)));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))invoices.Add(new(rd.GetInt32(0),rd.GetInt32(1),rd.GetString(2),rd.GetString(3),DateOnly.FromDateTime(rd.GetDateTime(4)),rd.GetDecimal(5),rd.GetDecimal(6),rd.GetDecimal(7),rd.GetDecimal(8)));
+                if(id.HasValue&&await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))payments.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetDecimal(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.IsDBNull(4)?null:rd.GetString(4),rd.IsDBNull(5)?null:rd.GetInt64(5),rd.GetDateTime(6),rd.GetBoolean(7)));
+            }
+            if(id.HasValue&&invoices.Count==0)throw new KeyNotFoundException();
+            await tx.CommitAsync(ct);long? next=id.HasValue?(payments.Count>25?payments[24].Id:null):(invoices.Count>25?invoices[24].Id:null);
+            return new(id,supplier,suppliers,invoices.Take(25).ToArray(),payments.Take(25).ToArray(),next,Guid.NewGuid());
+        }
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+    }
+    public async Task<long> SaveSupplierPaymentAsync(FreshAuthIdentity actor,Guid key,int id,byte method,decimal amount,string? reference,long? reverse,string? reason,CancellationToken ct)
+    {
+        Guard(actor);
+        if(key==Guid.Empty||id<=0||reference?.Length>100||reason?.Length>300||
+           (!reverse.HasValue&&(method is not (1 or 5)||amount<=0||amount>1000000000||decimal.Round(amount,3)!=amount||(method==5&&string.IsNullOrWhiteSpace(reference))))||
+           (reverse.HasValue&&(reverse<=0||method!=0||amount!=0||!string.IsNullOrWhiteSpace(reference)||string.IsNullOrWhiteSpace(reason))))throw new ArgumentException("Invalid supplier payment.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var c=new SqlCommand("dbo.FreshSaveSupplierPayment",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@key",SqlDbType.UniqueIdentifier,key);Param(c,"@id",SqlDbType.Int,id);Param(c,"@method",SqlDbType.TinyInt,method);Number(c,"@amount",amount,6);Param(c,"@reference",SqlDbType.NVarChar,reference,100);Param(c,"@reverse",SqlDbType.BigInt,reverse);Param(c,"@reason",SqlDbType.NVarChar,reason,300);
+        try{var payment=(long)(await c.ExecuteScalarAsync(ct))!;await tx.CommitAsync(ct);return payment;}
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Check invoice outstanding, register cash and payment reference.");}
+        catch(SqlException ex) when(ex.Number is 53963 or 2601 or 2627 or 1205){throw new FreshPurchaseConflictException();}
     }
     public async Task CancelAsync(FreshAuthIdentity actor,int id,string version,CancellationToken ct)
     {

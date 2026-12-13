@@ -12,7 +12,7 @@
  <p class="text-secondary">@T("One purchase may contain materials and ready-made garments. Enter one line per individually tracked fabric piece. Saving a draft does not change stock or balances.","قد يشمل الشراء مواد وملابس جاهزة. أدخل سطراً لكل قطعة قماش فردية. حفظ المسودة لا يغير المخزون أو الأرصدة.")</p>
  @if(Model.Draft.Id.HasValue){<p><strong>@T("Saved total (KWD)","الإجمالي المحفوظ (د.ك)"):</strong> <span dir="ltr">@Model.Draft.TotalKwd.ToString("0.000",CultureInfo.InvariantCulture)</span> — @(Model.Draft.Status==1?T("Draft","مسودة"):Model.Draft.Status==3?T("Posted","مرحلة"):T("Cancelled","ملغاة"))</p>}
  @if(TempData["PurchaseError"] is string error){<p class="text-danger" role="alert">@error</p>}
- @if(Model.Draft.Status==3){<a asp-action="Stock" asp-route-purchase="@Model.Draft.Id" class="btn btn-outline-primary mb-2">@T("View stock receipts","عرض إيصالات المخزون")</a>}
+ @if(Model.Draft.Status==3){<a asp-action="Payments" asp-route-id="@Model.Draft.Id" class="btn btn-outline-primary mb-2">@T("Supplier payments","دفعات المورد")</a> <a asp-action="Stock" asp-route-purchase="@Model.Draft.Id" class="btn btn-outline-primary mb-2">@T("View stock receipts","عرض إيصالات المخزون")</a>}
  <form method="post" asp-action="Edit" asp-antiforgery="true" data-purchase-form>
  <input type="hidden" name="payload" data-purchase-payload/>
  <div asp-validation-summary="All" class="text-danger" role="alert"></div>
