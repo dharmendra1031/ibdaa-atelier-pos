@@ -960,28 +960,7 @@ BEGIN
  (SELECT @measurement AS measurementId,@oldNumeric AS oldNumeric,@newNumeric AS newNumeric,@oldText AS oldText,@newText AS newText,@unit AS unit,@method AS method,@reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
 END;';
 
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshQualityCheck @actor int,@version int,@item bigint,@expected binary(8),@pass bit,@reason nvarchar(500)=NULL
-AS
-BEGIN
- SET NOCOUNT ON; SET XACT_ABORT ON;
- SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
- IF @@TRANCOUNT=0 OR @item IS NULL OR @expected IS NULL OR @pass IS NULL OR (@pass=0 AND @reason IS NULL) THROW 53501,''Invalid QC decision'',1;
- DECLARE @role tinyint,@mask bigint;
- SELECT @role=Role,@mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
- IF @role IS NULL OR @role NOT IN(1,2,4) OR (@mask&128)<>128 OR (@role IN(1,2) AND (@mask&1)<>1) THROW 53502,''QC permission required'',1;
- DECLARE @order bigint,@old tinyint,@rv binary(8),@next tinyint=CASE WHEN @pass=1 THEN 5 ELSE 3 END;
- SELECT @order=i.OrderId,@old=i.ProductionStatus,@rv=i.RowVersion
- FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
- WHERE i.OrderItemId=@item AND i.AssignedTailorId IS NOT NULL AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
- AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor);
- IF @order IS NULL THROW 53504,''Job unavailable'',1;
- IF @rv<>@expected OR (@pass=1 AND @old<>4) OR (@pass=0 AND @old NOT IN(4,5)) THROW 53503,''Invalid or stale QC transition'',1;
- IF @pass=1 UPDATE dbo.MaterialUsage SET Closed=1 WHERE OrderItemId=@item AND MovementKind=1 AND Closed=0;
- UPDATE dbo.OrderItems SET ProductionStatus=@next,QcByUserId=CASE WHEN @pass=1 THEN @actor ELSE NULL END,QcAtUtc=CASE WHEN @pass=1 THEN SYSUTCDATETIME() ELSE NULL END WHERE OrderItemId=@item;
- INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks,ChangesJson)
- VALUES(@actor,139,7,@order,@order,@item,@old,@next,CASE WHEN @pass=1 THEN N''Production.QCPassed'' ELSE N''Production.Alteration'' END,
- (SELECT @reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
-END;';
+
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshRecordLabourCost @actor int,@version int,@item bigint,@expected binary(8),@amount decimal(18,3),@reason nvarchar(300)
 AS
@@ -1278,7 +1257,7 @@ END;';
  GRANT EXECUTE ON dbo.FreshReassignTailor TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshUpdateTailorJob TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCorrectJobMeasurement TO ibdaa_runtime_guard;
- GRANT EXECUTE ON dbo.FreshQualityCheck TO ibdaa_runtime_guard;
+
  GRANT EXECUTE ON dbo.FreshRecordLabourCost TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshChangeDeliveryDate TO ibdaa_runtime_guard;
  -- Supplier master is an additive V2 upgrade; no historical order or stock changes.
@@ -1915,6 +1894,29 @@ BEGIN
  OUTER APPLY(SELECT SUM(Returned+Wasted) Used FROM dbo.MaterialUsage WHERE IssueId=x.MaterialUsageId) d
  WHERE x.OrderItemId=@item AND x.MovementKind=1 AND x.Closed=0 AND x.Taken>COALESCE(d.Used,0) ORDER BY x.MaterialUsageId;
 END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshQualityCheck @actor int,@version int,@item bigint,@expected binary(8),@pass bit,@reason nvarchar(500)=NULL
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
+ IF @@TRANCOUNT=0 OR @item IS NULL OR @expected IS NULL OR @pass IS NULL OR (@pass=0 AND @reason IS NULL) THROW 53501,''Invalid QC decision'',1;
+ DECLARE @role tinyint,@mask bigint;
+ SELECT @role=Role,@mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
+ IF @role IS NULL OR @role NOT IN(1,2,4) OR (@mask&128)<>128 OR (@role IN(1,2) AND (@mask&1)<>1) THROW 53502,''QC permission required'',1;
+ DECLARE @order bigint,@old tinyint,@rv binary(8),@next tinyint=CASE WHEN @pass=1 THEN 5 ELSE 3 END;
+ SELECT @order=i.OrderId,@old=i.ProductionStatus,@rv=i.RowVersion
+ FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
+ WHERE i.OrderItemId=@item AND i.AssignedTailorId IS NOT NULL AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
+ AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor);
+ IF @order IS NULL THROW 53504,''Job unavailable'',1;
+ IF @rv<>@expected OR (@pass=1 AND @old<>4) OR (@pass=0 AND @old NOT IN(4,5)) THROW 53503,''Invalid or stale QC transition'',1;
+ IF @pass=1 UPDATE dbo.MaterialUsage SET Closed=1 WHERE OrderItemId=@item AND MovementKind=1 AND Closed=0;
+ UPDATE dbo.OrderItems SET ProductionStatus=@next,QcByUserId=CASE WHEN @pass=1 THEN @actor ELSE NULL END,QcAtUtc=CASE WHEN @pass=1 THEN SYSUTCDATETIME() ELSE NULL END WHERE OrderItemId=@item;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks,ChangesJson)
+ VALUES(@actor,139,7,@order,@order,@item,@old,@next,CASE WHEN @pass=1 THEN N''Production.QCPassed'' ELSE N''Production.Alteration'' END,
+ (SELECT @reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
+END;';
+ GRANT EXECUTE ON dbo.FreshQualityCheck TO ibdaa_runtime_guard;
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.MaterialUsage TO ibdaa_runtime_guard;
  DENY SELECT ON dbo.FreshMaterialSources TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveMaterialUsage TO ibdaa_runtime_guard;

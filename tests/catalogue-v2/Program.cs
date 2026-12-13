@@ -431,7 +431,16 @@ Check(await purchaseSvc.SaveMaterialUsageAsync(currentTailor,returnKey,pickupJob
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==11m,"Full return restores stock");
 Check((await purchaseSvc.MaterialUsageAsync(actor,pickupJob.Id,null,ct)).Rows.Where(x=>x.Id==issueId||x.Id==returnedId).Sum(x=>x.CostKwd)==0m,"Full return restores exact issued cost");
 await Reject<UnauthorizedAccessException>(()=>purchaseSvc.MaterialUsageAsync(cashier,pickupJob.Id,null,ct),"Cashier cannot access material usage");
+var wasteIssue=await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,1,usageSource.Id,0.5m,0m,0m,"CI waste issue",ct,1);
+var beforeWaste=(await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity;
+await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0m,0.1m,"CI waste only",ct,3,wasteIssue);
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==beforeWaste,"Waste never deducts stock twice");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0.5m,0m,null,ct,2,wasteIssue),"Cannot return material already recorded as waste");
+await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0.3m,0m,null,ct,2,wasteIssue);
+Check((await purchaseSvc.MaterialUsageAsync(currentTailor,pickupJob.Id,null,ct)).Issues.Single().Remaining==0.1m,"Remaining issued material reconciles partial return and waste");
 await pickupJobs.QualityCheckAsync(actor,pickupJob.Id,pickupJob.Version,true,null,ct);
+Check((await purchaseSvc.MaterialUsageAsync(currentTailor,pickupJob.Id,null,ct)).Issues.Count==0,"QC closes outstanding issued material");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0.1m,0m,null,ct,2,wasteIssue),"Closed issue cannot return after QC");
 Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid and QC-approved tailoring pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");
 Console.WriteLine("V2 OPERATIONAL ACCEPTANCE PASS");
@@ -899,6 +908,8 @@ var firstJob=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x
 Check(secondJobs.All(x=>x.Id!=firstJob.Id),"Second tailor cannot list another tailor's job");
 Check((await jobs.ReadAsync(secondTailor,null,null,ct,search:firstJob.Invoice)).Rows.Count==0,"Cross-tailor search remains scoped");
 await Reject<KeyNotFoundException>(()=>jobs.ReadAsync(secondTailor,firstJob.Id,null,ct),"Cross-tailor job detail and photo metadata denied");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.MaterialUsageAsync(secondTailor,firstJob.Id,null,ct),"Cross-tailor material history denied");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.SaveMaterialUsageAsync(secondTailor,Guid.NewGuid(),firstJob.Id,1,usageSource.Id,1m,0m,0m,null,ct,1),"Cross-tailor material take denied");
 await Reject<KeyNotFoundException>(()=>jobs.UpdateAsync(secondTailor,firstJob.Id,firstJob.Version,2,ct),"Second tailor cannot update another tailor's job");
 await Reject<KeyNotFoundException>(()=>jobs.CorrectMeasurementAsync(secondTailor,firstJob.Id,firstJob.Version,bookedMeasurement.Id,"103","CI foreign tailor",ct),"Second tailor cannot correct another tailor's job");
 Console.WriteLine("V2 CROSS-TAILOR AUTHORIZATION PASS");
