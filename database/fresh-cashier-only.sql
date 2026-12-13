@@ -1247,6 +1247,83 @@ END;';
  GRANT EXECUTE ON dbo.FreshQualityCheck TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshRecordLabourCost TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshChangeDeliveryDate TO ibdaa_runtime_guard;
+ -- Supplier master is an additive V2 upgrade; no historical order or stock changes.
+ IF OBJECT_ID(N'dbo.Suppliers',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.Suppliers(
+  SupplierId int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  SupplierCode AS CONVERT(varchar(20),'SUP-'+CASE WHEN SupplierId<100000 THEN RIGHT('00000'+CONVERT(varchar(10),SupplierId),5) ELSE CONVERT(varchar(10),SupplierId) END) PERSISTED,
+  Name nvarchar(120) COLLATE Latin1_General_100_CI_AS NOT NULL,
+  NameAr nvarchar(120) NULL,
+  SupplierType tinyint NOT NULL,
+  CountryCode char(2) NOT NULL,
+  City nvarchar(100) COLLATE Latin1_General_100_CI_AS NOT NULL DEFAULT N'',
+  ContactPerson nvarchar(120) NULL,Mobile varchar(16) NULL,Email nvarchar(254) NULL,Address nvarchar(500) NULL,
+  DefaultCurrency char(3) NOT NULL,CreditDays smallint NOT NULL DEFAULT 0,Notes nvarchar(500) NULL,
+  IsActive bit NOT NULL DEFAULT 1,CreatedAtUtc datetime2(0) NOT NULL DEFAULT SYSUTCDATETIME(),RowVersion rowversion NOT NULL,
+  CONSTRAINT UQ_Suppliers_Identity UNIQUE(CountryCode,Name,City),
+  CONSTRAINT CK_Suppliers_Name CHECK(LEN(TRIM(Name))>0),
+  CONSTRAINT CK_Suppliers_Type CHECK(SupplierType BETWEEN 1 AND 3),
+  CONSTRAINT CK_Suppliers_Country CHECK(CountryCode IN('KW','MA','SA','AE','BH','QA','OM','IN')),
+  CONSTRAINT CK_Suppliers_Currency CHECK(DefaultCurrency IN('KWD','MAD','SAR','AED','BHD','QAR','OMR','INR','USD','EUR')),
+  CONSTRAINT CK_Suppliers_Credit CHECK(CreditDays BETWEEN 0 AND 365),
+  CONSTRAINT CK_Suppliers_Mobile CHECK(Mobile IS NULL OR (LEN(Mobile) BETWEEN 8 AND 16 AND LEFT(Mobile,1)='+' AND SUBSTRING(Mobile,2,1)<>'0' AND SUBSTRING(Mobile,2,15) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%'))
+ );
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSuppliers @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL,@before int=NULL
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53931,''Supplier permission required'',1;
+ IF @id<=0 OR @before<=0 THROW 53932,''Invalid supplier filter'',1;
+ DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
+ SELECT TOP(26) SupplierId,SupplierCode,Name,NameAr,SupplierType,CountryCode,City,ContactPerson,Mobile,Email,Address,DefaultCurrency,CreditDays,Notes,IsActive,CONVERT(binary(8),RowVersion)
+ FROM dbo.Suppliers
+ WHERE (@id IS NULL OR SupplierId=@id) AND (@active IS NULL OR IsActive=@active)
+ AND (@before IS NULL OR SupplierId<@before)
+ AND (@search IS NULL OR Name LIKE @pattern ESCAPE N''~'' OR NameAr LIKE @pattern ESCAPE N''~'' OR SupplierCode LIKE @pattern ESCAPE N''~'' OR Mobile LIKE @pattern ESCAPE N''~'' OR City LIKE @pattern ESCAPE N''~'')
+ ORDER BY SupplierId DESC;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveSupplier @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,
+ @name nvarchar(120),@nameAr nvarchar(120)=NULL,@type tinyint,@country char(2),@city nvarchar(100)=NULL,
+ @contact nvarchar(120)=NULL,@mobile varchar(16)=NULL,@email nvarchar(254)=NULL,@address nvarchar(500)=NULL,
+ @currency char(3),@creditDays smallint,@notes nvarchar(500)=NULL,@active bit
+AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53931,''Supplier permission required'',1;
+ SET @name=NULLIF(TRIM(@name),N'''');SET @city=ISNULL(NULLIF(TRIM(@city),N''''),N'''');
+ IF @name IS NULL OR @type IS NULL OR @type NOT BETWEEN 1 AND 3 OR @country IS NULL OR @country NOT IN(''KW'',''MA'',''SA'',''AE'',''BH'',''QA'',''OM'',''IN'')
+ OR @currency IS NULL OR @currency NOT IN(''KWD'',''MAD'',''SAR'',''AED'',''BHD'',''QAR'',''OMR'',''INR'',''USD'',''EUR'') OR @creditDays IS NULL OR @creditDays NOT BETWEEN 0 AND 365
+ OR @active IS NULL OR (@mobile IS NOT NULL AND (LEN(@mobile) NOT BETWEEN 8 AND 16 OR LEFT(@mobile,1)<>''+'' OR SUBSTRING(@mobile,2,15) COLLATE Latin1_General_100_BIN2 LIKE ''%[^0-9]%'' OR SUBSTRING(@mobile,2,1)=''0''))
+ OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL))
+ THROW 53932,''Invalid supplier details'',1;
+ DECLARE @old bit,@previous nvarchar(max),@new nvarchar(max);
+ IF @id IS NOT NULL
+ BEGIN
+ SELECT @old=IsActive FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@id AND RowVersion=@expected;
+ IF @old IS NULL THROW 53933,''Supplier changed or unavailable'',1;
+ SELECT @previous=(SELECT Name,NameAr,SupplierType,CountryCode,City,ContactPerson,Mobile,Email,Address,DefaultCurrency,CreditDays,Notes,IsActive FROM dbo.Suppliers WHERE SupplierId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ END;
+ IF EXISTS(SELECT 1 FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE Name=@name AND CountryCode=@country AND City=@city AND (@id IS NULL OR SupplierId<>@id))
+ THROW 53934,''Supplier already exists'',1;
+ IF @id IS NULL
+ BEGIN
+ INSERT dbo.Suppliers(Name,NameAr,SupplierType,CountryCode,City,ContactPerson,Mobile,Email,Address,DefaultCurrency,CreditDays,Notes,IsActive)
+ VALUES(@name,@nameAr,@type,@country,@city,@contact,@mobile,@email,@address,@currency,@creditDays,@notes,@active);
+ SET @id=CONVERT(int,SCOPE_IDENTITY());
+ END
+ ELSE
+ UPDATE dbo.Suppliers SET Name=@name,NameAr=@nameAr,SupplierType=@type,CountryCode=@country,City=@city,ContactPerson=@contact,Mobile=@mobile,Email=@email,Address=@address,DefaultCurrency=@currency,CreditDays=@creditDays,Notes=@notes,IsActive=@active WHERE SupplierId=@id;
+ SELECT @new=(SELECT Name,NameAr,SupplierType,CountryCode,City,ContactPerson,Mobile,Email,Address,DefaultCurrency,CreditDays,Notes,IsActive FROM dbo.Suppliers WHERE SupplierId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks,ChangesJson)
+ VALUES(@actor,CASE WHEN @old IS NULL THEN 190 ELSE 191 END,20,@id,@old,@active,CASE WHEN @old IS NULL THEN N''Supplier.Create'' WHEN @old<>@active THEN CASE WHEN @active=1 THEN N''Supplier.Activate'' ELSE N''Supplier.Deactivate'' END ELSE N''Supplier.Update'' END,
+ (SELECT JSON_QUERY(@previous) AS oldValues,JSON_QUERY(@new) AS newValues FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ SELECT @id;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.Suppliers TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSuppliers TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveSupplier TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

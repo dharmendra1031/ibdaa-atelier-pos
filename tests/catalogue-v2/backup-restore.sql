@@ -18,7 +18,7 @@ IF DATABASEPROPERTYEX(N'IbdaaCatalogueV2_Restore',N'Status')<>N'ONLINE' OR DB_ID
 DBCC CHECKDB(N'IbdaaCatalogueV2_Restore') WITH NO_INFOMSGS, ALL_ERRORMSGS;
 GO
 DECLARE @schema sysname,@table sysname,@sql nvarchar(max),@source bigint,@restored bigint,@checked int=0;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>26 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>27 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
  (SELECT COUNT(*) FROM IbdaaCatalogueV2_Restore.sys.tables WHERE is_ms_shipped=0)
  THROW 53905,'Restored table count differs',1;
 DECLARE table_scan CURSOR LOCAL FAST_FORWARD FOR SELECT SCHEMA_NAME(schema_id),name FROM sys.tables WHERE is_ms_shipped=0;
@@ -51,5 +51,8 @@ IF EXISTS(SELECT ProductId,ImageId,ImagePath,DisplayOrder,IsPrimary,IsActive FRO
 IF EXISTS(SELECT CustomerId,ProtectedNationalId FROM dbo.Customers
  EXCEPT SELECT CustomerId,ProtectedNationalId FROM IbdaaCatalogueV2_Restore.dbo.Customers)
  THROW 53913,'Restored protected national IDs differ',1;
+IF EXISTS(SELECT SupplierId,Name,SupplierType,CountryCode,DefaultCurrency,IsActive FROM dbo.Suppliers
+ EXCEPT SELECT SupplierId,Name,SupplierType,CountryCode,DefaultCurrency,IsActive FROM IbdaaCatalogueV2_Restore.dbo.Suppliers)
+ THROW 53914,'Restored suppliers differ',1;
 PRINT CONCAT('BACKUP RESTORE PASS: actual separate database, checksum, CHECKDB, ',@checked,' tables, financial ledger, order status and reservations.');
 -- Leave the isolated restore available for the published application test. The CI container is removed on exit.

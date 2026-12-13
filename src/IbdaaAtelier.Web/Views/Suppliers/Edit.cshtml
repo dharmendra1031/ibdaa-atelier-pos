@@ -1,0 +1,40 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshSupplierForm
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=Model.Id.HasValue?T("Edit supplier","تعديل المورد"):T("New supplier","مورد جديد");
+}
+<section class="card p-3" data-supplier-editor>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Index" class="btn btn-outline-secondary">@T("Supplier register","سجل الموردين")</a>
+    </div>
+    <form method="post" asp-action="Edit" asp-antiforgery="true">
+        <input asp-for="Id" type="hidden"/><input asp-for="Version" type="hidden"/>
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <div class="row g-3">
+            <div class="col-md-4"><label class="form-label" for="supplier-code">@T("Supplier code","رمز المورد")</label><input id="supplier-code" class="form-control" readonly value="@(Model.Id.HasValue?"SUP-"+Model.Id.Value.ToString("D5",CultureInfo.InvariantCulture):T("Auto-generated","تلقائي"))"/></div>
+            <div class="col-md-4"><label asp-for="Name" class="form-label">@T("Supplier name *","اسم المورد *")</label><input asp-for="Name" class="form-control" maxlength="120" required autofocus/></div>
+            <div class="col-md-4"><label asp-for="NameAr" class="form-label">@T("Arabic name","الاسم بالعربية")</label><input asp-for="NameAr" class="form-control" maxlength="120" dir="rtl"/></div>
+            <div class="col-md-4"><label asp-for="SupplierType" class="form-label">@T("Type *","النوع *")</label><select asp-for="SupplierType" class="form-select">
+                @foreach(var type in Enumerable.Range(1,3)){<option value="@type">@FreshSupplierService.TypeLabel((byte)type,ar)</option>}
+            </select></div>
+            <div class="col-md-4"><label asp-for="CountryCode" class="form-label">@T("Country *","الدولة *")</label><select asp-for="CountryCode" class="form-select">
+                @foreach(var code in FreshSupplierService.CountryCodes){<option value="@code">@FreshSupplierService.CountryLabel(code,ar)</option>}
+            </select></div>
+            <div class="col-md-4"><label asp-for="City" class="form-label">@T("City","المدينة")</label><input asp-for="City" class="form-control" maxlength="100"/></div>
+            <div class="col-md-4"><label asp-for="ContactPerson" class="form-label">@T("Contact person","مسؤول الاتصال")</label><input asp-for="ContactPerson" class="form-control" maxlength="120"/></div>
+            <div class="col-md-4"><label asp-for="Mobile" class="form-label">@T("Mobile / WhatsApp","الهاتف / واتساب")</label><input asp-for="Mobile" class="form-control" type="tel" dir="ltr" maxlength="24" placeholder="+965"/></div>
+            <div class="col-md-4"><label asp-for="Email" class="form-label">@T("Email","البريد الإلكتروني")</label><input asp-for="Email" class="form-control" type="email" maxlength="254" dir="ltr"/></div>
+            <div class="col-md-4"><label asp-for="DefaultCurrency" class="form-label">@T("Default currency *","العملة الافتراضية *")</label><select asp-for="DefaultCurrency" class="form-select">
+                @foreach(var code in FreshSupplierService.CurrencyCodes){<option value="@code">@code</option>}
+            </select></div>
+            <div class="col-md-4"><label asp-for="CreditDays" class="form-label">@T("Credit days","أيام الائتمان")</label><input asp-for="CreditDays" class="form-control" type="number" min="0" max="365" step="1"/></div>
+            <div class="col-md-6"><label asp-for="Address" class="form-label">@T("Address","العنوان")</label><textarea asp-for="Address" class="form-control" maxlength="500" rows="2"></textarea></div>
+            <div class="col-md-6"><label asp-for="Notes" class="form-label">@T("Notes","ملاحظات")</label><textarea asp-for="Notes" class="form-control" maxlength="500" rows="2"></textarea></div>
+            <div class="col-12"><label class="form-check"><input asp-for="IsActive" class="form-check-input"/><span class="form-check-label">@T("Active supplier","مورد نشط")</span></label><small class="text-secondary">@T("Deactivate instead of deleting to preserve purchase history.","عطّل المورد بدلاً من حذفه للحفاظ على سجل المشتريات.")</small></div>
+        </div>
+        <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary">@T("Save supplier","حفظ المورد")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Cancel","إلغاء")</a></div>
+    </form>
+</section>

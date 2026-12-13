@@ -34,6 +34,24 @@ await using(var db=new SqlConnection(bootstrap))
     owner=(int)(await cmd.ExecuteScalarAsync(ct))!;
 }
 var actor=new FreshAuthIdentity(owner,"catalogue-owner",FreshRole.Owner,FreshPermission.All,FreshPermission.All,1);
+// Supplier master uses the same restricted SQL login, not a db_owner connection.
+var suppliers=new FreshSupplierService(cs);
+var supplierId=await suppliers.SaveAsync(actor,new FreshSupplierForm{Name="CI Morocco agent",NameAr="وسيط تجريبي",SupplierType=2,CountryCode="MA",City="Casablanca",Mobile="+212612345678",DefaultCurrency="MAD"},ct);
+var supplier=await suppliers.GetAsync(actor,supplierId,ct)??throw new Exception("Missing supplier");
+Check(supplier.Code=="SUP-"+supplierId.ToString("D5",System.Globalization.CultureInfo.InvariantCulture)&&supplier.SupplierType==2&&supplier.DefaultCurrency=="MAD","Supplier create and agent/currency round trip");
+Check((await suppliers.SearchAsync(actor,"Morocco agent",true,null,ct)).Rows.Any(x=>x.Id==supplierId),"Supplier search");
+await Reject<FreshSupplierDuplicateException>(()=>suppliers.SaveAsync(actor,new FreshSupplierForm{Name="ci morocco agent",CountryCode="MA",City="casablanca"},ct),"Case-insensitive duplicate supplier rejected");
+var stale=await suppliers.GetAsync(actor,supplierId,ct)??throw new Exception("Missing supplier");
+supplier.IsActive=false;supplier.Name="CI Morocco agent updated";
+await suppliers.SaveAsync(actor,supplier,ct);
+Check((await suppliers.SearchAsync(actor,"Morocco agent",false,null,ct)).Rows.Any(x=>x.Id==supplierId),"Supplier edit and deactivate");
+await Reject<FreshSupplierConflictException>(()=>suppliers.SaveAsync(actor,stale,ct),"Stale supplier update rejected");
+var inactive=await suppliers.GetAsync(actor,supplierId,ct)??throw new Exception("Missing supplier");
+inactive.IsActive=true;await suppliers.SaveAsync(actor,inactive,ct);
+Check((await suppliers.GetAsync(actor,supplierId,ct))!.IsActive,"Supplier reactivate");
+await Reject<UnauthorizedAccessException>(()=>suppliers.SearchAsync(actor with {AuthVersion=2},null,null,null,ct),"Stale supplier SQL identity rejected");
+await Reject<UnauthorizedAccessException>(()=>suppliers.SaveAsync(actor with {Permissions=FreshPermission.None,Grantable=FreshPermission.None},new FreshSupplierForm{Name="Forbidden"},ct),"Supplier permission required");
+await Reject<ArgumentException>(()=>suppliers.SaveAsync(actor,new FreshSupplierForm{Name="Bad supplier",Mobile="123"},ct),"Invalid supplier mobile rejected");
 var category=new CategoryService(cs);
 var product=new ProductService(cs);
 var pos=new FreshProductService(cs);

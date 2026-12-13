@@ -1,0 +1,30 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshSupplierPage
+@using IbdaaAtelier.Web.Data.Fresh
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=T("Suppliers","الموردون");
+}
+<section class="card p-3" data-supplier-register>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1>
+        <a class="btn btn-primary" asp-action="Edit">+ @T("New supplier","مورد جديد")</a>
+    </div>
+    <form method="get" asp-action="Index" class="row g-2 my-3">
+        <div class="col-md-7"><label for="supplier-search" class="form-label">@T("Search","بحث")</label><input id="supplier-search" class="form-control" name="search" value="@Model.Search" maxlength="100" placeholder="@T("Code, name, mobile or city","الرمز أو الاسم أو الهاتف أو المدينة")"/></div>
+        <div class="col-md-3"><label for="supplier-status" class="form-label">@T("Status","الحالة")</label><select id="supplier-status" name="active" class="form-select"><option value="">@T("All","الكل")</option><option value="true" selected="@(Model.Active==true)">@T("Active","نشط")</option><option value="false" selected="@(Model.Active==false)">@T("Inactive","غير نشط")</option></select></div>
+        <div class="col-md-2 d-flex align-items-end gap-2"><button class="btn btn-primary" type="submit">@T("Search","بحث")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Clear","مسح")</a></div>
+    </form>
+    <div class="table-responsive"><table class="table table-hover align-middle">
+        <thead><tr><th>@T("Code","الرمز")</th><th>@T("Name","الاسم")</th><th>@T("Type","النوع")</th><th>@T("Country","الدولة")</th><th>@T("Mobile","الهاتف")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
+        <tbody>
+        @foreach(var row in Model.Rows){
+            <tr data-supplier-id="@row.Id"><td dir="ltr">@row.Code</td><td>@(ar&&!string.IsNullOrWhiteSpace(row.NameAr)?row.NameAr:row.Name)</td><td>@FreshSupplierService.TypeLabel(row.SupplierType,ar)</td><td>@FreshSupplierService.CountryLabel(row.CountryCode,ar)</td><td dir="ltr">@row.Mobile</td><td><span class="badge @(row.IsActive?"text-bg-success":"text-bg-secondary")">@(row.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</span></td><td><a asp-action="Edit" asp-route-id="@row.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if(Model.Rows.Count==0){<p role="status">@T("No matching suppliers.","لا يوجد موردون مطابقون.")</p>}
+    <div class="d-flex justify-content-between"><small class="text-secondary">@T("Results on this page","النتائج في هذه الصفحة"): @Model.Rows.Count</small>
+    @if(Model.NextBefore.HasValue){<a asp-action="Index" asp-route-search="@Model.Search" asp-route-active="@Model.Active" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}</div>
+</section>
