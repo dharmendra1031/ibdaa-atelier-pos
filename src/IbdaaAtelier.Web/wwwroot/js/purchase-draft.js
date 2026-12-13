@@ -5,7 +5,8 @@
     const root=host.querySelector("[data-purchase-fields]"),form=host.querySelector("[data-purchase-form]"),ar=host.dataset.ar==="true",locked=d.status!==1;
     const tr=(e,a)=>ar?a:e;
     function el(tag,cls,text){const x=document.createElement(tag);if(cls)x.className=cls;if(text!=null)x.textContent=text;return x;}
-    function wrap(parent,label,input){const w=el("div","col-12 col-md-4");const l=el("label","form-label",label);l.append(input);w.append(l);parent.append(w);return input;}
+    let fieldSequence=0;
+    function wrap(parent,label,input){const w=el("div","col-12 col-md-4");const l=el("label","form-label",label);input.id="purchase-field-"+(++fieldSequence);l.htmlFor=input.id;w.append(l,input);parent.append(w);return input;}
     function input(parent,label,obj,key,type,opts={}){
         const x=el("input","form-control");x.type=type;x.value=obj[key]??"";x.disabled=locked;x.required=!!opts.required;
         for(const k of ["min","max","step","maxLength"])if(opts[k]!=null)x[k]=opts[k];

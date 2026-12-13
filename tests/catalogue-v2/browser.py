@@ -1099,6 +1099,40 @@ with sync_playwright() as pw:
     for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
         assert restricted.request.get(BASE+"/inventory",max_redirects=0).status==403
     print("PASS: ready-made browser master, mixed draft lifecycle, stock posting and permissions")
+
+    # Existing backend fixture has two received ready-made pieces, released by cancellation.
+    assert cashier_tab.goto(BASE+"/pos").status==200
+    cashier_tab.locator("#customer-search").fill("+96555501235")
+    cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
+    cashier_tab.locator("#order-channel").select_option("1")
+    cashier_tab.locator("#order-fulfillment").select_option("1")
+    cashier_tab.locator("#product-search").fill("CI-READY")
+    cashier_tab.locator(".fresh-product-tile").filter(has_text="CI-READY").click()
+    expect(cashier_tab.locator("#item-dialog")).to_be_visible()
+    expect(cashier_tab.locator("#line-size")).to_be_visible()
+    expect(cashier_tab.locator("#line-colour")).to_be_visible()
+    cashier_tab.locator("#line-qty").fill("3")
+    expect(cashier_tab.locator("#item-schedule")).to_contain_text("Insufficient ready-made stock",timeout=15000)
+    expect(cashier_tab.locator("#add-line")).to_be_disabled()
+    cashier_tab.locator("#line-qty").fill("1")
+    expect(cashier_tab.locator("#add-line")).to_be_enabled(timeout=15000)
+    expect(cashier_tab.locator("#manual-tailor-field")).not_to_be_visible()
+    cashier_tab.locator("#add-line").click()
+    expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
+    cashier_tab.locator("#preview-delivery").click()
+    expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
+    cashier_tab.locator('#checkout-method-buttons button[data-method="0"]').click()
+    expect(cashier_tab.locator("#book-submit")).to_be_enabled()
+    with cashier_tab.expect_response(lambda r: "/pos/book" in r.url and "confirmedQuote" in (r.request.post_data or ""),timeout=30000) as ready_response:
+        cashier_tab.locator("#book-submit").click()
+    assert ready_response.value.status==200
+    assert ready_response.value.json()["invoiceNumber"].startswith("IBD-S-")
+    goto("/inventory")
+    ready_balance=page.locator("tr[data-stock-balance]").filter(has_text="Ready garment")
+    expect(ready_balance.locator("td").nth(3)).to_have_text("2 PCS")
+    expect(ready_balance.locator("td").nth(4)).to_have_text("1 PCS")
+    print("PASS: ready-made POS browser rejects overselling, books without tailor and deducts stock")
+
     assert not errors, errors
     admin_ctx.close()
     tailor_ctx.close()
