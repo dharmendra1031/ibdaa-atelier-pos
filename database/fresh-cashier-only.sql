@@ -1512,11 +1512,11 @@ END;';
  END;
  IF OBJECT_ID(N'dbo.PurchaseLines',N'U') IS NULL
  BEGIN
- CREATE TABLE dbo.PurchaseLines(PurchaseId int NOT NULL REFERENCES dbo.Purchases(PurchaseId),LineNo int NOT NULL,MaterialId int NULL REFERENCES dbo.Materials(MaterialId),ProductId int NULL REFERENCES dbo.Products(ProductId),SizeId int NULL,ColourId int NULL,BaseUnitId int NULL REFERENCES dbo.Units(UnitId),TrackingType tinyint NOT NULL,
+ CREATE TABLE dbo.PurchaseLines(PurchaseId int NOT NULL REFERENCES dbo.Purchases(PurchaseId),[LineNo] int NOT NULL,MaterialId int NULL REFERENCES dbo.Materials(MaterialId),ProductId int NULL REFERENCES dbo.Products(ProductId),SizeId int NULL,ColourId int NULL,BaseUnitId int NULL REFERENCES dbo.Units(UnitId),TrackingType tinyint NOT NULL,
  Quantity decimal(18,3) NOT NULL,UnitPrice decimal(18,6) NOT NULL,ItemName nvarchar(200) NOT NULL,UnitCode varchar(12) NOT NULL,SizeName nvarchar(50) NULL,ColourName nvarchar(200) NULL,LineKwd decimal(18,3) NOT NULL,
- CONSTRAINT PK_PurchaseLines PRIMARY KEY(PurchaseId,LineNo),CONSTRAINT FK_PurchaseLines_Size FOREIGN KEY(ProductId,SizeId) REFERENCES dbo.ProductSizes(ProductId,SizeId),CONSTRAINT FK_PurchaseLines_Colour FOREIGN KEY(ProductId,ColourId) REFERENCES dbo.ProductColours(ProductId,ColourId),
+ CONSTRAINT PK_PurchaseLines PRIMARY KEY(PurchaseId,[LineNo]),CONSTRAINT FK_PurchaseLines_Size FOREIGN KEY(ProductId,SizeId) REFERENCES dbo.ProductSizes(ProductId,SizeId),CONSTRAINT FK_PurchaseLines_Colour FOREIGN KEY(ProductId,ColourId) REFERENCES dbo.ProductColours(ProductId,ColourId),
  CONSTRAINT CK_PurchaseLines_Identity CHECK((MaterialId IS NOT NULL AND ProductId IS NULL AND SizeId IS NULL AND ColourId IS NULL AND BaseUnitId IS NOT NULL) OR (MaterialId IS NULL AND ProductId IS NOT NULL AND BaseUnitId IS NULL AND TrackingType=1 AND UnitCode='PCS' AND Quantity=ROUND(Quantity,0))),
- CONSTRAINT CK_PurchaseLines_Amounts CHECK(LineNo>0 AND TrackingType IN(1,2) AND Quantity>0 AND UnitPrice>0 AND LineKwd>=0));
+ CONSTRAINT CK_PurchaseLines_Amounts CHECK([LineNo]>0 AND TrackingType IN(1,2) AND Quantity>0 AND UnitPrice>0 AND LineKwd>=0));
  END;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPurchaseDrafts @actor int,@version int,@id int=NULL,@before int=NULL AS
 BEGIN
@@ -1526,7 +1526,7 @@ BEGIN
  SELECT TOP(26) PurchaseId,PurchaseDate,SupplierId,SupplierName,InvoiceReference,PurchaseKind,Currency,ExchangeRate,AgentFeeKwd,ShippingKwd,OtherKwd,Notes,Status,TotalKwd,CONVERT(binary(8),RowVersion)
  FROM dbo.Purchases WHERE (@id IS NULL OR PurchaseId=@id) AND (@before IS NULL OR PurchaseId<@before) ORDER BY PurchaseId DESC;
  IF @id IS NOT NULL
- SELECT MaterialId,ProductId,SizeId,ColourId,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName FROM dbo.PurchaseLines WHERE PurchaseId=@id ORDER BY LineNo;
+ SELECT MaterialId,ProductId,SizeId,ColourId,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName FROM dbo.PurchaseLines WHERE PurchaseId=@id ORDER BY [LineNo];
 END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPurchaseReferences @actor int,@version int AS
 BEGIN
@@ -1554,7 +1554,7 @@ BEGIN
  DECLARE @supplierName nvarchar(120);
  SELECT @supplierName=Name FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND IsActive=1;
  IF @supplierName IS NULL THROW 53964,''Supplier unavailable'',1;
- DECLARE @input TABLE(LineNo int PRIMARY KEY,MaterialId int NULL,ProductId int NULL,SizeId int NULL,ColourId int NULL,Quantity decimal(28,9) NULL,UnitPrice decimal(28,9) NULL);
+ DECLARE @input TABLE([LineNo] int PRIMARY KEY,MaterialId int NULL,ProductId int NULL,SizeId int NULL,ColourId int NULL,Quantity decimal(28,9) NULL,UnitPrice decimal(28,9) NULL);
  INSERT @input SELECT CONVERT(int,j.[key])+1,x.materialId,x.productId,x.sizeId,x.colourId,x.quantity,x.unitPrice FROM OPENJSON(@lines) j
  CROSS APPLY OPENJSON(j.value) WITH(materialId int,productId int,sizeId int,colourId int,quantity decimal(28,9),unitPrice decimal(28,9)) x;
  IF (SELECT COUNT(*) FROM @input) NOT BETWEEN 1 AND 200 OR EXISTS(SELECT 1 FROM @input WHERE
@@ -1586,8 +1586,8 @@ BEGIN
  UPDATE dbo.Purchases SET PurchaseDate=@date,SupplierId=@supplier,SupplierName=@supplierName,InvoiceReference=@invoice,PurchaseKind=@kind,Currency=@currency,ExchangeRate=@rate,AgentFeeKwd=@agent,ShippingKwd=@shipping,OtherKwd=@other,Notes=@notes,TotalKwd=@total WHERE PurchaseId=@id;
  DELETE FROM dbo.PurchaseLines WHERE PurchaseId=@id;
  END;
- INSERT dbo.PurchaseLines(PurchaseId,LineNo,MaterialId,ProductId,SizeId,ColourId,BaseUnitId,TrackingType,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName,LineKwd)
- SELECT @id,l.LineNo,l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.BaseUnitId,COALESCE(m.TrackingType,1),l.Quantity,l.UnitPrice,COALESCE(m.Name,p.Name),COALESCE(u.UnitCode,''PCS''),s.Name,COALESCE(cl.Name,mc.Name),
+ INSERT dbo.PurchaseLines(PurchaseId,[LineNo],MaterialId,ProductId,SizeId,ColourId,BaseUnitId,TrackingType,Quantity,UnitPrice,ItemName,UnitCode,SizeName,ColourName,LineKwd)
+ SELECT @id,l.[LineNo],l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.BaseUnitId,COALESCE(m.TrackingType,1),l.Quantity,l.UnitPrice,COALESCE(m.Name,p.Name),COALESCE(u.UnitCode,''PCS''),s.Name,COALESCE(cl.Name,mc.Name),
  CONVERT(decimal(18,3),ROUND(CONVERT(decimal(10,3),l.Quantity)*CONVERT(decimal(13,6),l.UnitPrice)*CONVERT(decimal(13,8),@rate),3))
  FROM @input l LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Units u ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.Products p ON p.ProductId=l.ProductId LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId LEFT JOIN dbo.Colours mc ON mc.ColourId=m.ColourId;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks) VALUES(@actor,CASE WHEN @created=1 THEN 199 ELSE 200 END,24,@id,CASE WHEN @created=1 THEN N''Purchase.DraftCreate'' ELSE N''Purchase.DraftUpdate'' END);
