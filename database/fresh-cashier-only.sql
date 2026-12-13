@@ -887,6 +887,14 @@ BEGIN
  JOIN dbo.TailorSkills s ON s.CategoryId=i.CategoryId AND s.IsActive=1 JOIN dbo.Users u ON u.UserId=s.TailorId
  WHERE @role IN(1,2) AND (@mask&65)=65 AND i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
  AND i.ProductionStatus IN(1,2) AND i.AssignedTailorId<>u.UserId AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 ORDER BY u.Name,u.UserId;
+ -- Quantity-only projection for the same authorized job; never expose purchase or material costs.
+ SELECT s.ItemName,s.UnitCode,CONVERT(decimal(28,3),SUM(x.Taken)),CONVERT(decimal(28,3),SUM(x.Returned)),CONVERT(decimal(28,3),SUM(x.Consumed)),CONVERT(decimal(28,3),SUM(x.Wasted))
+ FROM dbo.MaterialUsage x
+ JOIN dbo.OrderItems i ON i.OrderItemId=x.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ JOIN dbo.FreshMaterialSources s ON (s.SourceKind=1 AND s.SourceId=x.StockMovementId) OR (s.SourceKind=2 AND s.SourceId=x.OpeningStockId)
+ WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND o.OrderStatus<>7
+ AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor)
+ GROUP BY s.MaterialId,s.ItemName,s.UnitCode ORDER BY s.ItemName,s.MaterialId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshUpdateTailorJob @actor int,@version int,@item bigint,@expected binary(8),@next tinyint

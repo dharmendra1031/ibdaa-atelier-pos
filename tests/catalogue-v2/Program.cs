@@ -405,6 +405,9 @@ await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,Gui
 await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,Guid.NewGuid(),pickupJob.Id,1,usageSource.Id,1m,0m,0.5m,null,ct),"Waste requires reason");
 await Reject<UnauthorizedAccessException>(()=>purchaseSvc.MaterialUsageAsync(currentTailor,pickupJob.Id,null,ct),"Material costs inaccessible to tailor");
 await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,usageKey,pickupJob.Id,1,usageSource.Id,6m,1m,0.5m,"CI cutting waste",ct),"Changed material usage retry rejected");
+var usageCard=await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct);
+Check(usageCard.ItemFinancials is null&&usageCard.MaterialQuantities?.Single() is {Taken:5m,Returned:1m,Consumed:3.5m,Wasted:0.5m},"Assigned tailor job card exposes quantities but no financial data");
+Check((await pickupJobs.ReadAsync(currentTailor,null,null,ct)).MaterialQuantities?.Count==0,"Job list does not expose material usage from individual cards");
 await pickupJobs.QualityCheckAsync(actor,pickupJob.Id,pickupJob.Version,true,null,ct);
 Check(await pos.HandoverAsync(actor,booking.Id,ct)==booking.InvoiceNumber,"V2 paid and QC-approved tailoring pickup");
 Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTotal,"V2 dashboard matches actual payment");

@@ -704,6 +704,30 @@ with sync_playwright() as pw:
         tailor_tab.locator("form[data-production-update] button").click()
         expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", str(stage))
         expect(tailor_tab.locator("dialog[open]")).to_have_count(0)
+    # Actual usage is entered by the owner on the existing QC-pending job.
+    assert page.goto(job_url).status==200
+    page.get_by_role("link",name="Material usage",exact=True).click()
+    usage_url=page.url
+    source=page.locator("#usage-source")
+    source.select_option(source.locator("option").filter(has_text="CI fabric piece revised").first.get_attribute("value"))
+    page.locator("#usage-taken").fill("2")
+    page.locator("#usage-returned").fill("0.5")
+    page.locator("#usage-wasted").fill("0.25")
+    expect(page.locator("[data-usage-consumed]")).to_have_text("1.25")
+    expect(page.locator("#usage-notes")).to_have_attribute("required","")
+    page.locator("#usage-notes").fill("CI browser cutting waste")
+    page.get_by_role("button",name="Save actual usage",exact=True).click()
+    expect(page.locator("[data-material-usage-row]").filter(has_text="CI browser cutting waste")).to_contain_text("1.25 MTR")
+    expect(page.locator("[data-material-usage-row]").filter(has_text="CI browser cutting waste")).to_contain_text("0.579")
+    assert tailor_ctx.request.get(usage_url,max_redirects=0).status==403
+    assert cashier_ctx.request.get(usage_url,max_redirects=0).status==403
+    assert tailor_tab.goto(job_url).status==200
+    quantity_section=tailor_tab.locator("[data-job-material-quantities]")
+    expect(quantity_section).to_contain_text("1.25 MTR")
+    expect(quantity_section).to_contain_text("0.25 MTR")
+    expect(quantity_section).not_to_contain_text("0.579")
+    expect(tailor_tab.get_by_role("link",name="Material usage",exact=True)).to_have_count(0)
+    print("PASS: owner material usage browser and assigned tailor quantity-only job card")
     expect(tailor_tab.locator("form[data-qc]")).to_have_count(0)
     expect(tailor_tab.locator("[data-labour-cost]")).to_have_count(0)
     assert tailor_ctx.request.get(BASE + "/pos", max_redirects=0).status == 403

@@ -60,6 +60,14 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 @if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanManage(materialViewer)){
  <div class="d-print-none mb-3"><a asp-controller="Purchases" asp-action="Usage" asp-route-item="@r.Id" class="btn btn-outline-primary">@(ar?"استهلاك المواد":"Material usage")</a></div>
 }
+@if(Model.MaterialQuantities is {Count:>0} usage){
+<section class="border rounded p-3 mb-3" data-job-material-quantities>
+<h2 class="h5">@(ar?"كميات المواد":"Material quantities")</h2>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المأخوذ":"Taken")</th><th>@(ar?"المرتجع":"Returned")</th><th>@(ar?"المستهلك":"Consumed")</th><th>@(ar?"الهدر":"Waste")</th></tr></thead><tbody>
+@foreach(var x in usage){<tr><td>@x.Name</td><td dir="ltr">@x.Taken.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Returned.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Consumed.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Wasted.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
+</tbody></table></div>
+</section>
+}
 <p data-production-status="@r.Status"><strong>@(ar?"الحالة":"Status"): @Stage(r.Status)</strong></p>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">
