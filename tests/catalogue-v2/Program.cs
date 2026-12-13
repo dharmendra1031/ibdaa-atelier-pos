@@ -1108,6 +1108,29 @@ await using(var db=new SqlConnection(bootstrap))
 }
 Console.WriteLine("V2 READY-MADE STOCK ACCEPTANCE PASS");
 
+// Opening balances are stock, not purchases or supplier obligations.
+var openingMaterial=await matSvc.SaveAsync(actor,new FreshMaterialForm{Name="CI opening fabric",CategoryId=matCatId,BaseUnitId=matMeterId,TrackingType=2},ct);
+var openingWholeMaterial=await matSvc.SaveAsync(actor,new FreshMaterialForm{Name="CI opening buttons",CategoryId=matCatId,BaseUnitId=matPieceId},ct);
+var openingKey=Guid.NewGuid();
+var openingId=await purchaseSvc.SaveOpeningStockAsync(actor,openingKey,openingMaterial,null,null,null,12.5m,25m,"CI first fabric",ct);
+Check(await purchaseSvc.SaveOpeningStockAsync(actor,openingKey,openingMaterial,null,null,null,12.5m,25m,"CI first fabric",ct)==openingId,"Opening stock retry returns the original receipt");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveOpeningStockAsync(actor,openingKey,openingMaterial,null,null,null,13m,25m,"CI first fabric",ct),"Opening stock retry rejects changed quantity");
+await purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),openingMaterial,null,null,null,7.25m,14.5m,"CI second fabric",ct);
+await Reject<ArgumentException>(()=>purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),openingWholeMaterial,null,null,null,1.5m,2m,null,ct),"Opening stock respects unit precision");
+await purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),openingWholeMaterial,null,null,null,20m,4m,null,ct);
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),openingWholeMaterial,null,null,null,20m,4m,null,ct),"One opening balance for quantity-tracked material");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),matId,null,null,null,1m,1m,null,ct),"Opening stock after purchase blocked");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.SaveOpeningStockAsync(actor with {Role=FreshRole.Admin},Guid.NewGuid(),openingMaterial,null,null,null,1m,1m,null,ct),"Opening stock owner-only");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.OpeningStockAsync(actor with {AuthVersion=2},null,ct),"Opening stock stale SQL identity rejected");
+await purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),null,legacyId,null,null,5m,10m,null,ct);
+Check((await pos.PosItemAsync(actor,legacyId,null,ct))?.Product.Id==legacyId,"Opening ready-made stock available at POS");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveOpeningStockAsync(actor,Guid.NewGuid(),null,legacyId,null,null,5m,10m,null,ct),"Duplicate ready-made opening variant rejected");
+var openingSummary=(await purchaseSvc.StockAsync(actor,null,null,ct)).Balances;
+Check(openingSummary.Single(x=>x.MaterialId==openingMaterial).AvailableQuantity==19.75m&&openingSummary.Single(x=>x.MaterialId==openingMaterial).ValueKwd==39.5m,"Opening fabric pieces included in available stock");
+Check(openingSummary.Single(x=>x.ProductId==legacyId).AvailableQuantity==5m,"Opening ready-made balance shown");
+Check((await purchaseSvc.OpeningStockAsync(actor,null,ct)).Rows.Count==4,"Opening history retains each piece and quantity balance");
+Console.WriteLine("V2 OPENING STOCK ACCEPTANCE PASS");
+
 // Dedicated last order for the four management actions in the real browser.
 var browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:false);

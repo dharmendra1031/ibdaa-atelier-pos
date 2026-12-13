@@ -18,7 +18,7 @@ IF DATABASEPROPERTYEX(N'IbdaaCatalogueV2_Restore',N'Status')<>N'ONLINE' OR DB_ID
 DBCC CHECKDB(N'IbdaaCatalogueV2_Restore') WITH NO_INFOMSGS, ALL_ERRORMSGS;
 GO
 DECLARE @schema sysname,@table sysname,@sql nvarchar(max),@source bigint,@restored bigint,@checked int=0;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>33 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>34 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
  (SELECT COUNT(*) FROM IbdaaCatalogueV2_Restore.sys.tables WHERE is_ms_shipped=0)
  THROW 53905,'Restored table count differs',1;
 DECLARE table_scan CURSOR LOCAL FAST_FORWARD FOR SELECT SCHEMA_NAME(schema_id),name FROM sys.tables WHERE is_ms_shipped=0;
@@ -61,6 +61,7 @@ IF EXISTS(SELECT MaterialCategoryId,CategoryCode,Name,NameAr,IsActive FROM dbo.M
 IF EXISTS(SELECT MaterialId,Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive FROM dbo.Materials EXCEPT SELECT MaterialId,Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive FROM IbdaaCatalogueV2_Restore.dbo.Materials) THROW 53917,'Restored materials differ',1;
 IF EXISTS(SELECT PurchaseId,SupplierId,InvoiceReference,Status,TotalKwd FROM dbo.Purchases EXCEPT SELECT PurchaseId,SupplierId,InvoiceReference,Status,TotalKwd FROM IbdaaCatalogueV2_Restore.dbo.Purchases) THROW 53918,'Restored purchases differ',1;
 IF EXISTS(SELECT PurchaseId,[LineNo],MaterialId,ProductId,SizeId,ColourId,Quantity,UnitPrice,LineKwd FROM dbo.PurchaseLines EXCEPT SELECT PurchaseId,[LineNo],MaterialId,ProductId,SizeId,ColourId,Quantity,UnitPrice,LineKwd FROM IbdaaCatalogueV2_Restore.dbo.PurchaseLines) THROW 53919,'Restored purchase lines differ',1;
+IF EXISTS(SELECT OpeningStockId,RequestKey,MaterialId,ProductId,SizeId,ColourId,Quantity,ValueKwd,CreatedBy,CreatedAtUtc FROM dbo.OpeningStock EXCEPT SELECT OpeningStockId,RequestKey,MaterialId,ProductId,SizeId,ColourId,Quantity,ValueKwd,CreatedBy,CreatedAtUtc FROM IbdaaCatalogueV2_Restore.dbo.OpeningStock) THROW 53920,'Restored opening stock differs',1;
 IF EXISTS(SELECT StockMovementId,PurchaseId,[LineNo],Quantity,ValueKwd,CreatedBy,CreatedAtUtc FROM dbo.StockMovements EXCEPT SELECT StockMovementId,PurchaseId,[LineNo],Quantity,ValueKwd,CreatedBy,CreatedAtUtc FROM IbdaaCatalogueV2_Restore.dbo.StockMovements) THROW 53920,'Restored stock receipts differ',1;
 PRINT CONCAT('BACKUP RESTORE PASS: actual separate database, checksum, CHECKDB, ',@checked,' tables, financial ledger, order status and reservations.');
 -- Leave the isolated restore available for the published application test. The CI container is removed on exit.

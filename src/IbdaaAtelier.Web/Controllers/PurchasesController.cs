@@ -49,6 +49,28 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.StockAsync(Actor(),purchase,before,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}catch(ArgumentException){return BadRequest();}
     }
+    [HttpGet("/inventory/opening")]
+    public async Task<IActionResult> Opening(long? before,CancellationToken ct)
+    {
+        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.OpeningStockAsync(Actor(),before,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost("/inventory/opening"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Opening(Guid request,string item,int? size,int? colour,string quantity,string value,string? notes,CancellationToken ct)
+    {
+        try
+        {
+            var actor=Actor();
+            if(!ModelState.IsValid||string.IsNullOrEmpty(item)||item.Length<3||item[1]!=':'||item[0] is not ('m' or 'p')||!int.TryParse(item[2..],out var id)||id<=0||
+                !decimal.TryParse(quantity,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var q)||!decimal.TryParse(value,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var v))throw new ArgumentException();
+            await purchases.SaveOpeningStockAsync(actor,request,item[0]=='m'?id:null,item[0]=='p'?id:null,size,colour,q,v,notes,ct);
+            TempData["OpeningSuccess"]=T("Opening stock saved.","تم حفظ المخزون الافتتاحي.");return RedirectToAction(nameof(Opening));
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPurchaseConflictException){TempData["OpeningError"]=T("Opening stock already exists, activity has started, or request changed. Review inventory.","المخزون الافتتاحي موجود أو بدأت الحركة أو تغير الطلب. راجع المخزون.");}
+        catch(ArgumentException){TempData["OpeningError"]=T("Check item, variant, quantity and total value.","تحقق من الصنف والخيارات والكمية والقيمة الإجمالية.");}
+        return RedirectToAction(nameof(Opening));
+    }
     [HttpPost("/purchases/post"),ValidateAntiForgeryToken]
     public async Task<IActionResult> Post(int id,string version,CancellationToken ct)
     {

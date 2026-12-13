@@ -1132,6 +1132,19 @@ with sync_playwright() as pw:
     expect(ready_balance.locator("td").nth(3)).to_have_text("2 PCS")
     expect(ready_balance.locator("td").nth(4)).to_have_text("1 PCS")
     print("PASS: ready-made POS browser rejects overselling, books without tailor and deducts stock")
+    goto("/inventory/opening")
+    page.locator("#opening-item").select_option(label=page.locator("#opening-item option").filter(has_text="CI opening fabric").inner_text())
+    expect(page.locator("#opening-quantity")).to_have_attribute("step","0.001")
+    page.locator("#opening-quantity").fill("2.5")
+    page.locator("#opening-value").fill("5.000")
+    page.locator("#opening-notes").fill("Browser opening piece")
+    page.get_by_role("button",name="Save opening stock",exact=True).click()
+    expect(page.locator("[data-opening-row]").filter(has_text="Browser opening piece")).to_contain_text("2.5 MTR")
+    goto("/inventory")
+    expect(page.locator("[data-stock-balance]").filter(has_text="CI opening fabric")).to_contain_text("22.25 MTR")
+    for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
+        assert restricted.request.get(BASE+"/inventory/opening",max_redirects=0).status==403
+    print("PASS: opening stock browser adds physical fabric piece and updates balance")
 
     assert not errors, errors
     admin_ctx.close()

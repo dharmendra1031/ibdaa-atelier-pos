@@ -1693,12 +1693,82 @@ BEGIN
  IF @@ROWCOUNT<>1 THROW 53963,''Draft changed'',1;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks) VALUES(@actor,202,24,@id,1,3,N''Purchase.Post'');
 END;';
+ IF OBJECT_ID(N'dbo.OpeningStock',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.OpeningStock(
+ OpeningStockId bigint IDENTITY(1,1) PRIMARY KEY,RequestKey uniqueidentifier NOT NULL UNIQUE,
+ MaterialId int NULL REFERENCES dbo.Materials(MaterialId),ProductId int NULL REFERENCES dbo.Products(ProductId),SizeId int NULL,ColourId int NULL,BaseUnitId int NULL REFERENCES dbo.Units(UnitId),
+ TrackingType tinyint NOT NULL,ItemName nvarchar(200) NOT NULL,UnitCode varchar(12) NOT NULL,SizeName nvarchar(100) NULL,ColourName nvarchar(200) NULL,
+ Quantity decimal(18,3) NOT NULL,ValueKwd decimal(18,3) NOT NULL,Notes nvarchar(300) NULL,CreatedBy int NOT NULL REFERENCES dbo.Users(UserId),CreatedAtUtc datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+ CONSTRAINT FK_OpeningStock_Size FOREIGN KEY(ProductId,SizeId) REFERENCES dbo.ProductSizes(ProductId,SizeId),
+ CONSTRAINT FK_OpeningStock_Colour FOREIGN KEY(ProductId,ColourId) REFERENCES dbo.ProductColours(ProductId,ColourId),
+ CONSTRAINT CK_OpeningStock_Identity CHECK((MaterialId IS NOT NULL AND ProductId IS NULL AND SizeId IS NULL AND ColourId IS NULL AND BaseUnitId IS NOT NULL) OR (MaterialId IS NULL AND ProductId IS NOT NULL AND BaseUnitId IS NULL AND TrackingType=1 AND UnitCode='PCS' AND Quantity=ROUND(Quantity,0))),
+ CONSTRAINT CK_OpeningStock_Amounts CHECK(TrackingType IN(1,2) AND Quantity>0 AND ValueKwd>=0));
+ CREATE UNIQUE INDEX UX_OpeningStock_QuantityMaterial ON dbo.OpeningStock(MaterialId) WHERE MaterialId IS NOT NULL AND TrackingType=1;
+ CREATE UNIQUE INDEX UX_OpeningStock_ProductVariant ON dbo.OpeningStock(ProductId,SizeId,ColourId) WHERE ProductId IS NOT NULL;
+ CREATE INDEX IX_OpeningStock_Material ON dbo.OpeningStock(MaterialId,OpeningStockId);
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveOpeningStock @actor int,@version int,@request uniqueidentifier,@material int=NULL,@product int=NULL,@size int=NULL,@colour int=NULL,@quantity decimal(18,6),@value decimal(18,6),@notes nvarchar(300)=NULL AS
+BEGIN
+ SET NOCOUNT ON;SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ SET @notes=NULLIF(TRIM(@notes),N'''');
+ IF @request IS NULL OR @request=''00000000-0000-0000-0000-000000000000'' OR @quantity IS NULL OR @quantity<=0 OR @quantity>1000000 OR @quantity<>ROUND(@quantity,3) OR @value IS NULL OR @value<0 OR @value>1000000000 OR @value<>ROUND(@value,3)
+ OR (@material IS NULL AND @product IS NULL) OR (@material IS NOT NULL AND (@material<=0 OR @product IS NOT NULL OR @size IS NOT NULL OR @colour IS NOT NULL)) OR @product<=0 OR @size<=0 OR @colour<=0
+ THROW 53962,''Invalid opening stock'',1;
+ DECLARE @existing bigint,@name nvarchar(200),@unit varchar(12),@base int,@tracking tinyint,@places tinyint,@sizeName nvarchar(100),@colourName nvarchar(200);
+ SELECT @existing=OpeningStockId FROM dbo.OpeningStock WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@request;
+ IF @existing IS NOT NULL
+ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM dbo.OpeningStock WHERE OpeningStockId=@existing AND CreatedBy=@actor AND ISNULL(MaterialId,0)=ISNULL(@material,0) AND ISNULL(ProductId,0)=ISNULL(@product,0) AND ISNULL(SizeId,0)=ISNULL(@size,0) AND ISNULL(ColourId,0)=ISNULL(@colour,0) AND Quantity=@quantity AND ValueKwd=@value AND ISNULL(Notes,N'''')=ISNULL(@notes,N'''')) THROW 53963,''Opening stock request conflict'',1;
+ SELECT @existing;RETURN;
+ END;
+ IF @material IS NOT NULL
+ BEGIN
+ SELECT @name=m.Name,@base=m.BaseUnitId,@unit=u.UnitCode,@tracking=m.TrackingType,@places=u.DecimalPlaces
+ FROM dbo.Materials m WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Units u WITH(HOLDLOCK) ON u.UnitId=m.BaseUnitId JOIN dbo.MaterialCategories c WITH(HOLDLOCK) ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl WITH(HOLDLOCK) ON cl.ColourId=m.ColourId
+ WHERE m.MaterialId=@material AND m.IsActive=1 AND u.IsActive=1 AND c.IsActive=1 AND (m.ColourId IS NULL OR cl.IsActive=1);
+ IF @name IS NULL OR @quantity<>ROUND(@quantity,@places) THROW 53964,''Material unavailable or wrong precision'',1;
+ IF EXISTS(SELECT 1 FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo] WHERE l.MaterialId=@material)
+ OR (@tracking=1 AND EXISTS(SELECT 1 FROM dbo.OpeningStock WHERE MaterialId=@material)) THROW 53963,''Opening stock must precede purchases and may not be duplicated'',1;
+ END
+ ELSE
+ BEGIN
+ SELECT @name=p.Name,@unit=''PCS'',@tracking=1 FROM dbo.Products p WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Categories c WITH(HOLDLOCK) ON c.CategoryId=p.CategoryId WHERE p.ProductId=@product AND p.ProductType=1 AND p.IsActive=1 AND c.IsActive=1;
+ IF @name IS NULL OR @quantity<>ROUND(@quantity,0) THROW 53964,''Ready-made unavailable or wrong precision'',1;
+ IF EXISTS(SELECT 1 FROM dbo.Products p WHERE p.ProductId=@product AND ((@size IS NULL AND (p.RequireSize=1 OR EXISTS(SELECT 1 FROM dbo.ProductSizes ps WHERE ps.ProductId=p.ProductId AND ps.IsActive=1))) OR (@colour IS NULL AND (p.RequireColour=1 OR EXISTS(SELECT 1 FROM dbo.ProductColours pc WHERE pc.ProductId=p.ProductId AND pc.IsActive=1))))) THROW 53964,''Ready-made variant required'',1;
+ SELECT @sizeName=s.Name FROM dbo.ProductSizes ps WITH(HOLDLOCK) JOIN dbo.Sizes s WITH(HOLDLOCK) ON s.SizeId=ps.SizeId WHERE ps.ProductId=@product AND ps.SizeId=@size AND ps.IsActive=1 AND s.IsActive=1;
+ SELECT @colourName=c.Name FROM dbo.ProductColours pc WITH(HOLDLOCK) JOIN dbo.Colours c WITH(HOLDLOCK) ON c.ColourId=pc.ColourId WHERE pc.ProductId=@product AND pc.ColourId=@colour AND pc.IsActive=1 AND c.IsActive=1;
+ IF (@size IS NOT NULL AND @sizeName IS NULL) OR (@colour IS NOT NULL AND @colourName IS NULL) THROW 53964,''Ready-made variant unavailable'',1;
+ IF EXISTS(SELECT 1 FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo] WHERE l.ProductId=@product AND ISNULL(l.SizeId,0)=ISNULL(@size,0) AND ISNULL(l.ColourId,0)=ISNULL(@colour,0))
+ OR EXISTS(SELECT 1 FROM dbo.OrderItems i WHERE i.ProductId=@product AND ISNULL(i.SizeOptionId,0)=ISNULL(@size,0) AND ISNULL(i.ColorOptionId,0)=ISNULL(@colour,0))
+ OR EXISTS(SELECT 1 FROM dbo.OpeningStock WHERE ProductId=@product AND ISNULL(SizeId,0)=ISNULL(@size,0) AND ISNULL(ColourId,0)=ISNULL(@colour,0)) THROW 53963,''Opening stock must precede purchases and sales and may not be duplicated'',1;
+ END;
+ INSERT dbo.OpeningStock(RequestKey,MaterialId,ProductId,SizeId,ColourId,BaseUnitId,TrackingType,ItemName,UnitCode,SizeName,ColourName,Quantity,ValueKwd,Notes,CreatedBy)
+ VALUES(@request,@material,@product,@size,@colour,@base,@tracking,@name,@unit,@sizeName,@colourName,@quantity,@value,@notes,@actor);
+ SET @existing=SCOPE_IDENTITY();
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks) VALUES(@actor,203,25,@existing,N''Inventory.OpeningStock'');
+ SELECT @existing;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshOpeningStock @actor int,@version int,@before bigint=NULL AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131072)=131072 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Purchase cost access required'',1;
+ IF @before<=0 THROW 53962,''Invalid opening stock filter'',1;
+ SELECT TOP(26) OpeningStockId,ItemName,UnitCode,SizeName,ColourName,TrackingType,Quantity,ValueKwd,Notes,CreatedAtUtc
+ FROM dbo.OpeningStock WHERE @before IS NULL OR OpeningStockId<@before ORDER BY OpeningStockId DESC;
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.OpeningStock TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveOpeningStock TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshOpeningStock TO ibdaa_runtime_guard;
  EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.FreshReadyMadeStock AS
  SELECT ProductId,SizeId,ColourId,CONVERT(decimal(28,3),SUM(Quantity)) AS AvailableQuantity
  FROM (
  SELECT l.ProductId,l.SizeId,l.ColourId,CONVERT(decimal(28,3),sm.Quantity) AS Quantity
  FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo] JOIN dbo.Purchases p ON p.PurchaseId=l.PurchaseId
  WHERE l.ProductId IS NOT NULL AND p.Status=3
+ UNION ALL
+ SELECT ProductId,SizeId,ColourId,CONVERT(decimal(28,3),Quantity) FROM dbo.OpeningStock WHERE ProductId IS NOT NULL
  UNION ALL
  SELECT i.ProductId,i.SizeOptionId,i.ColorOptionId,-CONVERT(decimal(28,3),i.Quantity)
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.ProductType=1 AND o.OrderStatus<>7
@@ -1714,14 +1784,21 @@ BEGIN
  WHERE (@purchase IS NULL OR sm.PurchaseId=@purchase) AND (@before IS NULL OR sm.StockMovementId<@before)
  ORDER BY sm.StockMovementId DESC;
  IF @purchase IS NULL
+ BEGIN
+ ;WITH receipts AS (
+ SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,l.UnitCode,l.TrackingType,sm.Quantity,sm.ValueKwd FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo]
+ UNION ALL
+ SELECT MaterialId,ProductId,SizeId,ColourId,UnitCode,TrackingType,Quantity,ValueKwd FROM dbo.OpeningStock
+ )
  SELECT l.MaterialId,l.ProductId,l.SizeId,l.ColourId,COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.UnitCode,s.Name,cl.Name,l.TrackingType,
- CONVERT(decimal(28,3),SUM(sm.Quantity)),CONVERT(decimal(28,3),SUM(sm.ValueKwd)),CASE WHEN l.ProductId IS NULL THEN CONVERT(decimal(28,3),SUM(sm.Quantity)) ELSE COALESCE(MAX(ready.AvailableQuantity),CONVERT(decimal(28,3),0)) END
- FROM dbo.StockMovements sm JOIN dbo.PurchaseLines l ON l.PurchaseId=sm.PurchaseId AND l.[LineNo]=sm.[LineNo]
+ CONVERT(decimal(28,3),SUM(l.Quantity)),CONVERT(decimal(28,3),SUM(l.ValueKwd)),CASE WHEN l.ProductId IS NULL THEN CONVERT(decimal(28,3),SUM(l.Quantity)) ELSE COALESCE(MAX(ready.AvailableQuantity),CONVERT(decimal(28,3),0)) END
+ FROM receipts l
  LEFT JOIN dbo.Materials m ON m.MaterialId=l.MaterialId LEFT JOIN dbo.Products pr ON pr.ProductId=l.ProductId
  LEFT JOIN dbo.Sizes s ON s.SizeId=l.SizeId LEFT JOIN dbo.Colours cl ON cl.ColourId=l.ColourId
  LEFT JOIN dbo.FreshReadyMadeStock ready ON ready.ProductId=l.ProductId AND ISNULL(ready.SizeId,0)=ISNULL(l.SizeId,0) AND ISNULL(ready.ColourId,0)=ISNULL(l.ColourId,0)
  GROUP BY l.MaterialId,l.ProductId,l.SizeId,l.ColourId,m.Name,pr.Name,l.UnitCode,s.Name,cl.Name,l.TrackingType
  ORDER BY COALESCE(m.Name COLLATE DATABASE_DEFAULT,pr.Name COLLATE DATABASE_DEFAULT),l.MaterialId,l.ProductId,l.SizeId,l.ColourId;
+ END;
 END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.StockMovements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPostPurchase TO ibdaa_runtime_guard;

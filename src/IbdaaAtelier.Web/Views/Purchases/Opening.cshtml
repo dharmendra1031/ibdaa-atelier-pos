@@ -1,0 +1,35 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshOpeningStockPage
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ string T(string en,string arabic)=>ar?arabic:en;
+ string Q(decimal q)=>q.ToString("0.###",CultureInfo.InvariantCulture);
+ ViewData["Title"]=T("Opening stock","المخزون الافتتاحي");
+}
+<section class="card p-3" data-opening-stock data-ar="@(ar?"true":"false")">
+ <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"]</h1><a asp-action="Stock" class="btn btn-outline-secondary">@T("Inventory","المخزون")</a></div>
+ <p class="text-secondary">@T("Enter existing physical stock before the first purchase or sale. For individually tracked fabric, save each physical piece separately. Enter the total cost in KWD, not a unit price. Saving is final and does not create a supplier invoice or payment.","أدخل المخزون الفعلي قبل أول شراء أو بيع. احفظ كل قطعة قماش فردية على حدة. أدخل التكلفة الإجمالية بالدينار الكويتي وليس سعر الوحدة. الحفظ نهائي ولا ينشئ فاتورة مورد أو دفعة.")</p>
+ @if(TempData["OpeningError"] is string error){<p class="text-danger" role="alert">@error</p>}
+ @if(TempData["OpeningSuccess"] is string success){<p class="text-success" role="status">@success</p>}
+ <form method="post" asp-action="Opening" asp-antiforgery="true" data-opening-form>
+ <input type="hidden" name="request" value="@Model.RequestKey"/>
+ <div class="row g-3">
+ <div class="col-12 col-md-6"><label for="opening-item" class="form-label">@T("Item","الصنف")</label><select id="opening-item" name="item" class="form-select" required>
+ <option value="">@T("Select item","اختر الصنف")</option>
+ <optgroup label="@T("Materials","المواد")">@foreach(var m in Model.References.Materials){<option value="m:@m.Id" data-unit="@m.UnitCode" data-decimals="@m.DecimalPlaces">@m.Code — @m.Name (@m.UnitCode)</option>}</optgroup>
+ <optgroup label="@T("Ready-made","الجاهز")">@foreach(var p in Model.References.Products){<option value="p:@p.Id" data-unit="PCS" data-decimals="0">@p.Code — @p.Name</option>}</optgroup>
+ </select></div>
+ <div class="col-6 col-md-3" data-opening-size hidden><label for="opening-size" class="form-label">@T("Size","المقاس")</label><select id="opening-size" name="size" class="form-select" disabled><option value="">@T("Select size","اختر المقاس")</option>@foreach(var s in Model.References.Sizes){<option value="@s.Id" data-product="@s.ProductId" hidden>@s.Name</option>}</select></div>
+ <div class="col-6 col-md-3" data-opening-colour hidden><label for="opening-colour" class="form-label">@T("Colour","اللون")</label><select id="opening-colour" name="colour" class="form-select" disabled><option value="">@T("Select colour","اختر اللون")</option>@foreach(var c in Model.References.Colours){<option value="@c.Id" data-product="@c.ProductId" hidden>@c.Name</option>}</select></div>
+ <div class="col-6 col-md-3"><label for="opening-quantity" class="form-label">@T("Quantity / length","الكمية / الطول") <span data-opening-unit></span></label><input id="opening-quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" class="form-control" required/></div>
+ <div class="col-6 col-md-3"><label for="opening-value" class="form-label">@T("Total value (KWD)","القيمة الإجمالية (د.ك)")</label><input id="opening-value" name="value" type="number" min="0" max="1000000000" step="0.001" class="form-control" required/></div>
+ <div class="col-12 col-md-6"><label for="opening-notes" class="form-label">@T("Notes","ملاحظات")</label><input id="opening-notes" name="notes" maxlength="300" class="form-control"/></div>
+ </div><button type="submit" class="btn btn-primary mt-3" data-opening-save>@T("Save opening stock","حفظ المخزون الافتتاحي")</button>
+ </form>
+ <h2 class="h5 mt-4">@T("Opening stock history","سجل المخزون الافتتاحي")</h2>
+ <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Reference","المرجع")</th><th>@T("Date","التاريخ")</th><th>@T("Item","الصنف")</th><th>@T("Size / Colour","المقاس / اللون")</th><th>@T("Quantity","الكمية")</th><th>@T("Total value (KWD)","القيمة الإجمالية (د.ك)")</th><th>@T("Notes","ملاحظات")</th></tr></thead>
+ <tbody>@foreach(var x in Model.Rows){<tr data-opening-row="@x.Id"><td dir="ltr">OPN-@x.Id</td><td>@x.CreatedAtUtc.AddHours(3).ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</td><td>@x.ItemName</td><td>@x.SizeName @x.ColourName</td><td dir="ltr">@Q(x.Quantity) @x.UnitCode</td><td dir="ltr">@x.ValueKwd.ToString("0.000",CultureInfo.InvariantCulture)</td><td>@x.Notes</td></tr>}</tbody></table></div>
+ @if(Model.Rows.Count==0){<p>@T("No opening stock.","لا يوجد مخزون افتتاحي.")</p>}
+ @if(Model.NextBefore.HasValue){<a asp-action="Opening" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}
+</section>
+<script src="~/js/opening-stock.js" asp-append-version="true"></script>

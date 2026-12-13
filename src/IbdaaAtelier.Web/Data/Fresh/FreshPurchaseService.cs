@@ -15,6 +15,8 @@ public sealed record FreshPurchasePage(IReadOnlyList<FreshPurchaseDraft> Rows,in
 public sealed record FreshStockReceipt(long Id,int PurchaseId,int LineNumber,string InvoiceReference,DateOnly PurchaseDate,int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd);
 public sealed record FreshStockBalance(int? MaterialId,int? ProductId,int? SizeId,int? ColourId,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd,decimal AvailableQuantity);
 public sealed record FreshStockPage(int? PurchaseId,long? NextBefore,IReadOnlyList<FreshStockReceipt> Rows,IReadOnlyList<FreshStockBalance> Balances);
+public sealed record FreshOpeningStockRow(long Id,string ItemName,string UnitCode,string? SizeName,string? ColourName,byte TrackingType,decimal Quantity,decimal ValueKwd,string? Notes,DateTime CreatedAtUtc);
+public sealed record FreshOpeningStockPage(FreshPurchaseReferences References,IReadOnlyList<FreshOpeningStockRow> Rows,long? NextBefore,Guid RequestKey);
 public sealed class FreshPurchaseConflictException:Exception { }
 public sealed class FreshPurchaseDuplicateException:Exception { }
 
@@ -122,6 +124,36 @@ public sealed class FreshPurchaseService
         }
         catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53962){throw new ArgumentException("Invalid stock filter.");}
+    }
+    public async Task<FreshOpeningStockPage> OpeningStockAsync(FreshAuthIdentity actor,long? before,CancellationToken ct,Guid? request=null)
+    {
+        Guard(actor);if(before is <=0)throw new ArgumentException("Invalid opening filter.");
+        var refs=await ReferencesAsync(actor,ct);
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var c=new SqlCommand("dbo.FreshOpeningStock",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@before",SqlDbType.BigInt,before);
+        try
+        {
+            var rows=new List<FreshOpeningStockRow>();
+            await using(var rd=await c.ExecuteReaderAsync(ct))
+                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.IsDBNull(4)?null:rd.GetString(4),rd.GetByte(5),rd.GetDecimal(6),rd.GetDecimal(7),rd.IsDBNull(8)?null:rd.GetString(8),rd.GetDateTime(9)));
+            await tx.CommitAsync(ct);return new(refs,rows.Take(25).ToArray(),rows.Count>25?rows[24].Id:null,request??Guid.NewGuid());
+        }
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+    }
+    public async Task<long> SaveOpeningStockAsync(FreshAuthIdentity actor,Guid key,int? material,int? product,int? size,int? colour,decimal quantity,decimal value,string? notes,CancellationToken ct)
+    {
+        Guard(actor);
+        if(key==Guid.Empty||(material.HasValue==product.HasValue)||material is <=0||product is <=0||size is <=0||colour is <=0||(material.HasValue&&(size.HasValue||colour.HasValue))||
+            quantity<=0||quantity>1000000||decimal.Round(quantity,3)!=quantity||value<0||value>1000000000||decimal.Round(value,3)!=value||notes?.Length>300)throw new ArgumentException("Invalid opening stock.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await using var c=new SqlCommand("dbo.FreshSaveOpeningStock",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@request",SqlDbType.UniqueIdentifier,key);Param(c,"@material",SqlDbType.Int,material);Param(c,"@product",SqlDbType.Int,product);
+        Param(c,"@size",SqlDbType.Int,size);Param(c,"@colour",SqlDbType.Int,colour);Number(c,"@quantity",quantity,6);Number(c,"@value",value,6);Param(c,"@notes",SqlDbType.NVarChar,notes,300);
+        try{var id=(long)(await c.ExecuteScalarAsync(ct))!;await tx.CommitAsync(ct);return id;}
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid opening quantity, cost or variant.");}
+        catch(SqlException ex) when(ex.Number is 53963 or 2601 or 2627 or 1205){throw new FreshPurchaseConflictException();}
     }
     public async Task CancelAsync(FreshAuthIdentity actor,int id,string version,CancellationToken ct)
     {
