@@ -20,6 +20,8 @@ public sealed record FreshOpeningStockPage(FreshPurchaseReferences References,IR
 public sealed record FreshMaterialSource(byte Kind,long Id,string Name,string Unit,byte TrackingType,decimal Available,byte DecimalPlaces);
 public sealed record FreshMaterialUsageRow(long Id,byte Kind,long SourceId,string Name,string Unit,decimal Taken,decimal Returned,decimal Wasted,decimal Consumed,decimal CostKwd,string? Notes,DateTime CreatedAtUtc);
 public sealed record FreshMaterialUsagePage(long Item,string Invoice,string ProductName,byte Stage,byte OrderStatus,IReadOnlyList<FreshMaterialSource> Sources,IReadOnlyList<FreshMaterialUsageRow> Rows,long? NextBefore,Guid Key);
+public sealed record FreshMaterialRequirement(int MaterialId,string Name,string Unit,decimal Quantity);
+public sealed record FreshMaterialRequirementsPage(int ProductId,string ProductName,string Version,IReadOnlyList<FreshMaterialRequirement> Rows,IReadOnlyList<FreshPurchaseMaterial> Materials);
 public sealed class FreshPurchaseConflictException:Exception { }
 public sealed class FreshPurchaseDuplicateException:Exception { }
 
@@ -190,6 +192,41 @@ public sealed class FreshPurchaseService
         catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid job, stock or material quantities.");}
         catch(SqlException ex) when(ex.Number is 53963 or 2601 or 2627 or 1205){throw new FreshPurchaseConflictException();}
+    }
+    public static bool CanManageRequirements(FreshAuthIdentity actor)=>CanManage(actor)&&FreshAuthorization.Can(actor,FreshPermission.ManageCatalog);
+    public async Task<FreshMaterialRequirementsPage> RequirementsAsync(FreshAuthIdentity actor,int product,CancellationToken ct)
+    {
+        if(!CanManageRequirements(actor))throw new UnauthorizedAccessException();
+        if(product<=0)throw new ArgumentException("Invalid product.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        await using var c=new SqlCommand("dbo.FreshProductMaterialRequirements",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@product",SqlDbType.Int,product);
+        try
+        {
+            string name,version;var rows=new List<FreshMaterialRequirement>();var materials=new List<FreshPurchaseMaterial>();
+            await using(var rd=await c.ExecuteReaderAsync(ct))
+            {
+                if(!await rd.ReadAsync(ct))throw new KeyNotFoundException();
+                name=rd.GetString(0);version=Convert.ToHexString(rd.GetFieldValue<byte[]>(1));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetDecimal(3)));
+                if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))materials.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetByte(4),rd.GetByte(5)));
+            }
+            await tx.CommitAsync(ct);return new(product,name,version,rows,materials);
+        }
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+    }
+    public async Task SaveRequirementAsync(FreshAuthIdentity actor,int product,string version,int material,decimal quantity,CancellationToken ct)
+    {
+        if(!CanManageRequirements(actor))throw new UnauthorizedAccessException();
+        if(product<=0||material<=0||quantity<0||quantity>1000000||decimal.Round(quantity,3)!=quantity)throw new ArgumentException("Invalid requirement.");
+        var expected=Version(product,version);
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var c=new SqlCommand("dbo.FreshSaveProductMaterialRequirement",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(c,actor);Param(c,"@product",SqlDbType.Int,product);Param(c,"@expected",SqlDbType.Binary,expected,8);Param(c,"@material",SqlDbType.Int,material);Number(c,"@quantity",quantity,6);
+        try{await c.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);}
+        catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid material or quantity.");}
+        catch(SqlException ex) when(ex.Number is 53963 or 1205){throw new FreshPurchaseConflictException();}
     }
     public async Task CancelAsync(FreshAuthIdentity actor,int id,string version,CancellationToken ct)
     {

@@ -49,6 +49,27 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.StockAsync(Actor(),purchase,before,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}catch(ArgumentException){return BadRequest();}
     }
+    [HttpGet("/products/material-requirements")]
+    public async Task<IActionResult> Requirements(int product,CancellationToken ct)
+    {
+        try{if(!ModelState.IsValid)return BadRequest();return View(await purchases.RequirementsAsync(Actor(),product,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}catch(KeyNotFoundException){return NotFound();}catch(ArgumentException){return BadRequest();}
+    }
+    [HttpPost("/products/material-requirements"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> Requirements(int product,string version,int material,string quantity,CancellationToken ct)
+    {
+        try
+        {
+            var actor=Actor();
+            if(!ModelState.IsValid||!decimal.TryParse(quantity,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var q))throw new ArgumentException();
+            await purchases.SaveRequirementAsync(actor,product,version,material,q,ct);
+            TempData["RequirementSuccess"]=T("Material requirement saved.","تم حفظ متطلبات المواد.");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPurchaseConflictException){TempData["RequirementError"]=T("Product changed. Reload and review.","تم تغيير المنتج. أعد التحميل والتحقق.");}
+        catch(ArgumentException){TempData["RequirementError"]=T("Check material and quantity precision.","تحقق من المادة ودقة الكمية.");}
+        return RedirectToAction(nameof(Requirements),new{product});
+    }
     [HttpGet("/inventory/usage")]
     public async Task<IActionResult> Usage(long item,long? before,CancellationToken ct)
     {

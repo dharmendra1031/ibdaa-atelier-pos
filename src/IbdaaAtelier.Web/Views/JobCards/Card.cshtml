@@ -60,6 +60,15 @@ else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==D
 @if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanManage(materialViewer)){
  <div class="d-print-none mb-3"><a asp-controller="Purchases" asp-action="Usage" asp-route-item="@r.Id" class="btn btn-outline-primary">@(ar?"استهلاك المواد":"Material usage")</a></div>
 }
+@if(Model.MaterialRequirements is {Count:>0} planned){
+<section class="border rounded p-3 mb-3" data-job-material-plan>
+<h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
+<p class="small text-secondary">@(ar?"كميات تقديرية عند الحجز، وليست خصماً من المخزون.":"Estimated quantities at booking, not a stock deduction.")</p>
+<table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"الكمية المخططة":"Planned quantity")</th></tr></thead><tbody>
+@foreach(var x in planned){<tr><td>@x.Name</td><td dir="ltr">@x.PlannedQuantity.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
+</tbody></table>
+</section>
+}
 @if(Model.MaterialQuantities is {Count:>0} usage){
 <section class="border rounded p-3 mb-3" data-job-material-quantities>
 <h2 class="h5">@(ar?"كميات المواد":"Material quantities")</h2>

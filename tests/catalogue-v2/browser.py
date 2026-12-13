@@ -717,7 +717,9 @@ with sync_playwright() as pw:
     expect(page.locator("#usage-notes")).to_have_attribute("required","")
     page.locator("#usage-notes").fill("CI browser cutting waste")
     page.get_by_role("button",name="Save actual usage",exact=True).click()
-    expect(page.locator("[data-material-usage-row]").filter(has_text="CI browser cutting waste")).to_contain_text("1.25 MTR")
+    saved_usage=page.locator("[data-material-usage-row]").filter(has_text="CI browser cutting waste")
+    expect(saved_usage.locator("td").nth(3)).to_have_text("1.25 MTR")
+    expect(saved_usage.locator("td").nth(4)).to_have_text("0.25 MTR")
     expect(page.locator("[data-material-usage-row]").filter(has_text="CI browser cutting waste")).to_contain_text("0.579")
     assert tailor_ctx.request.get(usage_url,max_redirects=0).status==403
     assert cashier_ctx.request.get(usage_url,max_redirects=0).status==403

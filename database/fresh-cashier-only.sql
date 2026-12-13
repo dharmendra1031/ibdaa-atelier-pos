@@ -256,6 +256,10 @@ BEGIN
    SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,COALESCE(p.DiscountPrice,p.RegularPrice),COALESCE(p.DiscountPrice,p.RegularPrice)*@qty,@tailor,@bestWork,@due,CASE WHEN p.ProductType=1 THEN 5 ELSE 1 END
    FROM dbo.Products p LEFT JOIN dbo.Sizes s ON s.SizeId=@size LEFT JOIN dbo.Colours c ON c.ColourId=@colour WHERE p.ProductId=@product;
    SET @item=SCOPE_IDENTITY();
+   IF @type IN(2,3)
+   INSERT dbo.OrderMaterialRequirements(OrderItemId,MaterialId,MaterialName,UnitCode,QuantityPerPiece,PlannedQuantity)
+   SELECT @item,r.MaterialId,m.Name,u.UnitCode,r.QuantityPerPiece,CONVERT(decimal(28,3),r.QuantityPerPiece*@qty)
+   FROM dbo.ProductMaterialRequirements r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId WHERE r.ProductId=@product;
    INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,InputType,NumericValue,TextValue)
    SELECT @item,m.MeasurementId,md.Name,md.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,v.method,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
    FROM @values v JOIN dbo.ProductMeasurements m ON m.MeasurementId=v.id AND m.ProductId=@product JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId WHERE v.n=@n;
@@ -895,6 +899,7 @@ BEGIN
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND o.OrderStatus<>7
  AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor)
  GROUP BY s.MaterialId,s.ItemName,s.UnitCode ORDER BY s.ItemName,s.MaterialId;
+ SELECT MaterialName,UnitCode,PlannedQuantity FROM dbo.OrderMaterialRequirements WHERE OrderItemId=@item ORDER BY MaterialName,MaterialId;
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshUpdateTailorJob @actor int,@version int,@item bigint,@expected binary(8),@next tinyint
@@ -1887,6 +1892,56 @@ END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.StockMovements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPostPurchase TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshStockReceipts TO ibdaa_runtime_guard;
+ IF OBJECT_ID(N'dbo.ProductMaterialRequirements',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.ProductMaterialRequirements(ProductId int NOT NULL REFERENCES dbo.Products(ProductId),MaterialId int NOT NULL REFERENCES dbo.Materials(MaterialId),QuantityPerPiece decimal(18,3) NOT NULL,
+ CONSTRAINT PK_ProductMaterialRequirements PRIMARY KEY(ProductId,MaterialId),
+ CONSTRAINT CK_ProductMaterialRequirements_Quantity CHECK(QuantityPerPiece>0 AND QuantityPerPiece<=1000000));
+ END;
+ IF OBJECT_ID(N'dbo.OrderMaterialRequirements',N'U') IS NULL
+ BEGIN
+ CREATE TABLE dbo.OrderMaterialRequirements(OrderItemId bigint NOT NULL REFERENCES dbo.OrderItems(OrderItemId),MaterialId int NOT NULL REFERENCES dbo.Materials(MaterialId),MaterialName nvarchar(120) NOT NULL,UnitCode varchar(12) NOT NULL,QuantityPerPiece decimal(18,3) NOT NULL,PlannedQuantity decimal(28,3) NOT NULL,
+ CONSTRAINT PK_OrderMaterialRequirements PRIMARY KEY(OrderItemId,MaterialId),
+ CONSTRAINT CK_OrderMaterialRequirements_Quantity CHECK(QuantityPerPiece>0 AND PlannedQuantity>0));
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshProductMaterialRequirements @actor int,@version int,@product int AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Material requirement access required'',1;
+ SELECT Name,RowVersion FROM dbo.Products WITH(HOLDLOCK) WHERE ProductId=@product AND ProductType IN(2,3);
+ SELECT r.MaterialId,m.Name,u.UnitCode,r.QuantityPerPiece FROM dbo.ProductMaterialRequirements r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId WHERE r.ProductId=@product ORDER BY m.Name,m.MaterialId;
+ SELECT m.MaterialId,m.MaterialCode,m.Name,u.UnitCode,u.DecimalPlaces,m.TrackingType FROM dbo.Materials m JOIN dbo.Units u ON u.UnitId=m.BaseUnitId JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId WHERE m.IsActive=1 AND u.IsActive=1 AND c.IsActive=1 AND (m.ColourId IS NULL OR cl.IsActive=1) ORDER BY m.Name,m.MaterialId;
+END;';
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveProductMaterialRequirement @actor int,@version int,@product int,@expected binary(8),@material int,@quantity decimal(18,6) AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Material requirement access required'',1;
+ IF @product IS NULL OR @product<=0 OR @material IS NULL OR @material<=0 OR @expected IS NULL OR @quantity IS NULL OR @quantity<0 OR @quantity>1000000 OR @quantity<>ROUND(@quantity,3) THROW 53962,''Invalid material requirement'',1;
+ DECLARE @actual binary(8),@places tinyint,@old decimal(18,3);
+ SELECT @actual=RowVersion FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product AND ProductType IN(2,3);
+ IF @actual IS NULL THROW 53964,''Tailoring or alteration product required'',1;
+ IF @actual<>@expected THROW 53963,''Product changed'',1;
+ SELECT @old=QuantityPerPiece FROM dbo.ProductMaterialRequirements WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product AND MaterialId=@material;
+ IF @quantity=0
+ BEGIN
+ IF @old IS NULL RETURN;
+ DELETE dbo.ProductMaterialRequirements WHERE ProductId=@product AND MaterialId=@material;
+ END
+ ELSE
+ BEGIN
+ SELECT @places=u.DecimalPlaces FROM dbo.Materials m WITH(HOLDLOCK) JOIN dbo.Units u WITH(HOLDLOCK) ON u.UnitId=m.BaseUnitId JOIN dbo.MaterialCategories c WITH(HOLDLOCK) ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl WITH(HOLDLOCK) ON cl.ColourId=m.ColourId WHERE m.MaterialId=@material AND m.IsActive=1 AND u.IsActive=1 AND c.IsActive=1 AND (m.ColourId IS NULL OR cl.IsActive=1);
+ IF @places IS NULL OR @quantity<>ROUND(@quantity,@places) THROW 53964,''Material unavailable or wrong precision'',1;
+ IF @old=@quantity RETURN;
+ IF @old IS NULL INSERT dbo.ProductMaterialRequirements(ProductId,MaterialId,QuantityPerPiece) VALUES(@product,@material,@quantity);
+ ELSE UPDATE dbo.ProductMaterialRequirements SET QuantityPerPiece=@quantity WHERE ProductId=@product AND MaterialId=@material;
+ END;
+ UPDATE dbo.Products SET IsActive=IsActive WHERE ProductId=@product;
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,205,27,@product,N''Catalogue.MaterialRequirement'',(SELECT @material AS materialId,@old AS oldQuantity,@quantity AS newQuantity FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+END;';
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.ProductMaterialRequirements TO ibdaa_runtime_guard;
+ DENY SELECT, INSERT, UPDATE, DELETE ON dbo.OrderMaterialRequirements TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshProductMaterialRequirements TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshSaveProductMaterialRequirement TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

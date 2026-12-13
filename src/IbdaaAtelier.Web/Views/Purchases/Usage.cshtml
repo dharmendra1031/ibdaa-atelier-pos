@@ -27,7 +27,7 @@
  }else{<p>@T("Usage can be recorded on received, tailoring or QC-pending jobs with available stock.","يمكن تسجيل الاستهلاك للأعمال المستلمة أو قيد الخياطة أو بانتظار الفحص مع توفر المخزون.")</p>}
  <h2 class="h5 mt-4">@T("Usage history","سجل الاستهلاك")</h2>
  <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Material / receipt","المادة / الإيصال")</th><th>@T("Taken","المأخوذ")</th><th>@T("Returned","المرتجع")</th><th>@T("Consumed","المستهلك")</th><th>@T("Waste","الهدر")</th><th>@T("Cost (KWD)","التكلفة (د.ك)")</th><th>@T("Notes","ملاحظات")</th></tr></thead><tbody>
- @foreach(var x in Model.Rows){<tr data-material-usage-row="@x.Id"><td>@x.Name — @(x.Kind==1?"REC-":"OPN-")@x.SourceId</td><td dir="ltr">@Q(x.Taken) @x.Unit</td><td dir="ltr">@Q(x.Returned)</td><td dir="ltr">@Q(x.Consumed)</td><td dir="ltr">@Q(x.Wasted)</td><td dir="ltr">@V(x.CostKwd)</td><td>@x.Notes</td></tr>}
+ @foreach(var x in Model.Rows){<tr data-material-usage-row="@x.Id"><td>@x.Name — @(x.Kind==1?"REC-":"OPN-")@x.SourceId</td><td dir="ltr">@Q(x.Taken) @x.Unit</td><td dir="ltr">@Q(x.Returned) @x.Unit</td><td dir="ltr">@Q(x.Consumed) @x.Unit</td><td dir="ltr">@Q(x.Wasted) @x.Unit</td><td dir="ltr">@V(x.CostKwd)</td><td>@x.Notes</td></tr>}
  </tbody></table></div>
  @if(Model.NextBefore.HasValue){<a asp-action="Usage" asp-route-item="@Model.Item" asp-route-before="@Model.NextBefore">@T("Next","التالي")</a>}
 </section>

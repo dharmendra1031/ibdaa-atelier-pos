@@ -9,6 +9,9 @@
 }
 <section class="card p-3">
     <h1 class="h3">@ViewData["Title"]</h1>
+    @if(edit && Model.Form.Type is 2 or 3 && IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } requirementViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanManageRequirements(requirementViewer)){
+        <a class="btn btn-outline-primary mb-3" asp-controller="Purchases" asp-action="Requirements" asp-route-product="@Model.Form.Id">@(ar?"متطلبات المواد":"Material requirements")</a>
+    }
     <form method="post" enctype="multipart/form-data" action="@(edit?"/products/edit":"/products/create")" data-catalogue-editor="product">
         @Html.AntiForgeryToken()
         <div asp-validation-summary="All" class="text-danger"></div>
