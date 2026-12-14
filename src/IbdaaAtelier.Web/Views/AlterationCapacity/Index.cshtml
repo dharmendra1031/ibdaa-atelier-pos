@@ -1,0 +1,39 @@
+@model IbdaaAtelier.Web.Data.Alteration.AlterationCapacityPage
+@using System.Globalization
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ string T(string en,string arabic)=>ar?arabic:en;
+ ViewData["Title"]=T("Alteration tailor configuration","إعداد خياطي التعديل");
+ var selected=Model.Staff.SingleOrDefault(x=>x.Id==Model.SelectedId);
+ var days=ar?new[]{"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"}:new[]{"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
+}
+<section class="card p-3" data-alteration-capacity>
+ <h1 class="h3">@ViewData["Title"]</h1>
+ <p class="alert alert-warning">@T("Configuration only. No capacity is reserved and no delivery date is promised until the allocation policy is approved.","إعداد فقط. لا يتم حجز الطاقة أو تأكيد موعد التسليم حتى اعتماد سياسة التخصيص.")</p>
+ <form method="get" asp-action="Index" class="d-flex flex-wrap gap-2 align-items-end mb-3">
+  <div><label for="alt-tailor">@T("Tailor","الخياط")</label>
+  <select id="alt-tailor" name="id" class="form-select" required>
+   <option value="">@T("Select tailor","اختر خياطاً")</option>
+   @foreach(var employee in Model.Staff){<option value="@employee.Id" selected="@(employee.Id==Model.SelectedId)">@employee.Code — @(ar?employee.NameAr:employee.Name)</option>}
+  </select></div>
+  <button class="btn btn-outline-primary">@T("Configure","إعداد")</button>
+ </form>
+ @if(selected is not null){
+ <form method="post" asp-action="Save" asp-antiforgery="true" data-alteration-capacity-form>
+  <input type="hidden" name="id" value="@selected.Id"/><input type="hidden" name="expected" value="@selected.Version"/>
+  <div class="mb-3"><label for="alt-daily">@T("Allocated alteration minutes per day","دقائق التعديل المخصصة يومياً")</label>
+  <input id="alt-daily" class="form-control" type="number" name="daily" min="1" max="1440" step="1" value="@selected.DailyMinutes" required/></div>
+  <fieldset class="mb-3"><legend class="h6">@T("Weekly days off","أيام الراحة الأسبوعية")</legend>
+   @for(var i=0;i<7;i++){<label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" name="off" value="@i" checked="@((selected.WeeklyOffMask&(1<<i))!=0)"/> @days[i]</label>}
+  </fieldset>
+  <div class="mb-3"><label for="alt-leave">@T("Leave dates (YYYY-MM-DD, one per line)","تواريخ الإجازة (YYYY-MM-DD، تاريخ في كل سطر)")</label>
+  <textarea id="alt-leave" class="form-control" name="leave" dir="ltr" rows="3" maxlength="4000">@selected.Leave</textarea></div>
+  <fieldset class="mb-3"><legend class="h6">@T("Alteration service skills","مهارات خدمات التعديل")</legend>
+   @foreach(var skill in Model.Skills){
+    <label class="form-check"><input type="checkbox" class="form-check-input" name="skills" value="@skill.Id" checked="@selected.ServiceIds.Contains(skill.Id)"/> @(ar?skill.NameAr:skill.Name) @if(!skill.Active){<span class="text-secondary">(@T("Inactive","غير نشطة"))</span>}</label>
+   }
+  </fieldset>
+  <button type="submit" class="btn btn-primary" data-save-alteration-capacity>@T("Save configuration","حفظ الإعداد")</button>
+ </form>
+ }
+</section>

@@ -18,7 +18,7 @@ IF DATABASEPROPERTYEX(N'IbdaaCatalogueV2_Restore',N'Status')<>N'ONLINE' OR DB_ID
 DBCC CHECKDB(N'IbdaaCatalogueV2_Restore') WITH NO_INFOMSGS, ALL_ERRORMSGS;
 GO
 DECLARE @schema sysname,@table sysname,@sql nvarchar(max),@source bigint,@restored bigint,@checked int=0;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>41 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>42 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
  (SELECT COUNT(*) FROM IbdaaCatalogueV2_Restore.sys.tables WHERE is_ms_shipped=0)
  THROW 53905,'Restored table count differs',1;
 DECLARE table_scan CURSOR LOCAL FAST_FORWARD FOR SELECT SCHEMA_NAME(schema_id),name FROM sys.tables WHERE is_ms_shipped=0;
@@ -70,5 +70,6 @@ IF EXISTS(SELECT StockMovementId,PurchaseId,[LineNo],Quantity,ValueKwd,CreatedBy
 IF EXISTS(SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive FROM dbo.AlterationServices EXCEPT SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive FROM IbdaaCatalogueV2_Restore.dbo.AlterationServices) THROW 54604,'Restored alteration services differ.',1;
 IF EXISTS(SELECT BookingId,RequestKey,PayloadHash,CustomerName,Mobile,TotalKwd,WorkMinutes,CreatedBy FROM dbo.AlterationBookings EXCEPT SELECT BookingId,RequestKey,PayloadHash,CustomerName,Mobile,TotalKwd,WorkMinutes,CreatedBy FROM IbdaaCatalogueV2_Restore.dbo.AlterationBookings) THROW 54615,'Restored alteration drafts differ.',1;
 IF EXISTS(SELECT BookingItemId,BookingId,[LineNo],AlterationServiceId,ServiceName,ServiceNameAr,PriceType,UnitPrice,Quantity,WorkMinutes,Garment,Instructions,MeasurementsJson FROM dbo.AlterationBookingItems EXCEPT SELECT BookingItemId,BookingId,[LineNo],AlterationServiceId,ServiceName,ServiceNameAr,PriceType,UnitPrice,Quantity,WorkMinutes,Garment,Instructions,MeasurementsJson FROM IbdaaCatalogueV2_Restore.dbo.AlterationBookingItems) THROW 54615,'Restored alteration draft items differ.',1;
+IF EXISTS(SELECT TailorId,DailyMinutes,WeeklyOffMask,LeaveJson,ServiceIdsJson,UpdatedBy FROM dbo.AlterationTailorCapacity EXCEPT SELECT TailorId,DailyMinutes,WeeklyOffMask,LeaveJson,ServiceIdsJson,UpdatedBy FROM IbdaaCatalogueV2_Restore.dbo.AlterationTailorCapacity) THROW 54624,'Restored alteration capacity differs.',1;
 PRINT CONCAT('BACKUP RESTORE PASS: actual separate database, checksum, CHECKDB, ',@checked,' tables, financial ledger, order status and reservations.');
 -- Leave the isolated restore available for the published application test. The CI container is removed on exit.
