@@ -221,11 +221,17 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
     }
 
     [HttpGet("/settings/delivery")]
-    public async Task<IActionResult> DeliverySettings(CancellationToken ct)
+    public async Task<IActionResult> DeliverySettings([FromServices] IbdaaAtelier.Web.Data.Alteration.AlterationSettingsService alteration,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
-        try{return View(await products.DeliverySettingsAsync(actor,0,null,null,null,null,null,null,ct));}
+        try
+        {
+            ViewData["ShopSetup"]=await products.ShopSetupAsync(actor,0,null,null,ct);
+            ViewData["AlterationPolicy"]=await alteration.ReadAsync(actor,ct);
+            return View(await products.DeliverySettingsAsync(actor,0,null,null,null,null,null,null,ct));
+        }
+        catch(IbdaaAtelier.Web.Data.Alteration.AlterationSettingsConflictException){return Conflict("Alteration settings unavailable.");}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
@@ -266,10 +272,12 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
     }
 
     [HttpGet("/settings")]
-    public async Task<IActionResult> ShopProfile(CancellationToken ct)
+    public async Task<IActionResult> ShopProfile(CancellationToken ct,string? section=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
+        if(section is not (null or "payments"))return BadRequest();
+        ViewData["PaymentSection"]=section=="payments";
         try{return View("ShopSetup",await products.ShopSetupAsync(actor,0,null,null,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
@@ -280,7 +288,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
         if(!ModelState.IsValid||operation is not (1 or 5 or 6 or 8)||operation==8&&automaticTailorAssignment is null||operation==5&&!confirmed||operation==6&&!Request.Form.ContainsKey("paymentMethodsSubmitted"))return BadRequest("Invalid setup request.");
-        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null,operation==6?paymentMethods??[]:null,automaticTailorAssignment);return RedirectToAction(nameof(ShopProfile));}
+        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""):null,operation==6?paymentMethods??[]:null,automaticTailorAssignment);return operation==8?RedirectToAction(nameof(DeliverySettings)):operation==6?RedirectToAction(nameof(ShopProfile),new{section="payments"}):RedirectToAction(nameof(ShopProfile));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){return Conflict("Shop settings changed. Reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

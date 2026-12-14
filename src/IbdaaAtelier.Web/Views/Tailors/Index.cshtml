@@ -76,7 +76,7 @@ var utilization=day.Capacity>0?(int)Math.Round(100m*day.Booked/day.Capacity):0;
 <div class="d-flex gap-2 flex-wrap align-items-end mt-2"><div><label for="leave-picker">@T("Leave date","تاريخ الإجازة")</label><input type="date" id="leave-picker" class="form-control"/></div><button type="button" id="add-leave" class="btn btn-outline-primary">@T("Add leave","إضافة إجازة")</button></div>
 <p id="leave-status" role="status" class="small text-secondary mb-0"></p>
 <label class="d-block mt-2">@(ar?"الإجازات — تاريخ في كل سطر":"Leave — one YYYY-MM-DD per line")<textarea class="form-control" name="leave" rows="4" maxlength="4000">@c.Leave</textarea></label>
-<h2 class="h5 mt-3">@(ar?"مهارات الفئات":"Category skills")</h2>
+<h2 class="h5 mt-3">@(ar?"مهارات التفصيل":"Tailoring category skills")</h2>
 <p>@(ar?"اترك دقائق القطعة فارغة لاستخدام وقت المنتج.":"Leave minutes per piece blank to use the product's estimated minutes.")</p>
 @for(int i=0;i<Model.Categories.Count;i++){
 var s=Model.Categories[i];
@@ -89,6 +89,19 @@ var s=Model.Categories[i];
 <button class="btn btn-primary mt-3" type="submit">@T("Save tailor configuration","حفظ إعدادات الخياط")</button>
 </form>
 <p class="small mt-2">@(ar?"لا يتم تغيير الحجوزات الحالية.":"Existing reservations are preserved; conflicting changes are rejected.")</p>
+@if(ViewData["AlterationSkills"] is IbdaaAtelier.Web.Data.Alteration.AlterationCapacityPage altPage && altPage.Staff.SingleOrDefault(x=>x.Id==c.Id) is {} altTailor){
+<section id="alteration-skills" class="border-top pt-3 mt-3">
+<h2 class="h5">@T("Alteration service skills","مهارات خدمات التعديل")</h2>
+<p class="small text-secondary">@T("Shared daily working minutes","دقائق العمل اليومية المشتركة"): <strong data-shared-daily>@(altTailor.DailyMinutes?.ToString(CultureInfo.InvariantCulture)??T("Not configured","غير محددة"))</strong></p>
+<form asp-controller="AlterationCapacity" asp-action="Save" method="post" asp-antiforgery="true" data-alteration-capacity-form>
+<input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="date" value="@dateValue"/><input type="hidden" name="expected" value="@altTailor.Version"/>
+@foreach(var skill in altPage.Skills){
+<label class="form-check"><input type="checkbox" class="form-check-input" name="skills" value="@skill.Id" checked="@altTailor.ServiceIds.Contains(skill.Id)"/> @(ar?skill.NameAr:skill.Name) @if(!skill.Active){<span class="text-secondary">(@T("Inactive","غير نشطة"))</span>}</label>
+}
+<button type="submit" class="btn btn-primary mt-2" data-save-alteration-capacity disabled="@(altTailor.DailyMinutes is null or <=0)">@T("Save alteration skills","حفظ مهارات التعديل")</button>
+</form>
+</section>
+}
 }else{<p>@(ar?"الحساب معطل.":"Account is disabled.")</p>}
 }
 <a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>

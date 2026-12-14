@@ -9,7 +9,7 @@ namespace IbdaaAtelier.Web.Controllers;
 public sealed class TailorsController(FreshProductService products):Controller
 {
     [HttpGet("/tailors")]
-    public async Task<IActionResult> Index(int? id,CancellationToken ct,DateOnly? date=null)
+    public async Task<IActionResult> Index(int? id,[FromServices] IbdaaAtelier.Web.Data.Alteration.AlterationCapacityService alteration,CancellationToken ct,DateOnly? date=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageTailors(actor))return StatusCode(403);
@@ -18,7 +18,10 @@ public sealed class TailorsController(FreshProductService products):Controller
         {
             ViewData["CanCreateTailor"]=FreshUserService.CanManageStaff(actor);
             var page=await products.TailorMasterAsync(actor,0,id,null,null,null,null,null,null,null,ct,date);
-            return id.HasValue&&page?.Selected is null?NotFound():View(page);
+            if(id.HasValue&&page?.Selected is null)return NotFound();
+            if(page?.Selected is {Active:true}&&IbdaaAtelier.Web.Data.Alteration.AlterationCapacityService.CanManage(actor))
+                ViewData["AlterationSkills"]=await alteration.ReadAsync(actor,id,ct);
+            return View(page);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

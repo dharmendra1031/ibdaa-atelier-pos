@@ -84,7 +84,7 @@ with sync_playwright() as pw:
     expect(page.locator("#NationalId")).to_have_attribute("required", "")
     expect(page.locator("#ShortAddress")).not_to_be_visible()
     print("PASS: customer register partial lookup and country-specific create fields")
-    goto("/settings")
+    goto("/settings?section=payments")
     methods=page.locator('form[data-setup="payment-methods"]')
     expect(methods.locator('input[type=checkbox]:checked')).to_have_count(6)
     methods.locator('#payment-method-3').uncheck()
@@ -1089,7 +1089,7 @@ with sync_playwright() as pw:
     expect(page.locator("dialog[open]")).to_have_count(0)
     print("PASS: tailor working hours and category skills saved together")
     assert cashier_ctx.request.get(BASE+"/settings",max_redirects=0).status==403
-    goto("/settings")
+    goto("/settings?section=payments")
     methods=page.locator('form[data-setup="payment-methods"]')
     for checkbox in methods.locator('input[type=checkbox]').all(): checkbox.uncheck()
     with page.expect_navigation(wait_until="domcontentloaded"):
@@ -1126,7 +1126,7 @@ with sync_playwright() as pw:
         methods.get_by_role("button",name="Save payment methods").click()
     expect(methods.locator('input[type=checkbox]:checked')).to_have_count(6)
     print("PASS: all methods off leaves unpaid checkout, historical payments and cash register available")
-    goto("/settings")
+    goto("/settings/delivery")
     assignment=page.locator('form[data-setup="tailor-assignment"]')
     expect(assignment.locator("#automatic-tailor-assignment")).to_be_checked()
     assignment.locator("#automatic-tailor-assignment").uncheck()
@@ -1150,7 +1150,7 @@ with sync_playwright() as pw:
     page.locator("#add-line").click()
     expect(page.locator("#cart-lines [data-line-delivery]")).to_contain_text(re.compile(r"\d{2}-\d{2}-\d{4}"))
     page.locator("#cart-lines tr").get_by_role("button",name="Remove").click()
-    goto("/settings")
+    goto("/settings/delivery")
     assignment.locator("#automatic-tailor-assignment").check()
     with page.expect_navigation(wait_until="domcontentloaded"):
         assignment.get_by_role("button",name="Save tailor assignment").click()

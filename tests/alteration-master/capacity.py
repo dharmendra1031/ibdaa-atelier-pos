@@ -14,11 +14,9 @@ with sync_playwright() as pw:
     page.locator("#loginForm button[type=submit]").click()
     expect(page).to_have_url(BASE+"/dashboard")
     assert page.goto(BASE+"/alteration-capacity").status==200
-    option=page.locator("#alt-tailor option").filter(has_text="CI-USER")
-    id=option.get_attribute("value")
-    page.locator("#alt-tailor").select_option(id)
-    with page.expect_navigation(wait_until="domcontentloaded"):
-        page.get_by_role("button",name="Configure").click()
+    expect(page).to_have_url(BASE+"/tailors")
+    page.locator('tr[data-tailor="CI-USER"] a').click()
+    id=page.locator('form[data-tailor-calendar] input[name="id"]').input_value()
     form=page.locator("[data-alteration-capacity-form]")
     expect(form).to_be_visible()
     token=form.locator('input[name="__RequestVerificationToken"]').input_value()
@@ -31,18 +29,18 @@ with sync_playwright() as pw:
     skill.check()
     with page.expect_navigation(wait_until="domcontentloaded"):
         page.locator("[data-save-alteration-capacity]").click()
-    expect(page).to_have_url(BASE+"/alteration-capacity?id="+id)
+    assert "/tailors?" in page.url and "#alteration-skills" in page.url
     expect(page.locator("[data-shared-daily]")).to_have_text("480")
     expect(skill).to_be_checked()
     stale=ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,skills=service_id),max_redirects=0)
     assert stale.status==409,stale.status
-    page.get_by_role("link",name="Manage shared calendar").click()
     expect(page.locator('input[name="hours"]')).to_have_value("8")
     expect(page.locator('input[name="extraMinutes"]')).to_have_value("0")
     # Preserve the ordinary tailoring configuration while editing only alteration policy.
-    assert page.goto(BASE+"/settings").status==200
+    assert page.goto(BASE+"/settings/delivery").status==200
     original_mode=page.locator("#automatic-tailor-assignment").is_checked()
     assert page.goto(BASE+"/settings/alteration").status==200
+    expect(page).to_have_url(BASE+"/settings/delivery#alteration-policy")
     policy=page.locator("[data-alteration-policy]")
     expect(page.locator("#alt-assignment")).to_have_value("")
     expect(page.locator("#alt-kuwait-days")).to_have_value("")
@@ -55,13 +53,13 @@ with sync_playwright() as pw:
     page.locator("#alt-kuwait-days").fill("3")
     page.locator("#alt-gcc-days").fill("5")
     with page.expect_navigation(wait_until="domcontentloaded"):
-        policy.get_by_role("button",name="Save settings").click()
+        policy.get_by_role("button",name="Save alteration settings").click()
     expect(page.locator("#alt-assignment")).to_have_value("false")
     expect(page.locator("#alt-kuwait-days")).to_have_value("3")
     expect(page.locator("#alt-gcc-days")).to_have_value("5")
     stale_policy=dict(invalid,kuwaitDays=4)
     assert ctx.request.post(BASE+"/settings/alteration",form=stale_policy,max_redirects=0).status==409
-    assert page.goto(BASE+"/settings").status==200
+    assert page.goto(BASE+"/settings/delivery").status==200
     assert page.locator("#automatic-tailor-assignment").is_checked()==original_mode
     # Independent region policy previews from one saved alteration draft, with no booking side effects.
     page.goto(BASE+"/pos")
@@ -90,7 +88,7 @@ with sync_playwright() as pw:
     gcc_estimate=page.locator("[data-alt-delivery-estimate]").inner_text()
     assert parse(gcc_estimate)==max(parse(gcc_date),parse(page.locator("[data-alt-capacity-completion]").inner_text()))
     # Removing the only configured service skill must remove the feasible estimate.
-    page.goto(BASE+"/alteration-capacity?id="+id)
+    page.goto(BASE+"/tailors?id="+id)
     form=page.locator("[data-alteration-capacity-form]")
     skill=form.get_by_label("Dishdasha Sleeve Shortening",exact=False)
     skill.uncheck()
@@ -99,7 +97,7 @@ with sync_playwright() as pw:
     page.goto(url+"&region=KW")
     expect(page.locator("[data-alt-capacity-unavailable]")).to_be_visible()
     expect(page.locator("[data-alt-delivery-estimate]")).to_have_count(0)
-    page.goto(BASE+"/alteration-capacity?id="+id)
+    page.goto(BASE+"/tailors?id="+id)
     page.locator("[data-alteration-capacity-form]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
     with page.expect_navigation(wait_until="domcontentloaded"):
         page.locator("[data-save-alteration-capacity]").click()
@@ -168,13 +166,19 @@ with sync_playwright() as pw:
     page.locator("#pos-tailoring").click()
     expect(page.locator("#pos-tailoring")).to_have_attribute("aria-pressed","true")
     print("PASS: common POS alteration browser selection, measurement edit, manual tailor, checkout and reset",flush=True)
+    page.goto(BASE+"/tailors?id="+id)
+    skill_form=page.locator("[data-alteration-capacity-form]")
+    fields={n:skill_form.locator(f'input[name="{n}"]').input_value() for n in ["__RequestVerificationToken","id","expected"]}
+    blocked=ctx.request.post(BASE+"/alteration-capacity",form=fields,max_redirects=0)
+    assert blocked.status==409,(blocked.status,blocked.text())
+    expect(skill_form.get_by_label("Dishdasha Sleeve Shortening",exact=False)).to_be_checked()
+    print("PASS: booked native alteration prevents removal of service skill",flush=True)
     # Native reassignment reuses the actual production job card; the alternate need not have the garment category skill.
     page.goto(BASE+"/alteration-capacity")
-    alternate=page.locator("#alt-tailor option").filter(has_text="CI-BAL-T1").get_attribute("value")
-    unskilled=page.locator("#alt-tailor option").filter(has_text="CI-BAL-T2").get_attribute("value")
-    page.locator("#alt-tailor").select_option(alternate)
-    with page.expect_navigation(wait_until="domcontentloaded"):
-        page.get_by_role("button",name="Configure").click()
+    from urllib.parse import urlparse,parse_qs
+    alternate=parse_qs(urlparse(page.locator('tr[data-tailor="CI-BAL-T1"] a').get_attribute("href")).query)["id"][0]
+    unskilled=parse_qs(urlparse(page.locator('tr[data-tailor="CI-BAL-T2"] a').get_attribute("href")).query)["id"][0]
+    page.locator('tr[data-tailor="CI-BAL-T1"] a').click()
     page.locator("[data-alteration-capacity-form]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
     with page.expect_navigation(wait_until="domcontentloaded"):
         page.locator("[data-save-alteration-capacity]").click()

@@ -58,6 +58,15 @@ BEGIN
  SELECT @actual=RowVersion FROM dbo.AlterationTailorCapacity WITH(UPDLOCK,HOLDLOCK) WHERE TailorId=@tailor;
  IF (@actual IS NULL AND @expected IS NOT NULL) OR (@actual IS NOT NULL AND (@expected IS NULL OR @expected<>@actual))
  THROW 54623,'Alteration capacity changed. Reload.',1;
+ -- Keep service skills required by outstanding confirmed jobs or future reservations.
+ IF EXISTS(
+  SELECT 1 FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+  JOIN dbo.AlterationBookingItems b ON b.BookingItemId=i.AlterationBookingItemId
+  WHERE i.AssignedTailorId=@tailor AND o.OrderStatus<>7 AND i.ProductType=3
+  AND (i.ProductionStatus IN(1,2,3) OR EXISTS(SELECT 1 FROM dbo.ProductionReservations r
+    WHERE r.OrderItemId=i.OrderItemId AND r.TailorId=@tailor AND r.WorkDate>=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())) AND r.Status IN(1,2)))
+  AND NOT EXISTS(SELECT 1 FROM OPENJSON(@skills) j WHERE TRY_CONVERT(int,j.value)=b.AlterationServiceId))
+ THROW 54623,'Alteration skill has booked work.',1;
  IF @actual IS NULL
  INSERT dbo.AlterationTailorCapacity(TailorId,DailyMinutes,WeeklyOffMask,LeaveJson,ServiceIdsJson,UpdatedBy) VALUES(@tailor,@daily,@off,@leave,@skills,@actor);
  ELSE UPDATE dbo.AlterationTailorCapacity SET ServiceIdsJson=@skills,UpdatedBy=@actor,UpdatedAtUtc=SYSUTCDATETIME() WHERE TailorId=@tailor;
