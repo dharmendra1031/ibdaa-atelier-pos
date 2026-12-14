@@ -136,6 +136,9 @@ var size=new CatalogueOption(null,"M","متوسط",null,0,true);
 var colour=new CatalogueOption(null,"Blue","أزرق","#0000FF",0,true);
 var draft=new CatalogueProductForm(null,null,cid,"CI-DJ","Djellaba","جلابة",null,null,2,20m,null,60,true,true,true,
     [size],[colour],cat.Measurements,[new(0,0,100m)],[]);
+foreach(var invalidColour in new[]{colour with {Name="أزرق"},colour with {NameAr="Blue"},colour with {NameAr="Blue ١"}})
+    await Reject<ArgumentException>(()=>product.SaveAsync(actor,draft with {Colours=[invalidColour]},[],ct),
+        "New colours require distinct bilingual names","Colours:");
 var id=await product.SaveAsync(actor,draft,["uploads/ibdaa-manual/product-11111111111111111111111111111111.jpg"],ct);
 var saved=await product.GetAsync(actor,id,ct)??throw new Exception("Missing product");
 Check(saved.Chart.Count==1&&saved.Chart[0].Value==100m&&saved.Images.Count==1&&saved.Images[0].IsPrimary,

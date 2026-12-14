@@ -353,7 +353,15 @@ public sealed class ProductService
             foreach(var o in items)
             {
                 if(o.Id is <=0||o.DisplayOrder<0)throw new ArgumentException("Invalid option.");
-                if(!o.Id.HasValue){CatalogueSql.Required(o.Name,colour?200:50);CatalogueSql.Required(o.NameAr,colour?200:50);}
+                if(!o.Id.HasValue)
+                {
+                    var name=CatalogueSql.Required(o.Name,colour?200:50);
+                    var arabic=CatalogueSql.Required(o.NameAr,colour?200:50);
+                    if(colour&&(name.Equals(arabic,StringComparison.OrdinalIgnoreCase)||
+                        !name.Any(char.IsAsciiLetter)||!arabic.Any(c=>c is >= '\u0600' and <= '\u06ff' && char.IsLetter(c))))
+                        throw new ArgumentException(T("Colours: enter distinct English and Arabic names.",
+                            "الألوان: أدخل اسمين مختلفين بالإنجليزية والعربية."));
+                }
                 if(o.HexCode is string hex&&(!colour||hex.Length!=7||hex[0]!='#'||!hex.Skip(1).All(Uri.IsHexDigit)))
                     throw new ArgumentException("Invalid colour code.");
             }

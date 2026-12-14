@@ -376,6 +376,11 @@
                 const options=form[kind];
                 if(form.isActive&&required&&!options.some(x=>x.isActive)){fail(kind,tr("Select at least one active option before saving.","اختر خياراً نشطاً واحداً على الأقل قبل الحفظ."));return;}
                 const drafts=options.filter(x=>!x.id);
+                if(kind==="colours"&&drafts.some(x=>normalize(x.name)===normalize(x.nameAr)||
+                    !/[A-Za-z]/.test(x.name||"")||!/(?=[\u0600-\u06ff])\p{L}/u.test(x.nameAr||""))){
+                    fail(kind,tr("Colours: enter distinct English and Arabic names.","الألوان: أدخل اسمين مختلفين بالإنجليزية والعربية."));
+                    return;
+                }
                 const same=(x,y)=>normalize(x.name)===normalize(y.name)&&normalize(x.nameAr)===normalize(y.nameAr);
                 if(drafts.some(x=>available.some(y=>same(x,y))||drafts.some(y=>x!==y&&same(x,y)))){fail(kind,tr("This option already exists. Select the existing option instead of creating it again.","هذا الخيار موجود بالفعل. اختر الخيار الموجود بدلاً من إنشائه مجدداً."));return;}
             }
