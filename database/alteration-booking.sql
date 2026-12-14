@@ -73,7 +73,7 @@ END;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationBookingSave
  @actor int,@version int,@key uniqueidentifier,@customer nvarchar(150),@mobile varchar(16),@lines nvarchar(max),
- @commonPos bit=0,@validateOnly bit=0,@validated nvarchar(max)=NULL OUTPUT,@bookingOut bigint=NULL OUTPUT
+ @commonPos bit=0,@validateOnly bit=0,@validated nvarchar(max)=NULL OUTPUT,@bookingOut bigint=NULL OUTPUT,@walkIn bit=0
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -86,8 +86,9 @@ BEGIN
  AND (PermissionMask&14)=14 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
  IF @priceApproval IS NULL THROW 54611,'Alteration booking permission required.',1;
  SET @customer=LTRIM(RTRIM(@customer));
- IF NULLIF(@customer,N'') IS NULL OR @mobile IS NULL OR LEFT(@mobile,1)<>'+' OR LEN(@mobile) NOT BETWEEN 9 AND 16
- OR SUBSTRING(@mobile,2,1) NOT LIKE '[1-9]' OR SUBSTRING(@mobile,2,15) LIKE '%[^0-9]%'
+ IF NULLIF(@customer,N'') IS NULL OR @mobile IS NULL OR @walkIn IS NULL OR (@walkIn=1 AND ISNULL(@commonPos,0)<>1)
+ OR (NOT (@walkIn=1 AND @commonPos=1 AND DATALENGTH(@mobile)=0) AND (LEFT(@mobile,1)<>'+' OR LEN(@mobile) NOT BETWEEN 9 AND 16
+ OR SUBSTRING(@mobile,2,1) NOT LIKE '[1-9]' OR SUBSTRING(@mobile,2,15) LIKE '%[^0-9]%'))
  OR @key IS NULL OR @key='00000000-0000-0000-0000-000000000000'
  OR @lines IS NULL OR DATALENGTH(@lines)>262144 OR ISJSON(@lines)<>1 OR LEFT(LTRIM(@lines),1)<>N'['
  THROW 54612,'Invalid alteration draft.',1;

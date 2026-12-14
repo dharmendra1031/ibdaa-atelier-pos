@@ -131,6 +131,51 @@ with sync_playwright() as pw:
     expect(page.get_by_role("row").filter(has_text="CI-BR-USER")).to_contain_text("Browser Tailor Edited")
 
 
+    # Walk-in defaults off. Only the settings-authorized operator can enable it.
+    goto("/settings")
+    expect(page.locator("#allow-walk-in")).to_have_value("false")
+    assert cashier_tab.goto(BASE+"/pos").status==200
+    expect(cashier_tab.locator("#fresh-booking")).to_have_attribute("data-walk-in","false")
+    form=page.locator('[data-setup="walk-in"]')
+    page.locator("#allow-walk-in").select_option("true")
+    form.get_by_role("button",name="Save POS settings").click()
+    expect(page.locator("#allow-walk-in")).to_have_value("true")
+    assert cashier_tab.goto(BASE+"/pos").status==200
+    expect(cashier_tab.locator("#fresh-booking")).to_have_attribute("data-walk-in","true")
+    cashier_tab.locator("#order-channel").select_option("1")
+    cashier_tab.locator("#customer-search").focus()
+    cashier_tab.get_by_role("option",name=re.compile("Walk-in Customer")).click()
+    expect(cashier_tab.locator("#selected-customer-name")).to_have_text("Walk-in Customer")
+    expect(cashier_tab.locator("#customer-list")).to_have_value("0")
+    expect(cashier_tab.locator("#walk-in-details")).to_be_visible()
+    expect(cashier_tab.locator('#order-fulfillment option[value="2"]')).to_be_disabled()
+    cashier_tab.locator("#walk-in-name").fill("CI guest order")
+    cashier_tab.locator("#walk-in-mobile").fill("55501235")
+    cashier_tab.locator("#product-search").fill("CI-TAILOR-SIMPLE")
+    cashier_tab.locator(".fresh-product-tile").filter(has_text="CI-TAILOR-SIMPLE").click()
+    expect(cashier_tab.locator("#add-line")).to_be_enabled(timeout=15000)
+    cashier_tab.locator("#add-line").click()
+    cashier_tab.locator("#preview-delivery").click()
+    expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
+    cashier_tab.locator('#checkout-method-buttons button[data-method="0"]').click()
+    expect(cashier_tab.locator("#book-submit")).to_be_disabled()
+    expect(cashier_tab.locator("#checkout-guidance")).to_contain_text("Walk-in requires full payment")
+    cashier_tab.locator('#checkout-method-buttons button[data-method="4"]').click()
+    cashier_tab.locator("#checkout-reference").fill("CI-WALK-IN-FULL")
+    expect(cashier_tab.locator("#book-submit")).to_be_enabled()
+    with cashier_tab.expect_response(lambda r: "/pos/book" in r.url and "confirmedQuote" in (r.request.post_data or ""),timeout=30000) as guest_response:
+        cashier_tab.locator("#book-submit").click()
+    assert guest_response.value.status==200,guest_response.value.text()
+    assert guest_response.value.json()["payment"]["outstanding"]==0
+    expect(cashier_tab.locator("#walk-in-details")).to_be_hidden()
+    assert cashier_ctx.request.get(BASE+"/pos/booking-customers",params={"search":"Walk-in Customer","channel":1}).json()==[]
+    goto("/settings")
+    page.locator("#allow-walk-in").select_option("false")
+    page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
+    expect(page.locator("#allow-walk-in")).to_have_value("false")
+    assert cashier_tab.goto(BASE+"/pos").status==200
+    expect(cashier_tab.locator("#fresh-booking")).to_have_attribute("data-walk-in","false")
+    print("PASS: default-off admin walk-in switch, order-only contact, full payment, disabled again")
     assert not errors, errors
     print("PASS: User Master browser create/edit, role limits, Select all, Clear all, no implicit delegation")
     goto("/users?search=CI-NO-SUCH-EMPLOYEE-999")

@@ -34,7 +34,7 @@ public sealed class PosController(FreshProductService products):Controller
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid||productId is <=0)return BadRequest();
         ViewData["ProductId"]=productId;
-        try{ViewData["AutomaticTailorAssignment"]=await products.AutomaticTailorAssignmentAsync(actor,ct);ViewData["PaymentMethods"]=FreshProductService.CanCollect(actor)?await products.EnabledPaymentMethodsAsync(actor,ct):Array.Empty<int>();return View(Guid.NewGuid());}
+        try{var settings=await products.PosSettingsAsync(actor,ct);ViewData["AutomaticTailorAssignment"]=settings.Automatic;ViewData["AllowWalkInCustomer"]=settings.AllowWalkIn;ViewData["PaymentMethods"]=FreshProductService.CanCollect(actor)?await products.EnabledPaymentMethodsAsync(actor,ct):Array.Empty<int>();return View(Guid.NewGuid());}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
@@ -141,7 +141,7 @@ public sealed class PosController(FreshProductService products):Controller
         {return BadRequest(new{error="pdf-read"});}
     }
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
-    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,byte paymentMethod=0,Guid? paymentKey=null,decimal? paymentAmount=null,decimal? paymentTendered=null,string? paymentReference=null,byte secondMethod=0,Guid? secondKey=null,decimal? secondAmount=null,decimal? secondTendered=null,string? secondReference=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false)
+    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,byte paymentMethod=0,Guid? paymentKey=null,decimal? paymentAmount=null,decimal? paymentTendered=null,string? paymentReference=null,byte secondMethod=0,Guid? secondKey=null,decimal? secondAmount=null,decimal? secondTendered=null,string? secondReference=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false,bool walkIn=false,string? walkInName=null,string? walkInMobile=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
@@ -152,7 +152,7 @@ public sealed class PosController(FreshProductService products):Controller
         if(secondMethod==0&&(secondKey.HasValue||secondAmount.HasValue||secondTendered.HasValue||!string.IsNullOrWhiteSpace(secondReference))||
            secondMethod!=0&&(payment is null||secondKey is null||secondAmount is null))return BadRequest("Invalid split payment.");
         var secondPayment=secondMethod==0?null:new FreshCheckoutPayment(secondKey!.Value,secondAmount!.Value,secondMethod,secondTendered,secondReference);
-        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes,savedAddress,preview,confirmedQuote,payment,secondPayment,scheduleOnly,optionsLine,alteration));}
+        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes,savedAddress,preview,confirmedQuote,payment,secondPayment,scheduleOnly,optionsLine,alteration,walkIn,walkInName,walkInMobile));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingQuoteException){return StatusCode(412,"Delivery quote changed or missing; preview and confirm again.");}
         catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}

@@ -19,6 +19,15 @@ IF COL_LENGTH(N'dbo.Products',N'ProductionMinutes') IS NULL
     THROW 54000,'Select the V2 application database.',1;
 BEGIN TRY
  BEGIN TRANSACTION;
+ -- One reserved, anonymous customer, created only at first confirmed guest booking.
+ IF EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.Customers') AND name=N'CK_Customers_Mobile' AND definition NOT LIKE N'%Walk-in Customer%')
+ BEGIN
+  ALTER TABLE dbo.Customers DROP CONSTRAINT CK_Customers_Mobile;
+  ALTER TABLE dbo.Customers WITH CHECK ADD CONSTRAINT CK_Customers_Mobile CHECK (
+   (DATALENGTH(Mobile)=0 AND Name=N'Walk-in Customer' AND NameAr IS NOT NULL AND NameAr=N'عميل عابر'
+    AND AlternateMobile IS NULL AND AddressJson IS NULL AND ProtectedNationalId IS NULL AND Notes IS NULL)
+   OR (LEFT(Mobile,1)='+' AND LEN(Mobile) BETWEEN 3 AND 16 AND SUBSTRING(Mobile,2,15) COLLATE Latin1_General_100_BIN2 NOT LIKE '%[^0-9]%' AND SUBSTRING(Mobile,2,1)<>'0'));
+ END;
  -- Centralize the signed movement without changing historical refund/expense reversals.
  EXEC sys.sp_executesql N'CREATE OR ALTER VIEW dbo.FreshFinancialMovement AS
  SELECT f.*,CONVERT(bit,CASE WHEN f.TransactionType=4 AND original.TransactionType=1 THEN 1 ELSE 0 END) AS IsCollectionReversal,
@@ -74,21 +83,28 @@ BEGIN TRY
    RETURN CASE WHEN @cap>@used THEN @cap-@used ELSE 0 END;
  END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL,@alteration bit=0
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL,@alteration bit=0,@walkIn bit=0,@walkInName nvarchar(120)=NULL,@walkInMobile varchar(16)=NULL,@walkInPaid decimal(18,3)=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @alteration IS NULL OR @key IS NULL OR @customer<=0 OR @payload IS NULL OR DATALENGTH(@payload)>131072 OR ISJSON(@payload)<>1 OR LEFT(@payload,1)<>''[''
+ IF @@TRANCOUNT=0 OR @alteration IS NULL OR @key IS NULL OR @customer IS NULL OR @customer<0 OR @walkIn IS NULL OR (@customer=0 AND @walkIn<>1) OR (@customer>0 AND @walkIn<>0) OR @payload IS NULL OR DATALENGTH(@payload)>131072 OR ISJSON(@payload)<>1 OR LEFT(@payload,1)<>''[''
  THROW 52501,''Invalid booking'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&14)=14)
  THROW 52502,''Permission required'',1;
  IF @optionsLine IS NOT NULL AND (@scheduleOnly<>1 OR @optionsLine NOT BETWEEN 0 AND 19) THROW 52501,''Invalid tailor options request'',1;
  IF @scheduleOnly IS NULL OR (@scheduleOnly=1 AND (ISNULL(@preview,0)<>1 OR @confirmedQuote IS NOT NULL OR @checkoutHash IS NOT NULL)) THROW 52501,''Schedule estimate is read-only'',1;
  SET @webRef=NULLIF(LTRIM(RTRIM(@webRef)),'''');SET @notes=NULLIF(LTRIM(RTRIM(@notes)),N'''');
+ SET @walkInName=NULLIF(LTRIM(RTRIM(@walkInName)),N'''');SET @walkInMobile=NULLIF(LTRIM(RTRIM(@walkInMobile)),'''');
+ IF @walkIn=0 AND (@walkInName IS NOT NULL OR @walkInMobile IS NOT NULL OR @walkInPaid IS NOT NULL) THROW 52501,''Invalid walk-in details'',1;
+ IF @walkIn=1 AND (ISNULL(@channel,0)<>1 OR ISNULL(@fulfillment,0)<>1 OR @webRef IS NOT NULL OR @address IS NOT NULL OR ISNULL(@savedAddress,0)<>0)
+ THROW 52501,''Walk-in requires shop pickup'',1;
+ IF @walkInMobile IS NOT NULL AND (LEN(@walkInMobile)<>12 OR LEFT(@walkInMobile,4)<>''+965'' OR SUBSTRING(@walkInMobile,5,1)=''0'' OR SUBSTRING(@walkInMobile,5,8) COLLATE Latin1_General_100_BIN2 LIKE ''%[^0-9]%'')
+ THROW 52501,''Invalid walk-in mobile'',1;
  IF @channel IS NULL OR @channel NOT IN(1,2,3) OR @fulfillment IS NULL OR @fulfillment NOT IN(1,2) OR (@scheduleOnly=0 AND ((@channel<>3 AND @webRef IS NOT NULL) OR (@channel=3 AND @webRef IS NULL)
  OR @savedAddress IS NULL OR (@fulfillment=1 AND (@address IS NOT NULL OR @savedAddress=1)) OR (@fulfillment=2 AND ((@savedAddress=0 AND (@address IS NULL OR ISJSON(@address)<>1 OR LEFT(@address,1)<>''{'')) OR (@savedAddress=1 AND @address IS NOT NULL))))) THROW 52501,''Invalid order channel or fulfillment'',1;
  DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',CONCAT(@customer,N''|'',@actor,N''|'',@payload,CASE WHEN @channel=1 AND @fulfillment=1 AND @notes IS NULL THEN N'''' ELSE CONCAT(N''|'',@channel,N''|'',@fulfillment,N''|'',(SELECT @webRef AS webRef,@address AS address,@notes AS notes,CASE WHEN @savedAddress=1 THEN 1 END AS savedAddress FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)) END)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),@order bigint;
  IF @alteration=1 SET @fingerprint=HASHBYTES(''SHA2_256'',@fingerprint+0x03);
+ IF @walkIn=1 SET @fingerprint=HASHBYTES(''SHA2_256'',@fingerprint+HASHBYTES(''SHA2_256'',(SELECT @walkInName AS [name],@walkInMobile AS mobile FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)));
  DECLARE @requestFingerprint binary(32)=CASE WHEN @checkoutHash IS NULL THEN @fingerprint ELSE HASHBYTES(''SHA2_256'',@fingerprint+@checkoutHash) END;
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
  IF @request IS NOT NULL
@@ -100,6 +116,7 @@ BEGIN
  END;
  DECLARE @settings nvarchar(max),@mask int,@country tinyint,@name nvarchar(120),@ar nvarchar(120),@mobile varchar(16),@days int,@countryCode char(2),@shipping decimal(18,3),@customerAddress nvarchar(4000),@hasNationalId bit;
  SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
+ IF @walkIn=1 AND ISNULL(JSON_VALUE(@settings,''$.allowWalkInCustomer''),''false'')<>''true'' THROW 52501,''Walk-in customer is disabled'',1;
  IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127
  THROW 52504,''Configure the working calendar first'',1;
  DECLARE @automatic bit=CASE WHEN JSON_VALUE(@settings,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END;
@@ -107,8 +124,14 @@ BEGIN
  DECLARE @holidays nvarchar(max)=JSON_QUERY(@settings,''$.holidays'');
  IF @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)
  THROW 52504,''Calendar format not supported'',1;
+ IF @walkIn=1
+ BEGIN
+  SELECT @country=CountryId,@countryCode=CountryCode,@days=DeliveryDays,@shipping=ShippingCharge FROM dbo.Countries WITH(HOLDLOCK) WHERE CountryCode=''KW'' AND IsActive=1;
+  SET @name=COALESCE(@walkInName,N''Walk-in Customer'');SET @ar=COALESCE(@walkInName,N''عميل عابر'');SET @mobile=COALESCE(@walkInMobile,'''');SET @hasNationalId=0;
+ END
+ ELSE
  SELECT @country=c.CountryId,@name=c.Name,@ar=c.NameAr,@mobile=c.Mobile,@days=k.DeliveryDays,@countryCode=k.CountryCode,@shipping=k.ShippingCharge,@customerAddress=c.AddressJson,@hasNationalId=CASE WHEN c.ProtectedNationalId IS NULL THEN 0 ELSE 1 END
- FROM dbo.Customers c JOIN dbo.Countries k WITH(HOLDLOCK) ON k.CountryId=c.CountryId WHERE c.CustomerId=@customer AND k.IsActive=1;
+ FROM dbo.Customers c JOIN dbo.Countries k WITH(HOLDLOCK) ON k.CountryId=c.CountryId WHERE c.CustomerId=@customer AND k.IsActive=1 AND DATALENGTH(c.Mobile)>0;
  IF @country IS NULL THROW 52504,''Customer or active country unavailable'',1;
  IF @alteration=1
  BEGIN
@@ -139,7 +162,7 @@ BEGIN
  DECLARE @altWork TABLE(n int PRIMARY KEY,service int,workMinutes int);
  IF @alteration=1
  BEGIN
-   EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@payload,@commonPos=1,@validateOnly=1,@validated=@altValidated OUTPUT;
+   EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@payload,@commonPos=1,@validateOnly=1,@validated=@altValidated OUTPUT,@walkIn=@walkIn;
    INSERT @altWork SELECT n,serviceId,workMinutes FROM OPENJSON(@altValidated) WITH(n int,serviceId int,workMinutes int);
    INSERT @lines SELECT CONVERT(int,j.[key]),x.serviceId,x.quantity,NULL,NULL,x.price,N''[]'',x.tailorId FROM OPENJSON(@payload) j
    CROSS APPLY OPENJSON(j.[value]) WITH(serviceId int,quantity int,price decimal(18,3),tailorId int) x;
@@ -303,7 +326,17 @@ BEGIN
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,''Delivery quote requires fresh confirmation'',1;
- IF @alteration=1 EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@payload,@commonPos=1,@bookingOut=@altBooking OUTPUT;
+ IF @walkIn=1
+ BEGIN
+  IF @checkoutHash IS NULL OR @walkInPaid IS NULL OR @walkInPaid<>@total THROW 52501,''Walk-in requires full payment'',1;
+  SELECT @customer=CustomerId FROM dbo.Customers WITH(UPDLOCK,HOLDLOCK) WHERE Mobile='''' AND DATALENGTH(Mobile)=0;
+  IF @customer=0
+  BEGIN
+   INSERT dbo.Customers(Name,NameAr,Mobile,CountryId) VALUES(N''Walk-in Customer'',N''عميل عابر'','''',@country);
+   SET @customer=SCOPE_IDENTITY();
+  END;
+ END;
+ IF @alteration=1 EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@payload,@commonPos=1,@bookingOut=@altBooking OUTPUT,@walkIn=@walkIn;
  INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@requestFingerprint);
  SET @request=SCOPE_IDENTITY();
  DECLARE @serial bigint=NEXT VALUE FOR dbo.InvoiceSerialSequence,@invoice varchar(30);
@@ -451,15 +484,15 @@ END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshShopSetup
  @actor int,@version int,@operation tinyint=0,@expected varbinary(8)=NULL,
- @store varchar(20)=NULL,@brand nvarchar(max)=NULL,@paymentMethods nvarchar(max)=NULL,@automaticTailorAssignment bit=NULL
+ @store varchar(20)=NULL,@brand nvarchar(max)=NULL,@paymentMethods nvarchar(max)=NULL,@automaticTailorAssignment bit=NULL,@allowWalkInCustomer bit=NULL
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,5,6,7,8,9) THROW 52901,''Invalid setup request'',1;
+ IF @@TRANCOUNT=0 OR @operation NOT IN(0,1,5,6,7,8,9,10) THROW 52901,''Invalid setup request'',1;
  IF @operation=9
  BEGIN
    IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4) AND (PermissionMask&14)=14 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 52902,''Booking permission required'',1;
-   SELECT CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit) FROM dbo.ShopSettings WHERE SettingsId=1;
+   SELECT CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.allowWalkInCustomer'')=''true'' THEN 1 ELSE 0 END AS bit) FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
  IF @operation=7
@@ -474,7 +507,7 @@ BEGIN
  IF @operation=0
  BEGIN
    SELECT StoreCode,CONVERT(binary(8),RowVersion),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.calendarConfirmed'')=''true'' THEN 1 ELSE 0 END AS bit),
-   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}''),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit)
+   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}''),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.allowWalkInCustomer'')=''true'' THEN 1 ELSE 0 END AS bit)
    FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
@@ -511,6 +544,13 @@ BEGIN
    IF @automaticTailorAssignment IS NULL THROW 52901,''Invalid tailor assignment setting'',1;
    UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.automaticTailorAssignment'',@automaticTailorAssignment) WHERE SettingsId=1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.TailorAssignment'',(SELECT @automaticTailorAssignment AS automatic FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ END
+ ELSE IF @operation=10
+ BEGIN
+   IF @allowWalkInCustomer IS NULL THROW 52901,''Invalid walk-in setting'',1;
+   IF ISNULL(JSON_VALUE(@settings,''$.allowWalkInCustomer''),''false'')=CASE WHEN @allowWalkInCustomer=1 THEN ''true'' ELSE ''false'' END RETURN;
+   UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.allowWalkInCustomer'',@allowWalkInCustomer) WHERE SettingsId=1;
+   INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.AllowWalkInCustomer'',(SELECT @allowWalkInCustomer AS enabled FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  END
 END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshDeliverySettings

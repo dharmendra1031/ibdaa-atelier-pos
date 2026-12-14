@@ -26,11 +26,21 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false,bool walkIn=false,string? walkInName=null,string? walkInMobile=null)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
-        if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
+        if(key==Guid.Empty||customer<0||(customer==0)!=walkIn||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
             throw new ArgumentException("Invalid booking request.");
+        walkInName=string.IsNullOrWhiteSpace(walkInName)?null:walkInName.Trim();
+        walkInMobile=string.IsNullOrWhiteSpace(walkInMobile)?null:walkInMobile.Trim();
+        if(!walkIn&&(walkInName is not null||walkInMobile is not null))throw new ArgumentException("Invalid walk-in details.");
+        if(walkIn)
+        {
+            if(channel!=1||fulfillment!=1||savedAddress)throw new ArgumentException("Walk-in requires shop pickup.");
+            if(walkInName?.Length>120)throw new ArgumentException("Walk-in name is too long.");
+            if(walkInMobile is not null)walkInMobile=FreshCustomerService.NormalizeMobile("KW",walkInMobile);
+            if(!preview&&payment is null)throw new ArgumentException("Walk-in requires full payment.");
+        }
         if(optionsLine.HasValue&&(!scheduleOnly||optionsLine<0||optionsLine>19))throw new ArgumentException("Invalid tailor options request.");
         if(scheduleOnly&&(!preview||confirmedQuote is not null||payment is not null||secondPayment is not null))throw new ArgumentException("Schedule estimate is read-only.");
         if(scheduleOnly){websiteRef=area=block=street=house=notes=null;savedAddress=false;}
@@ -95,6 +105,11 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
             cmd.Parameters.Add("@scheduleOnly",SqlDbType.Bit).Value=scheduleOnly;
             cmd.Parameters.Add("@alteration",SqlDbType.Bit).Value=alteration;
+            cmd.Parameters.Add("@walkIn",SqlDbType.Bit).Value=walkIn;
+            cmd.Parameters.Add("@walkInName",SqlDbType.NVarChar,120).Value=(object?)walkInName??DBNull.Value;
+            cmd.Parameters.Add("@walkInMobile",SqlDbType.VarChar,16).Value=(object?)walkInMobile??DBNull.Value;
+            var paid=cmd.Parameters.Add("@walkInPaid",SqlDbType.Decimal);paid.Precision=18;paid.Scale=3;
+            paid.Value=walkIn&&!preview?(object)((payment?.Amount??0)+(secondPayment?.Amount??0)):DBNull.Value;
             cmd.Parameters.Add("@optionsLine",SqlDbType.Int).Value=(object?)optionsLine??DBNull.Value;
             cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
             // Keep the delivery quote independent of payment, but bind committed booking retries to the exact payment.
@@ -106,6 +121,7 @@ public sealed partial class FreshProductService
                 result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4),preview?rd.GetString(5):null,preview?JsonSerializer.Deserialize<FreshBookingLineDate[]>(rd.GetString(6),BookingJson):null,preview?rd.GetDecimal(7):null,preview?rd.GetDecimal(8):null);
                 if(preview)result=result with{AutomaticTailorAssignment=rd.GetBoolean(9),TailorCandidates=rd.IsDBNull(10)?[]:JsonSerializer.Deserialize<FreshTailorCandidate[]>(rd.GetString(10),BookingJson)??[]};
             }
+            if(walkIn&&!preview&&((payment?.Amount??0)+(secondPayment?.Amount??0)!=result.GrandTotal))throw new ArgumentException("Walk-in requires full payment.");
             if(payment is not null)
             {
                 try
@@ -117,6 +133,7 @@ public sealed partial class FreshProductService
                 catch(FreshBookingConflictException) when(!result.Replayed)
                 {throw new ArgumentException("Payment reference or request already used. Review payment details.");}
             }
+            if(walkIn&&!preview&&result.Payment?.Outstanding!=0&&!result.Replayed)throw new ArgumentException("Walk-in requires full payment.");
             await tx.CommitAsync(ct);return result;
         }
         catch(SqlException ex) when(ex.Number==52507){throw new FreshBookingQuoteException();}
@@ -131,6 +148,10 @@ public sealed partial class FreshProductService
                 "Configure the working calendar first"=>"Configure and confirm the shop working calendar in Delivery Settings.",
                 "Calendar format not supported"=>"Review the shop calendar and holidays in Delivery Settings.",
                 "Calendar horizon exceeded"=>"Review the shop working calendar and delivery days.",
+                "Walk-in customer is disabled"=>"Walk-in customer is disabled. Select a registered customer.",
+                "Walk-in requires full payment"=>"Walk-in requires full payment.",
+                "Walk-in requires shop pickup"=>"Walk-in requires shop pickup.",
+                "Invalid walk-in mobile"=>"Enter valid Kuwait mobile details.",
                 "Customer or active country unavailable"=>"Customer or country is unavailable. Select an active customer country.",
                 "Country delivery days not configured"=>"Configure delivery days for the selected country.",
                 "Alteration delivery policy not configured"=>"Configure Alteration delivery days and assignment in Admin Settings.",

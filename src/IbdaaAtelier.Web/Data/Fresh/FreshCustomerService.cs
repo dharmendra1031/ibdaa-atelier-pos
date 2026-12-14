@@ -94,7 +94,7 @@ public sealed class FreshCustomerService
               CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN JSON_VALUE(c.AddressJson,'$.street') END,
               CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN COALESCE(JSON_VALUE(c.AddressJson,'$.plotHouse'),JSON_VALUE(c.AddressJson,'$.house')) END
             FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId
-            WHERE (@before IS NULL OR c.CustomerId<@before)
+            WHERE DATALENGTH(c.Mobile)>0 AND (@before IS NULL OR c.CustomerId<@before)
               AND (@countryCode IS NULL OR k.CountryCode=@countryCode)
               AND (@search=N'' OR c.Mobile IN (@phone0,@phone1,@phone2,@phone3,@phone4,@phone5) OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~' OR (@mobilePart IS NOT NULL AND c.Mobile LIKE @mobilePart))
             ORDER BY c.CustomerId DESC;
@@ -180,7 +180,7 @@ public sealed class FreshCustomerService
         await using var cmd=new SqlCommand($"""
             SELECT c.CustomerId,c.Name,c.NameAr,c.Mobile,c.AlternateMobile,c.AddressJson,c.Notes,c.RowVersion,k.CountryCode
             FROM dbo.Customers c {hint} JOIN dbo.Countries k ON k.CountryId=c.CountryId
-            WHERE c.CustomerId=@id AND k.IsActive=1;
+            WHERE c.CustomerId=@id AND k.IsActive=1 AND DATALENGTH(c.Mobile)>0;
             """,conn,tx);
         cmd.Parameters.Add("@id",SqlDbType.BigInt).Value=id;
         await using var rd=await cmd.ExecuteReaderAsync(ct);
@@ -326,7 +326,7 @@ public sealed class FreshCustomerService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
         await CheckHistory(conn,tx,actor,ct);
         string? name;
-        await using(var customer=new SqlCommand("SELECT Name FROM dbo.Customers WHERE CustomerId=@id",conn,tx))
+        await using(var customer=new SqlCommand("SELECT Name FROM dbo.Customers WHERE CustomerId=@id AND DATALENGTH(Mobile)>0",conn,tx))
         {
             Id(customer,"@id",customerId);
             name=(string?)await customer.ExecuteScalarAsync(ct);
@@ -354,7 +354,7 @@ public sealed class FreshCustomerService
         FreshHistoryOrder order;
         await using(var cmd=new SqlCommand("""
             SELECT OrderId,InvoiceNumber,SalesChannel,OrderStatus,CreatedAtUtc,DeliveryDate
-            FROM dbo.Orders WHERE CustomerId=@id AND OrderId=@order;
+            FROM dbo.Orders WHERE CustomerId=@id AND OrderId=@order AND EXISTS(SELECT 1 FROM dbo.Customers c WHERE c.CustomerId=@id AND DATALENGTH(c.Mobile)>0);
             """,conn,tx))
         {
             Id(cmd,"@id",customerId);Id(cmd,"@order",orderId);
@@ -385,7 +385,7 @@ public sealed class FreshCustomerService
         await using(var cmd=new SqlCommand("""
             SELECT i.OrderItemId,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.ColorName,i.ProductionStatus
             FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
-            WHERE o.CustomerId=@customer AND o.OrderId=@order AND i.OrderItemId=@item;
+            WHERE o.CustomerId=@customer AND o.OrderId=@order AND i.OrderItemId=@item AND EXISTS(SELECT 1 FROM dbo.Customers c WHERE c.CustomerId=@customer AND DATALENGTH(c.Mobile)>0);
             """,conn,tx))
         {
             Id(cmd,"@customer",customerId);Id(cmd,"@order",orderId);Id(cmd,"@item",itemId);

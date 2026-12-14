@@ -2,7 +2,7 @@
 @using System.Globalization
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
-<section id="fresh-booking" data-ar="@(ar?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
+<section id="fresh-booking" data-ar="@(ar?"true":"false")" data-walk-in="@((ViewData["AllowWalkInCustomer"] is true)?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
  data-alterations="@Url.Action("BookingAlterations")" data-alteration-photo="@Url.Action("AlterationPhoto")" data-approve-alteration-price="@(actor is {} altPriceActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanApprovePrice(altPriceActor)?"true":"false")"
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-import-pdf="@Url.Action("ImportWebsitePdf")">
 <div class="fresh-pos-workspace">
@@ -64,6 +64,11 @@
 <div id="selected-customer" class="fresh-selected-customer mt-2" aria-live="polite">
 <div class="min-w-0"><strong id="selected-customer-name">@(ar?"لم يتم اختيار عميل":"No customer selected")</strong><small id="selected-customer-mobile" class="d-block text-secondary" dir="ltr"></small></div>
 @if(FreshHttpSession.Read(User) is {} customerActor&&FreshCustomerService.CanHistory(customerActor)){<a id="pos-customer-history" asp-controller="Customers" asp-action="History" data-base="@Url.Action("History","Customers")" target="_blank" rel="noopener" class="btn btn-outline-primary btn-sm" hidden>@(ar?"السجل":"History")</a>}
+</div>
+<div id="walk-in-details" class="row g-2 mt-2" hidden>
+<div class="col-12 col-sm-6"><label class="form-label" for="walk-in-name">@(ar?"الاسم (اختياري)":"Name (optional)")</label><input id="walk-in-name" name="walkInName" form="book-form" class="form-control" maxlength="120" disabled/></div>
+<div class="col-12 col-sm-6"><label class="form-label" for="walk-in-mobile">@(ar?"هاتف الكويت (اختياري)":"Kuwait mobile (optional)")</label><input id="walk-in-mobile" name="walkInMobile" form="book-form" type="tel" class="form-control" maxlength="40" dir="ltr" disabled/></div>
+<small class="text-secondary">@(ar?"استلام من المحل ودفع كامل فقط. تحفظ التفاصيل في هذا الطلب فقط.":"Shop pickup and full payment only. Details are saved on this order only.")</small>
 </div>
 </div>
 <div class="d-flex justify-content-between align-items-center gap-2 mt-2"><h2 class="h5 mb-0">@(ar?"السلة":"Order cart")</h2><span id="cart-count" class="small text-secondary"></span></div>

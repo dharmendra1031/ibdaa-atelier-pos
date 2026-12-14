@@ -14,6 +14,17 @@
 <button class="btn btn-primary">@(ar?"حفظ":"Save")</button>
 </form>
 <p class="small mt-2">@(ar?"تغيير رمز المتجر لا يغير الفواتير السابقة.":"Store code is shop metadata; existing invoices and numbering remain unchanged.")</p>
+<h2 class="h5 mt-4">@T("POS Settings","إعدادات نقطة البيع")</h2>
+<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="walk-in">
+<input type="hidden" name="operation" value="10"/><input type="hidden" name="expected" value="@Model.Version"/>
+<label for="allow-walk-in" class="form-label">@T("Allow Walk-in Customer","السماح بالعميل العابر")</label>
+<select id="allow-walk-in" name="allowWalkInCustomer" class="form-select" required>
+<option value="true" selected="@Model.AllowWalkInCustomer">@T("Yes","نعم")</option>
+<option value="false" selected="@(!Model.AllowWalkInCustomer)">@T("No","لا")</option>
+</select>
+<p class="small text-secondary mt-1">@T("Shop pickup and full payment without registration.","استلام من المحل ودفع كامل دون تسجيل.")</p>
+<button class="btn btn-primary">@T("Save POS settings","حفظ إعدادات نقطة البيع")</button>
+</form>
 <h3 class="h6 mt-4">@(ar?"بيانات المتجر وإيصال العميل":"Business details and customer receipt")</h3>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="receipt">
 <input type="hidden" name="operation" value="5"/><input type="hidden" name="expected" value="@Model.Version"/>

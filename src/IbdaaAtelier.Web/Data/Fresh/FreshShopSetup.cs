@@ -15,6 +15,7 @@ public sealed record FreshShopSetupPage(string StoreCode,string Version,bool Cal
 {
     public int[] PaymentMethods {get;init;}=[1,2,3,4,5,6];
     public bool AutomaticTailorAssignment {get;init;}=true;
+    public bool AllowWalkInCustomer {get;init;}
 }
 
 public sealed partial class FreshProductService
@@ -41,7 +42,8 @@ public sealed partial class FreshProductService
         }
         catch(SqlException ex) when(ex.Number==52902){throw new UnauthorizedAccessException();}
     }
-    public async Task<bool> AutomaticTailorAssignmentAsync(FreshAuthIdentity actor,CancellationToken ct)
+    public async Task<bool> AutomaticTailorAssignmentAsync(FreshAuthIdentity actor,CancellationToken ct)=>(await PosSettingsAsync(actor,ct)).Automatic;
+    public async Task<(bool Automatic,bool AllowWalkIn)> PosSettingsAsync(FreshAuthIdentity actor,CancellationToken ct)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
@@ -51,19 +53,23 @@ public sealed partial class FreshProductService
         cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=9;
         try
         {
-            var value=await cmd.ExecuteScalarAsync(ct);
-            if(value is not bool automatic)throw new ArgumentException("Shop settings missing.");
-            await tx.CommitAsync(ct);return automatic;
+            bool automatic,allowWalkIn;
+            await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            {
+                if(!await rd.ReadAsync(ct))throw new ArgumentException("Shop settings missing.");
+                automatic=rd.GetBoolean(0);allowWalkIn=rd.GetBoolean(1);
+            }
+            await tx.CommitAsync(ct);return (automatic,allowWalkIn);
         }
         catch(SqlException ex) when(ex.Number==52902){throw new UnauthorizedAccessException();}
     }
-    public async Task<FreshShopSetupPage?> ShopSetupAsync(FreshAuthIdentity actor,byte operation,string? expected,string? store,CancellationToken ct,FreshReceiptBrand? brand=null,int[]? paymentMethods=null,bool? automaticTailorAssignment=null)
+    public async Task<FreshShopSetupPage?> ShopSetupAsync(FreshAuthIdentity actor,byte operation,string? expected,string? store,CancellationToken ct,FreshReceiptBrand? brand=null,int[]? paymentMethods=null,bool? automaticTailorAssignment=null,bool? allowWalkInCustomer=null)
     {
         if(!CanManageSettings(actor))throw new UnauthorizedAccessException();
         static bool ValidCode(string? value)=>value is {Length:>=1 and <=20}&&value.All(c=>char.IsAsciiLetterUpper(c)||char.IsAsciiDigit(c)||c is '_' or '-');
         store=store?.Trim().ToUpperInvariant();
         brand=brand?.Normalize();
-        if(operation is not (0 or 1 or 5 or 6 or 8)||(operation==8&&automaticTailorAssignment is null)||(operation==6&&(paymentMethods is null||paymentMethods.Any(x=>x is <1 or >6)||paymentMethods.Distinct().Count()!=paymentMethods.Length))||(operation==5&&(brand is null||!brand.Valid))||(operation!=0&&(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))||
+        if(operation is not (0 or 1 or 5 or 6 or 8 or 10)||(operation==10&&allowWalkInCustomer is null)||(operation==8&&automaticTailorAssignment is null)||(operation==6&&(paymentMethods is null||paymentMethods.Any(x=>x is <1 or >6)||paymentMethods.Distinct().Count()!=paymentMethods.Length))||(operation==5&&(brand is null||!brand.Valid))||(operation!=0&&(expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))||
            (operation==1&&!ValidCode(store)))
             throw new ArgumentException("Invalid shop configuration.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
@@ -78,13 +84,14 @@ public sealed partial class FreshProductService
             if(operation==6)cmd.Parameters.Add("@paymentMethods",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(
                 PaymentMethodKeys.Select((key,i)=>new{key,enabled=paymentMethods!.Contains(i+1)}).ToDictionary(x=>x.key,x=>x.enabled));
             if(operation==8)cmd.Parameters.Add("@automaticTailorAssignment",SqlDbType.Bit).Value=automaticTailorAssignment!.Value;
+            if(operation==10)cmd.Parameters.Add("@allowWalkInCustomer",SqlDbType.Bit).Value=allowWalkInCustomer!.Value;
             FreshShopSetupPage? result=null;
             if(operation==0){
                 await using var rd=await cmd.ExecuteReaderAsync(ct);
                 if(!await rd.ReadAsync(ct))throw new ArgumentException("Shop settings missing.");
                 var code=rd.GetString(0);var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(1));var confirmed=rd.GetBoolean(2);
                 var receiptBrand=FreshReceiptBrand.Read(rd,3);
-                result=new(code,version,confirmed,receiptBrand){PaymentMethods=ReadPaymentMethods(rd.GetString(10)),AutomaticTailorAssignment=rd.GetBoolean(11)};
+                result=new(code,version,confirmed,receiptBrand){PaymentMethods=ReadPaymentMethods(rd.GetString(10)),AutomaticTailorAssignment=rd.GetBoolean(11),AllowWalkInCustomer=rd.GetBoolean(12)};
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;
         }
