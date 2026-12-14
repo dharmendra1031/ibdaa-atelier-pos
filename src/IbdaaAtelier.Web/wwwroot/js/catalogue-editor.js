@@ -38,6 +38,7 @@
     };
     const select=(parent,title,obj,key,options,change)=>{
         const n=el("select","form-select");
+        n.setAttribute("aria-label",title);
         for(const [value,label] of options){const o=el("option","",label);o.value=value==null?"":String(value);n.append(o);}
         n.value=String(obj[key]??"");
         n.addEventListener("change",()=>{obj[key]=n.value===""?null:Number(n.value);delete obj._templateCategory;if(change)change();});
