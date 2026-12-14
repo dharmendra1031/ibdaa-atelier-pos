@@ -60,6 +60,19 @@ BEGIN TRY
    END;
    RETURN @date;
  END;';
+ -- Read the common daily time pool, including existing reservations from every confirmed job.
+ EXEC sys.sp_executesql N'CREATE OR ALTER FUNCTION dbo.FreshTailorFreeMinutes(@tailor int,@date date,@cap int,@mask int,@off int,@holidays nvarchar(max),@leave nvarchar(max))
+ RETURNS int
+ AS
+ BEGIN
+   IF @date IS NULL OR ISNULL(@cap,0) NOT BETWEEN 1 AND 1440 OR ISNULL(@mask,0) NOT BETWEEN 1 AND 127 OR ISNULL(@off,-1) NOT BETWEEN 0 AND 126 RETURN 0;
+   DECLARE @daybit int=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
+   IF (@mask&@daybit)=0 OR (@off&@daybit)<>0 OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date)
+     OR EXISTS(SELECT 1 FROM OPENJSON(COALESCE(@leave,N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@date) RETURN 0;
+   DECLARE @used int;
+   SELECT @used=COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WHERE TailorId=@tailor AND WorkDate=@date AND Status IN(1,2);
+   RETURN CASE WHEN @cap>@used THEN @cap-@used ELSE 0 END;
+ END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
  @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL
 AS
@@ -211,15 +224,10 @@ BEGIN
          WHILE @remaining>0 AND DATEDIFF(day,@today,@date)<180 AND ((@automatic=0 AND @optionsLine=@n) OR @finish IS NULL OR @date<@finish)
          BEGIN
            SET @date=DATEADD(day,1,@date);
-           SET @daybit=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
-           IF (@mask&@daybit)<>0 AND (@off&@daybit)=0 AND NOT EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date)
-             AND NOT EXISTS(SELECT 1 FROM OPENJSON(COALESCE(@leave,N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@date)
-           BEGIN
-             SELECT @used=COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WHERE TailorId=@candidate AND WorkDate=@date AND Status IN(1,2);
-             SELECT @used+=COALESCE(SUM(CONVERT(int,minutes)),0) FROM @planned WHERE tailor=@candidate AND day=@date;
-             SET @take=CASE WHEN @cap-@used<@remaining THEN @cap-@used ELSE @remaining END;
-             IF @take>0 BEGIN IF @firstFree IS NULL SET @firstFree=@cap-@used;INSERT @trial VALUES(@date,@take);SET @remaining-=@take;END;
-           END;
+           SET @used=dbo.FreshTailorFreeMinutes(@candidate,@date,@cap,@mask,@off,@holidays,@leave);
+           SELECT @used-=COALESCE(SUM(CONVERT(int,minutes)),0) FROM @planned WHERE tailor=@candidate AND day=@date;
+           SET @take=CASE WHEN @used<@remaining THEN @used ELSE @remaining END;
+           IF @take>0 BEGIN IF @firstFree IS NULL SET @firstFree=@used;INSERT @trial VALUES(@date,@take);SET @remaining-=@take;END;
          END;
          IF @remaining=0 AND @automatic=0 AND @optionsLine=@n INSERT @candidates SELECT @n,@candidate,MIN(day),@firstFree,@work,CASE WHEN @date>@baseline THEN @date ELSE @baseline END FROM @trial;
          IF @remaining=0 AND (@chosen IS NULL OR @chosen=@candidate)

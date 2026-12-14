@@ -102,7 +102,7 @@ public sealed class AlterationBookingService
                 rd.IsDBNull(5)?null:rd.GetString(5),rd.IsDBNull(6)?null:rd.GetString(6),
                 JsonSerializer.Deserialize<List<AlterationBookedValue>>(rd.GetString(7),Json)??[]));
             if(region is not null&&await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct))
-                result=result with {DeliveryPolicy=new(rd.GetString(0),rd.IsDBNull(1)?null:rd.GetInt32(1),rd.IsDBNull(2)?null:DateOnly.FromDateTime(rd.GetDateTime(2)),rd.IsDBNull(3)?null:rd.GetBoolean(3))};
+                result=result with {DeliveryPolicy=new(rd.GetString(0),rd.IsDBNull(1)?null:rd.GetInt32(1),rd.IsDBNull(2)?null:DateOnly.FromDateTime(rd.GetDateTime(2)),rd.IsDBNull(3)?null:rd.GetBoolean(3),rd.FieldCount>4&&!rd.IsDBNull(4)?DateOnly.FromDateTime(rd.GetDateTime(4)):null,rd.FieldCount>5&&!rd.IsDBNull(5)?DateOnly.FromDateTime(rd.GetDateTime(5)):null,rd.FieldCount>6?rd.GetString(6):"not-configured")};
             return result;
         }
         catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}

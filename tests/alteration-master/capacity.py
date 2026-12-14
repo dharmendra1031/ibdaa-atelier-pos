@@ -74,9 +74,34 @@ with sync_playwright() as pw:
     assert page.goto(url+"&region=KW").status==200
     expect(page.locator("[data-policy-days]")).to_have_text("3")
     kw_date=page.locator("[data-policy-date]").inner_text()
+    kw_completion=page.locator("[data-alt-capacity-completion]").inner_text()
+    kw_estimate=page.locator("[data-alt-delivery-estimate]").inner_text()
+    parse=lambda value: datetime.strptime(value,"%d-%m-%Y").date()
+    assert parse(kw_estimate)==max(parse(kw_date),parse(kw_completion))
+    # Draft preview must be repeatable without reserving its own capacity.
+    page.reload()
+    expect(page.locator("[data-alt-capacity-completion]")).to_have_text(kw_completion)
+    expect(page.locator("[data-alt-delivery-estimate]")).to_have_text(kw_estimate)
     assert page.goto(url+"&region=GCC").status==200
     expect(page.locator("[data-policy-days]")).to_have_text("5")
     gcc_date=page.locator("[data-policy-date]").inner_text()
+    gcc_estimate=page.locator("[data-alt-delivery-estimate]").inner_text()
+    assert parse(gcc_estimate)==max(parse(gcc_date),parse(page.locator("[data-alt-capacity-completion]").inner_text()))
+    # Removing the only configured service skill must remove the feasible estimate.
+    page.goto(BASE+"/alteration-capacity?id="+id)
+    form=page.locator("[data-alteration-capacity-form]")
+    skill=form.get_by_label("Dishdasha Sleeve Shortening",exact=False)
+    skill.uncheck()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-save-alteration-capacity]").click()
+    page.goto(url+"&region=KW")
+    expect(page.locator("[data-alt-capacity-unavailable]")).to_be_visible()
+    expect(page.locator("[data-alt-delivery-estimate]")).to_have_count(0)
+    page.goto(BASE+"/alteration-capacity?id="+id)
+    page.locator("[data-alteration-capacity-form]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-save-alteration-capacity]").click()
+    page.goto(url+"&region=GCC")
     assert datetime.strptime(gcc_date,"%d-%m-%Y").date()>datetime.strptime(kw_date,"%d-%m-%Y").date()
     expect(page.locator("[data-saved-alteration-draft] .alert-warning")).to_contain_text("Saved draft only")
     print("PASS: independent Kuwait/GCC policy preview, no final delivery promise",flush=True)

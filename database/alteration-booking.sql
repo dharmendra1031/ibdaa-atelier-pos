@@ -152,7 +152,77 @@ BEGIN
    SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WHERE SettingsId=1;
    IF @days IS NOT NULL AND JSON_VALUE(@settings,'$.calendarConfirmed')='true'
      SET @policyDate=dbo.FreshPolicyDeliveryDate(CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@days,@mask,JSON_QUERY(@settings,'$.holidays'));
-   SELECT @region,@days,@policyDate,@automatic;
+   -- A draft preview only: plan each service line against the same daily time pool as tailoring.
+   -- No assignment or reservation is saved. Manual mode shows a possible plan, not a selected tailor.
+   DECLARE @completion date,@estimate date,@capacityStatus varchar(24)='not-configured',
+     @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@holidays nvarchar(max)=JSON_QUERY(@settings,'$.holidays');
+   IF @policyDate IS NOT NULL AND @automatic IS NOT NULL
+   BEGIN
+     SET @capacityStatus='unavailable';
+     DECLARE @tailors TABLE(id int PRIMARY KEY,cap int,offMask int,leave nvarchar(max),skills nvarchar(max));
+     INSERT @tailors SELECT u.UserId,u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson,c.ServiceIdsJson
+     FROM dbo.Users u JOIN dbo.AlterationTailorCapacity c ON c.TailorId=u.UserId
+     WHERE u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes BETWEEN 1 AND 1440
+       AND u.WeeklyOffMask BETWEEN 0 AND 126
+       AND (u.LeaveJson IS NULL OR (LEFT(LTRIM(u.LeaveJson),1)='[' AND NOT EXISTS(SELECT 1 FROM OPENJSON(u.LeaveJson) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)))
+       AND EXISTS(SELECT 1 FROM dbo.AlterationBookingItems i CROSS APPLY OPENJSON(c.ServiceIdsJson) j WHERE i.BookingId=@id AND TRY_CONVERT(int,j.value)=i.AlterationServiceId);
+     -- Keep the same bounded candidate and date horizon as the tailoring scheduler.
+     IF (SELECT COUNT(*) FROM @tailors)<=100
+     BEGIN
+       DECLARE @planned TABLE(line int,tailor int,day date,minutes smallint,PRIMARY KEY(line,day));
+       DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
+       DECLARE @best TABLE(day date PRIMARY KEY,minutes smallint);
+       DECLARE @line int=1,@lineCount int=(SELECT COUNT(*) FROM dbo.AlterationBookingItems WHERE BookingId=@id),
+         @service int,@work int,@candidate int,@cap int,@off int,@leave nvarchar(max),@date date,@remaining int,@free int,@take int,@finish date,@tailor int,
+         @load decimal(19,6),@bestLoad decimal(19,6);
+       SET @completion=@today;
+       WHILE @line<=@lineCount
+       BEGIN
+         SELECT @service=AlterationServiceId,@work=WorkMinutes*Quantity FROM dbo.AlterationBookingItems WHERE BookingId=@id AND [LineNo]=@line;
+         SET @finish=NULL;SET @tailor=NULL;SET @bestLoad=NULL;DELETE @best;
+         DECLARE eligible CURSOR LOCAL FAST_FORWARD FOR SELECT t.id,t.cap,t.offMask,t.leave FROM @tailors t
+           WHERE EXISTS(SELECT 1 FROM OPENJSON(t.skills) WHERE TRY_CONVERT(int,value)=@service)
+             AND EXISTS(SELECT 1 FROM dbo.AlterationServices s WHERE s.AlterationServiceId=@service AND s.IsActive=1 AND s.WorkMinutes IS NOT NULL)
+           ORDER BY t.id;
+         OPEN eligible;FETCH NEXT FROM eligible INTO @candidate,@cap,@off,@leave;
+         WHILE @@FETCH_STATUS=0
+         BEGIN
+           DELETE @trial;SET @remaining=@work;SET @date=@today;
+           WHILE @remaining>0 AND DATEDIFF(day,@today,@date)<180 AND (@finish IS NULL OR @date<@finish)
+           BEGIN
+             SET @date=DATEADD(day,1,@date);
+             SET @free=dbo.FreshTailorFreeMinutes(@candidate,@date,@cap,@mask,@off,@holidays,@leave);
+             SELECT @free-=COALESCE(SUM(CONVERT(int,minutes)),0) FROM @planned WHERE tailor=@candidate AND day=@date;
+             SET @take=CASE WHEN @free<@remaining THEN @free ELSE @remaining END;
+             IF @take>0 BEGIN INSERT @trial VALUES(@date,@take);SET @remaining-=@take;END;
+           END;
+           IF @remaining=0
+           BEGIN
+             SELECT @load=CONVERT(decimal(19,6),
+               (COALESCE((SELECT SUM(CONVERT(bigint,ReservedMinutes)) FROM dbo.ProductionReservations WHERE TailorId=@candidate AND WorkDate>@today AND WorkDate<=@date AND Status IN(1,2)),0)
+                +COALESCE((SELECT SUM(CONVERT(bigint,minutes)) FROM @planned WHERE tailor=@candidate AND day>@today AND day<=@date),0))/CONVERT(decimal(19,6),@cap));
+             IF @finish IS NULL OR @date<@finish OR (@date=@finish AND @load<@bestLoad)
+             BEGIN
+               SET @finish=@date;SET @tailor=@candidate;SET @bestLoad=@load;
+               DELETE @best;INSERT @best SELECT day,minutes FROM @trial;
+             END;
+           END;
+           FETCH NEXT FROM eligible INTO @candidate,@cap,@off,@leave;
+         END;
+         CLOSE eligible;DEALLOCATE eligible;
+         IF @tailor IS NULL BEGIN SET @completion=NULL;BREAK;END;
+         INSERT @planned SELECT @line,@tailor,day,minutes FROM @best;
+         IF @finish>@completion SET @completion=@finish;
+         SET @line+=1;
+       END;
+       IF @completion IS NOT NULL AND @lineCount>0
+       BEGIN
+         SET @estimate=CASE WHEN @completion>@policyDate THEN @completion ELSE @policyDate END;
+         SET @capacityStatus='estimated';
+       END;
+     END;
+   END;
+   SELECT @region,@days,@policyDate,@automatic,@completion,@estimate,@capacityStatus;
  END;
 END;
 GO
