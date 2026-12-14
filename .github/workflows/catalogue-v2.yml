@@ -101,6 +101,11 @@ jobs:
           export IBDAA_CATALOGUE_CI_CONNECTION="Server=$ip,1433;Database=IbdaaCatalogueV2_CI;User ID=ibdaa_catalogue_ci;Password=$app_password;Encrypt=True;TrustServerCertificate=True;Connect Timeout=15;"
           export IBDAA_CATALOGUE_CI_LOGIN="$login_password"
           dotnet run --project tests/catalogue-v2/CatalogueAcceptance.csproj --configuration Release
+          # GITHUB_ENV is normally applied only in the next step. The alteration
+          # tests create newer orders before the management tests in this step.
+          CI_BROWSER_MANAGEMENT_INVOICE="$(sed -n 's/^CI_BROWSER_MANAGEMENT_INVOICE=//p' "$GITHUB_ENV" | tail -n 1)"
+          export CI_BROWSER_MANAGEMENT_INVOICE
+          test -n "$CI_BROWSER_MANAGEMENT_INVOICE"
           unset IBDAA_CATALOGUE_CI_BOOTSTRAP
           work=$(mktemp -d "$RUNNER_TEMP/catalogue-browser.XXXXXXXX")
           app_pid=""
