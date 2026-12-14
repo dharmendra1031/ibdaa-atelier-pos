@@ -53,6 +53,7 @@
 <a class="workspace-nav-link @Active("Units")" data-module="units" asp-controller="Units" asp-action="Index">@T("Units","الوحدات")</a>
 <a class="workspace-nav-link @Active("Products","Index","Create","Edit")" data-module="products" asp-controller="Products" asp-action="Index">@T("Products","المنتجات")</a>
 <a class="workspace-nav-link @Active("Products","Categories","CreateCategory","EditCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>
+<a class="workspace-nav-link @Active("Products","Measurements")" data-module="measurement-master" asp-controller="Products" asp-action="Measurements">@T("Measurement Master","دليل القياسات")</a>
 }
 @if(staff||settings){
 <details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@(current=="Products"||(current=="Auth"&&action=="Staff"))">

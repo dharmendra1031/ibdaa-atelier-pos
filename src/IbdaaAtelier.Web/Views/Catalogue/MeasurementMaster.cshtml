@@ -4,6 +4,7 @@
     var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
     string T(string en,string arabic)=>ar?arabic:en;
     ViewData["Title"]=T("Measurement Master","دليل القياسات");
+    var search=Context.Request.Query["search"].ToString();
 }
 <section class="card p-3">
     <div class="d-flex justify-content-between gap-2 flex-wrap">
@@ -20,7 +21,14 @@
         <div class="col-md-2"><label class="form-label" for="measurement-type">@T("Input type","نوع الإدخال")</label><select id="measurement-type" name="inputType" class="form-select"><option value="1">@T("Numeric","رقمي")</option><option value="2">@T("Text","نص")</option><option value="3">@T("Selection","اختيار")</option></select></div>
         <div class="col-md-2"><button type="submit" class="btn btn-primary">@T("Save measurement","حفظ القياس")</button></div>
     </form>
+    <form method="get" action="/measurement-master" class="d-flex flex-wrap align-items-center gap-2 mt-4">
+        <label class="visually-hidden" for="measurement-search">@T("Search measurements","بحث القياسات")</label>
+        <input type="search" id="measurement-search" name="search" value="@search" maxlength="100" class="form-control w-auto flex-grow-1" placeholder="@T("Search English or Arabic name","ابحث بالاسم الإنجليزي أو العربي")"/>
+        <button type="submit" class="btn btn-primary">@T("Search","بحث")</button>
+        @if(!string.IsNullOrWhiteSpace(search)){<a href="/measurement-master" class="btn btn-outline-secondary">@T("Clear","مسح")</a>}
+    </form>
     <div class="table-responsive mt-3"><table class="table table-hover"><thead><tr><th>English</th><th>العربية</th><th>@T("Type","النوع")</th></tr></thead><tbody>
     @foreach(var m in Model){<tr data-master-measurement="@m.MeasurementId"><td>@m.Name</td><td dir="rtl">@m.NameAr</td><td>@(m.InputType==1?T("Numeric","رقمي"):m.InputType==2?T("Text","نص"):T("Selection","اختيار"))</td></tr>}
     </tbody></table></div>
+    @if(Model.Count==0){<p class="text-secondary" role="status">@T("No matching measurements","لا توجد قياسات مطابقة")</p>}
 </section>

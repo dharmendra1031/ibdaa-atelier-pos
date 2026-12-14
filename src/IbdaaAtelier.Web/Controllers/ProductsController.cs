@@ -17,9 +17,17 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
         ?actor:throw new UnauthorizedAccessException();
 
     [HttpGet("/measurement-master")]
-    public async Task<IActionResult> Measurements(CancellationToken ct)
+    public async Task<IActionResult> Measurements(CancellationToken ct,string? search=null)
     {
-        try{return View("~/Views/Catalogue/MeasurementMaster.cshtml",(await categories.ReferencesAsync(Actor(),ct)).Measurements);}
+        try
+        {
+            var measurements=(await categories.ReferencesAsync(Actor(),ct)).Measurements;
+            var query=search?.Trim();
+            if(!string.IsNullOrEmpty(query))
+                measurements=measurements.Where(m=>m.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||
+                    m.NameAr.Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
+            return View("~/Views/Catalogue/MeasurementMaster.cshtml",measurements);
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 
