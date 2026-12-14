@@ -63,44 +63,65 @@
     const sameMeasurement=(a,b)=>a.inputType===b.inputType&&normalize(a.name)===normalize(b.name)&&normalize(a.nameAr)===normalize(b.nameAr);
     const measurementType=m=>m.inputType===1?tr("Numeric","رقمي"):m.inputType===2?tr("Text","نص"):tr("Selection","اختيار");
     const mappedMeasurement=choice=>form.measurements.find(x=>x.measurementId===choice.measurementId||sameMeasurement(x,choice));
-    function addPicker(parent,items,idKey,available,make,label){
-        const row=el("div","d-flex gap-2 align-items-center flex-wrap mb-2");
-        const n=el("select","form-select w-auto");
-        n.append(new Option(tr("Select existing","اختر موجوداً"),""));
-        const isMeasurement=idKey==="measurementId";
-        const choices=available.filter(x=>x.isActive!==false&&!items.some(y=>y[idKey]===x[idKey]||(isMeasurement&&sameMeasurement(x,y))));
-        if(isMeasurement)n.dataset.measurementPicker="true";
-        for(const item of choices){
-            const repeated=isMeasurement&&choices.some(other=>other!==item&&normalize(bilingual(other))===normalize(bilingual(item)));
-            const label=repeated?bilingual(item)+" — "+item.code+" ("+({1:tr("Numeric","رقمي"),2:tr("Text","نص"),3:tr("Selection","اختيار")}[item.inputType]||"")+")":bilingual(item);
-            n.append(new Option(label,String(item[idKey])));
-        }
-        row.append(n);button(row,tr("Add selected","إضافة المحدد"),()=>{
-            const chosen=available.find(x=>String(x[idKey])===n.value);
-            if(!chosen)return;
-            const copy={...chosen,isActive:true,displayOrder:items.length};keyFor(copy);items.push(copy);refresh();
-        });
-        if(make)button(row,label,()=>{const item=make();keyFor(item);items.push(item);refresh();});
-        else {
-            const link=el("a","btn btn-outline-secondary",tr("Measurement Master","دليل القياسات"));
-            link.href="/measurement-master";link.target="_blank";link.rel="noopener";row.append(link);
-        }
-        parent.append(row);
-    }
     function remove(parent,list,item){
         button(parent,tr("Remove from this form","إزالة من النموذج"),()=>{list.splice(list.indexOf(item),1);refresh();});
     }
+    const optionSearch={sizes:"",colours:""},optionScroll={sizes:0,colours:0};
+    const removedOptions={sizes:new Map(),colours:new Map()};
     function renderOptions(title,list,available,colour){
-        const sec=section(title,colour?"colours":"sizes",list.filter(x=>x.isActive).length);
-        addPicker(sec,list,"id",available,()=>({id:null,name:"",nameAr:"",hexCode:null,displayOrder:list.length,isActive:true}),tr("Create new","إنشاء جديد"));
+        const kind=colour?"colours":"sizes";
+        const required=colour?form.requireColour:form.requireSize;
+        const sec=section(title,kind,list.filter(x=>x.isActive).length);
+        sec.append(el("p","small text-secondary mb-2",required?tr("Required at booking. Select at least one active option.","إلزامي عند الحجز. اختر خياراً نشطاً واحداً على الأقل."):tr("Select existing options or create a new one if needed.","اختر خيارات موجودة أو أنشئ خياراً عند الحاجة.")));
+        const search=el("input","form-control mb-2");search.type="search";search.value=optionSearch[kind];
+        search.setAttribute("aria-label",colour?tr("Search colours","بحث الألوان"):tr("Search sizes","بحث المقاسات"));
+        search.placeholder=search.getAttribute("aria-label");search.dataset.optionSearch=kind;sec.append(search);
+        const picker=el("div","border rounded p-2 mb-2");picker.style.maxHeight="14rem";picker.style.overflowY="auto";picker.dataset.optionChecklist=kind;sec.append(picker);
+        const draw=()=>{
+            picker.replaceChildren();const g=grid(picker);
+            const query=normalize(optionSearch[kind]);
+            const choices=available.filter(x=>x.isActive!==false&&[x.name,x.nameAr].some(v=>normalize(v).includes(query)));
+            if(!choices.length)g.append(el("p","small text-secondary",tr("No matching options","لا توجد خيارات مطابقة")));
+            for(const choice of choices){
+                const current=list.find(x=>x.id===choice.id);
+                const label=el("label","col-12 col-sm-6 col-xl-4 d-flex gap-2 align-items-center");
+                const c=el("input","form-check-input flex-shrink-0");c.type="checkbox";c.checked=!!current;c.dataset.optionChoice=String(choice.id);
+                c.setAttribute("aria-label",bilingual(choice)+(choices.some(x=>x!==choice&&bilingual(x)===bilingual(choice))?" — "+choice.id:""));
+                const caption=el("span","",bilingual(choice));
+                if(colour&&/^#[0-9a-f]{6}$/i.test(choice.hexCode||"")){const swatch=el("span","border rounded flex-shrink-0");swatch.style.width="1rem";swatch.style.height="1rem";swatch.style.backgroundColor=choice.hexCode;swatch.setAttribute("aria-hidden","true");label.append(swatch);}
+                label.prepend(c);label.append(caption);
+                if(current&&!current.isActive)label.append(el("small","text-secondary",tr("(inactive)","(غير نشط)")));
+                c.addEventListener("change",()=>{
+                    optionScroll[kind]=picker.scrollTop;
+                    if(c.checked&&!current){const copy=removedOptions[kind].get(choice.id)??{...choice,isActive:true,displayOrder:Math.max(-1,...list.map(x=>x.displayOrder??0))+1};keyFor(copy);list.push(copy);removedOptions[kind].delete(choice.id);}
+                    else if(!c.checked&&current){removedOptions[kind].set(choice.id,current);list.splice(list.indexOf(current),1);}
+                    refresh();
+                    root.querySelector('[data-option-checklist="'+kind+'"] [data-option-choice="'+choice.id+'"]')?.focus({preventScroll:true});
+                });
+                g.append(label);
+            }
+            picker.scrollTop=optionScroll[kind];
+        };
+        search.addEventListener("input",()=>{optionSearch[kind]=search.value;optionScroll[kind]=0;draw();});draw();
+        button(sec,tr("Create new","إنشاء جديد"),()=>{
+            const item={id:null,name:"",nameAr:"",hexCode:null,displayOrder:Math.max(-1,...list.map(x=>x.displayOrder??0))+1,isActive:true};
+            keyFor(item);list.push(item);refresh();root.querySelector('[data-option-row="'+keyFor(item)+'"] input')?.focus();
+        });
         for(const item of list){
-            const row=el("div","border rounded p-2 mb-2");sec.append(row);const g=grid(row);
-            input(g,tr("English name","الاسم الإنجليزي"),item,"name",{...text(colour?200:50),readOnly:!!item.id});
-            input(g,tr("Arabic name","الاسم العربي"),item,"nameAr",{...text(colour?200:50),readOnly:!!item.id});
-            if(colour)input(g,tr("Hex colour (optional)","رمز اللون (اختياري)"),item,"hexCode",{maxLength:7,readOnly:!!item.id});
-            input(g,tr("Display order","الترتيب"),item,"displayOrder",number);
-            check(g,tr("Active","نشط"),item,"isActive",refresh);
-            remove(row,list,item);
+            const row=el("div","border rounded p-2 mt-2");row.dataset.optionRow=String(keyFor(item));sec.append(row);
+            if(item.id){
+                const head=el("div","d-flex flex-wrap gap-2 align-items-center");
+                head.append(el("strong","",bilingual(item)),el("small","text-secondary",ar?item.name:item.nameAr));row.append(head);
+                const settings=panel(row,"option-"+keyFor(item),tr("Option settings","إعدادات الخيار")),g=grid(settings);
+                input(g,tr("Display order","الترتيب"),item,"displayOrder",number);check(g,tr("Active","نشط"),item,"isActive",refresh);
+                button(row,tr("Remove from this form","إزالة من النموذج"),()=>{removedOptions[kind].set(item.id,item);list.splice(list.indexOf(item),1);refresh();});
+            }else{
+                const g=grid(row);
+                input(g,tr("English name","الاسم الإنجليزي"),item,"name",text(colour?200:50));
+                input(g,tr("Arabic name","الاسم العربي"),item,"nameAr",text(colour?200:50));
+                if(colour)input(g,tr("Hex colour (optional)","رمز اللون (اختياري)"),item,"hexCode",{maxLength:7});
+                input(g,tr("Display order","الترتيب"),item,"displayOrder",number);check(g,tr("Active","نشط"),item,"isActive",refresh);remove(row,list,item);
+            }
         }
     }
     function applyDefaults(){
@@ -284,13 +305,14 @@
         }else input(basic,tr("Display order","الترتيب"),form,"displayOrder",number);
         check(basic,tr("Active","نشط"),form,"isActive",refresh);
         if(product){
+            check(basic,tr("Size required","المقاس إلزامي"),form,"requireSize",refresh);
+            check(basic,tr("Colour required","اللون إلزامي"),form,"requireColour",refresh);
             const optional=panel(basic,"optional",tr("Additional settings (optional)","إعدادات إضافية (اختياري)"));optional.classList.add("col-12");
             const fields=grid(optional);
             if(!form.id){
                 const code=input(fields,tr("Product code","رمز المنتج"),form,"code",{maxLength:30});
                 code.placeholder=tr("Automatic if blank","تلقائي عند تركه فارغاً");
             }
-            check(fields,tr("Size required","المقاس إلزامي"),form,"requireSize");check(fields,tr("Colour required","اللون إلزامي"),form,"requireColour");
             input(fields,tr("English description","الوصف الإنجليزي"),form,"description",{area:true,maxLength:20000});
             input(fields,tr("Arabic description","الوصف العربي"),form,"descriptionAr",{area:true,maxLength:20000});
             input(fields,tr("Discount price (KWD)","سعر الخصم (د.ك)"),form,"discount",{type:"number",min:".001",step:".001"});
@@ -319,5 +341,21 @@
         host.querySelector("[data-editor-payload]").value=JSON.stringify(form,(k,v)=>k==="_key"||k==="_templateCategory"?undefined:v);
     });
     if(product&&form.type===2&&!form.id&&form.measurements.length===0&&form.categoryId)applyDefaults();
+    if(product){
+        const photos=host.querySelector("#newCataloguePhotos"),previews=host.querySelector("[data-new-photo-preview]");
+        let urls=[];
+        photos.addEventListener("change",()=>{
+            urls.forEach(url=>URL.revokeObjectURL(url));urls=[];previews.replaceChildren();
+            const files=Array.from(photos.files);
+            const invalid=files.length>5||files.some(f=>f.size>5*1024*1024);
+            photos.setCustomValidity(invalid?tr("Choose up to five photos, each no larger than 5 MB.","اختر حتى خمس صور، لا تتجاوز كل صورة ٥ ميغابايت."):"");
+            if(invalid){previews.append(el("p","text-danger",photos.validationMessage));return;}
+            for(const file of files){
+                const cell=el("div","border rounded p-2");
+                const img=el("img","d-block img-thumbnail");const url=URL.createObjectURL(file);urls.push(url);img.src=url;img.alt=file.name;img.style.width="100px";img.style.height="100px";img.style.objectFit="contain";
+                cell.append(img,el("small","d-block text-break",file.name));previews.append(cell);
+            }
+        });
+    }
     render();host.querySelector("[data-editor-save]").disabled=false;
 })();

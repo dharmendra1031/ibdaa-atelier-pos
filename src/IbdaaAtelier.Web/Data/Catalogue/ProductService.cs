@@ -6,7 +6,10 @@ namespace IbdaaAtelier.Web.Data.Catalogue;
 
 public sealed record CatalogueProductRow(int Id,int CategoryId,string Category,string Code,string Name,string NameAr,
     byte Type,decimal Price,decimal? Discount,bool IsActive);
-public sealed record CatalogueProductPage(IReadOnlyList<CatalogueProductRow> Rows,int? Before);
+public sealed record CatalogueProductPage(IReadOnlyList<CatalogueProductRow> Rows,int? Before)
+{
+    public IReadOnlyList<CatalogueCategoryChoice> Categories {get;init;}=[];
+}
 public sealed record CatalogueOption(int? Id,string Name,string NameAr,string? HexCode,int DisplayOrder,bool IsActive);
 public sealed record CatalogueChartCell(int SizeIndex,int MeasurementIndex,decimal Value);
 public sealed record CatalogueImage(int Id,string Path,int DisplayOrder,bool IsPrimary,bool IsActive);
@@ -46,6 +49,7 @@ public sealed class ProductService
               AND (@active IS NULL OR p.IsActive=@active)
               AND (p.ProductCode LIKE @search ESCAPE '~' OR p.Name LIKE @search ESCAPE '~' OR p.NameAr LIKE @search ESCAPE '~')
             ORDER BY p.ProductId DESC;
+            SELECT CategoryId,Name,NameAr,IsActive FROM dbo.Categories ORDER BY DisplayOrder,CategoryId;
             """,conn,tx);
         CatalogueSql.Add(cmd,"@before",SqlDbType.Int,before);
         CatalogueSql.Add(cmd,"@category",SqlDbType.Int,categoryId);
@@ -54,12 +58,18 @@ public sealed class ProductService
         CatalogueSql.Add(cmd,"@search",SqlDbType.NVarChar,
             search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%",201);
         var rows=new List<CatalogueProductRow>();
+        var categories=new List<CatalogueCategoryChoice>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))
+        {
             while(await rd.ReadAsync(ct))
                 rows.Add(new(rd.GetInt32(0),rd.GetInt32(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetString(5),
                     rd.GetByte(6),rd.GetDecimal(7),rd.IsDBNull(8)?null:rd.GetDecimal(8),rd.GetBoolean(9)));
+            await rd.NextResultAsync(ct);
+            while(await rd.ReadAsync(ct))
+                categories.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetBoolean(3)));
+        }
         await tx.CommitAsync(ct);
-        return new(rows.Take(25).ToArray(),rows.Count>25?rows[24].Id:null);
+        return new(rows.Take(25).ToArray(),rows.Count>25?rows[24].Id:null){Categories=categories};
     }
 
     public async Task<CatalogueProductForm?> GetAsync(FreshAuthIdentity actor,int id,CancellationToken ct)

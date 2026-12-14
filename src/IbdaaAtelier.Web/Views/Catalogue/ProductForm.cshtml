@@ -8,7 +8,7 @@
     var json=JsonSerializer.Serialize(Model,new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }
 <section class="card p-3">
-    <h1 class="h3">@ViewData["Title"]</h1>
+    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a href="/products" class="btn btn-outline-secondary">@(ar?"المنتجات":"Products")</a></div>
     @if(edit && Model.Form.Type is 2 or 3 && IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } requirementViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanManageRequirements(requirementViewer)){
         <a class="btn btn-outline-primary mb-3" asp-controller="Purchases" asp-action="Requirements" asp-route-product="@Model.Form.Id">@(ar?"متطلبات المواد":"Material requirements")</a>
     }
@@ -21,11 +21,12 @@
         <section class="mt-3 border rounded p-3">
             <label class="form-label" for="newCataloguePhotos">@(ar?"إضافة صور":"Add photos")</label>
             <input id="newCataloguePhotos" class="form-control" type="file" name="images" multiple accept="image/jpeg,image/png,image/webp"/>
-            <small class="text-secondary">JPG / PNG / WebP · 5 MB</small>
+            <small class="text-secondary">JPG / PNG / WebP · @(ar?"٥ صور كحد أقصى لكل حفظ، ٥ ميغابايت لكل صورة":"Up to 5 new photos per save, 5 MB each")</small>
+            <div data-new-photo-preview class="d-flex flex-wrap gap-2 mt-2" aria-live="polite"></div>
         </section>
         <noscript>@(ar?"يلزم تشغيل جافاسكربت":"JavaScript is required for the configuration editor.")</noscript>
         <div class="d-flex gap-2 mt-3">
-            <button class="btn btn-primary" type="submit" data-editor-save disabled>@(ar?"حفظ المنتج":"Save Product")</button>
+            <button class="btn btn-primary" type="submit" data-editor-save disabled>@(edit?(ar?"حفظ التغييرات":"Save Changes"):(ar?"حفظ المنتج":"Save Product"))</button>
             <a class="btn btn-outline-secondary" href="/products">@(ar?"إلغاء":"Cancel")</a>
         </div>
     </form>
