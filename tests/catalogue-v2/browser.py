@@ -1093,7 +1093,8 @@ with sync_playwright() as pw:
     skill.locator('input[type=number]').fill("45")
     with page.expect_navigation(wait_until="domcontentloaded"):
         form.get_by_role("button",name="Save tailor configuration",exact=True).click()
-    expect(page.locator("#capacity-date")).to_have_value("2099-01-03")
+    expect(page.locator("[data-capacity-dashboard]")).to_have_count(0)
+    expect(page.locator("form[data-tailor-calendar] input[name=date]")).to_have_value("2099-01-03")
     expect(page.locator('input[name="hours"]')).to_have_value("8")
     expect(page.locator('input[name="extraMinutes"]')).to_have_value("15")
     expect(page.locator("[data-skill]").filter(has_text="Browser Category Edited").locator('input[type=checkbox]')).to_be_checked()

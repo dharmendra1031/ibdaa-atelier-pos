@@ -29,7 +29,7 @@ jobs:
   sql-acceptance:
     if: github.ref == 'refs/heads/development'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -41,7 +41,7 @@ jobs:
       - run: python -m pip install playwright==1.56.0
       - run: python -m playwright install --with-deps chromium
       - uses: actions/download-artifact@v4
-        if: inputs.original_run_id != ''
+        if: inputs.original_run_id != '' && inputs.original_run_id != 'fresh'
         with:
           name: ibdaa-original-image-package
           path: ${{ runner.temp }}/original-package
@@ -49,6 +49,11 @@ jobs:
           run-id: ${{ inputs.original_run_id }}
       - if: inputs.original_run_id != ''
         run: python -m pip install 'Pillow>=11.3,<13'
+      - name: Verify fresh original image package
+        if: inputs.original_run_id == 'fresh'
+        run: |
+          python tests/fresh-images/verify_originals.py --self-test
+          python tests/fresh-images/verify_originals.py --output "${{ runner.temp }}/original-package"
       - name: Execute fresh catalogue schema, service and browser tests
         shell: bash
         env:
