@@ -71,7 +71,10 @@ with sync_playwright() as pw:
     assert replay.status==302 and replay.headers.get("location")==location,(replay.status,replay.text()[:1500])
     detail=ctx.request.get(BASE+location,timeout=15000)
     assert detail.status==200 and "5.000 KWD" in detail.text(),(detail.status,detail.text()[:1500])
-    print("PASS: native draft persistence and identical-request replay",flush=True)
+    unconfigured=ctx.request.get(BASE+location+"&region=KW",timeout=15000)
+    assert unconfigured.status==200 and "data-policy-unconfigured" in unconfigured.text() and "data-policy-date" not in unconfigured.text()
+    assert ctx.request.get(BASE+location+"&region=US",timeout=15000).status==400
+    print("PASS: native draft persistence, replay and unconfigured delivery policy",flush=True)
     # Standalone repair without any measurement is valid and remains measurement-free.
     repair_only=dict(direct,requestKey=str(uuid.uuid4()),payload=json.dumps([valid[1]]))
     repaired=ctx.request.post(BASE+"/alteration-booking",form=repair_only,max_redirects=0,timeout=15000)

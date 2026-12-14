@@ -24,5 +24,28 @@
     }
     <p><strong>@T("Draft total","إجمالي المسودة"): <span dir="ltr" data-saved-total>@Model.Total.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></strong></p>
     <p>@T("Estimated work minutes (not a scheduled delivery)","دقائق العمل التقديرية (ليست موعد تسليم)"): @Model.WorkMinutes</p>
+    <section class="border rounded p-3 mb-3" data-alteration-delivery-policy>
+        <h2 class="h5">@T("Delivery policy estimate","تقدير سياسة التسليم")</h2>
+        <form method="get" asp-action="Draft" class="d-flex flex-wrap gap-2 align-items-end">
+            <input type="hidden" name="id" value="@Model.Id"/>
+            <div><label for="alt-delivery-region">@T("Delivery region","منطقة التسليم")</label>
+            <select id="alt-delivery-region" name="region" class="form-select" required>
+                <option value="">@T("Select region","اختر المنطقة")</option>
+                <option value="KW" selected="@(Model.DeliveryPolicy?.Region=="KW")">@T("Kuwait","الكويت")</option>
+                <option value="GCC" selected="@(Model.DeliveryPolicy?.Region=="GCC")">@T("Other GCC countries","دول الخليج الأخرى")</option>
+            </select></div>
+            <button class="btn btn-outline-primary" type="submit">@T("Check policy date","تحقق من تاريخ السياسة")</button>
+        </form>
+        @if(Model.DeliveryPolicy is { } p){
+            if(p.WorkingDays is null){<p class="text-warning mt-2" data-policy-unconfigured>@T("Alteration delivery policy is not configured. Ask the owner to set it.","سياسة تسليم التعديل غير محددة. اطلب من المالك إعدادها.")</p>}
+            else{
+                <p class="mt-2">@T("Policy working days","أيام العمل حسب السياسة"): <strong data-policy-days>@p.WorkingDays</strong></p>
+                if(p.PolicyDate is { } date){<p>@T("Policy date only","تاريخ السياسة فقط"): <strong dir="ltr" data-policy-date>@date.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</strong></p>}
+                else{<p class="text-warning">@T("Working calendar is unconfirmed or outside the supported horizon.","تقويم العمل غير مؤكد أو خارج النطاق المدعوم.")</p>}
+                <p>@T("Assignment policy","سياسة الإسناد"): @(p.AutomaticAssignment==true?T("Automatic","تلقائي"):T("Manual","يدوي"))</p>
+            }
+        }
+        <p class="small text-secondary mb-0">@T("This is not a delivery promise. Tailor availability and shared reservations must be checked before confirmation. No capacity is reserved here.","هذا ليس وعداً بالتسليم. يجب التحقق من توفر الخياط والحجوزات المشتركة قبل التأكيد. لا يتم حجز الطاقة هنا.")</p>
+    </section>
     <a asp-action="Index" class="btn btn-primary align-self-start">@T("New draft","مسودة جديدة")</a>
 </section>

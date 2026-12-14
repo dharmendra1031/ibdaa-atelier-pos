@@ -37,12 +37,12 @@ public sealed class AlterationBookingController(AlterationBookingService booking
         catch(ArgumentException){return BadRequest(T("Check customer details, prices and required current/target measurements.","تحقق من بيانات العميل والأسعار والقياسات الحالية والمطلوبة."));}
     }
     [HttpGet("/alteration-booking/draft")]
-    public async Task<IActionResult> Draft(long id,CancellationToken ct)
+    public async Task<IActionResult> Draft(long id,CancellationToken ct,string? region=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!AlterationBookingService.CanBook(actor))return StatusCode(403);
-        if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{var result=await booking.ReadAsync(actor,id,ct);return result is null?NotFound():View(result);}
+        if(!ModelState.IsValid||id<=0||(region is not null&&region is not ("KW" or "GCC")))return BadRequest();
+        try{var result=await booking.ReadAsync(actor,id,ct,region);return result is null?NotFound():View(result);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 }

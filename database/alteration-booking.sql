@@ -130,7 +130,7 @@ BEGIN
  END CATCH;
 END;
 GO
-CREATE OR ALTER PROCEDURE dbo.AlterationBookingRead @actor int,@version int,@id bigint
+CREATE OR ALTER PROCEDURE dbo.AlterationBookingRead @actor int,@version int,@id bigint,@region varchar(3)=NULL
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -139,10 +139,21 @@ BEGIN
  FROM dbo.Users WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4)
  AND (PermissionMask&14)=14 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
  IF @all IS NULL THROW 54611,'Alteration booking permission required.',1;
+ IF @region IS NOT NULL AND @region NOT IN('KW','GCC') THROW 54612,'Invalid delivery region.',1;
  SELECT BookingId,CustomerName,Mobile,TotalKwd,WorkMinutes FROM dbo.AlterationBookings WHERE BookingId=@id AND (CreatedBy=@actor OR @all=1);
  SELECT i.ServiceName,i.ServiceNameAr,i.UnitPrice,i.Quantity,i.WorkMinutes,i.Garment,i.Instructions,i.MeasurementsJson
  FROM dbo.AlterationBookingItems i JOIN dbo.AlterationBookings b ON b.BookingId=i.BookingId
  WHERE b.BookingId=@id AND (b.CreatedBy=@actor OR @all=1) ORDER BY i.[LineNo];
+ IF @region IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.AlterationBookings WHERE BookingId=@id AND (CreatedBy=@actor OR @all=1))
+ BEGIN
+   DECLARE @days int,@automatic bit,@settings nvarchar(max),@mask int,@policyDate date;
+   SELECT @days=CASE WHEN @region='KW' THEN KuwaitWorkingDays ELSE GccWorkingDays END,@automatic=AutomaticTailorAssignment
+   FROM dbo.AlterationSettings WHERE SettingsId=1;
+   SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WHERE SettingsId=1;
+   IF @days IS NOT NULL AND JSON_VALUE(@settings,'$.calendarConfirmed')='true'
+     SET @policyDate=dbo.FreshPolicyDeliveryDate(CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@days,@mask,JSON_QUERY(@settings,'$.holidays'));
+   SELECT @region,@days,@policyDate,@automatic;
+ END;
 END;
 GO
 GRANT EXECUTE ON dbo.AlterationBookingCatalogue TO ibdaa_runtime_guard;

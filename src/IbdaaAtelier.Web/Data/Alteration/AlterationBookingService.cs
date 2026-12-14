@@ -84,13 +84,14 @@ public sealed class AlterationBookingService
         catch(SqlException e) when(e.Number==54614){throw new AlterationBookingPriceException();}
     }
     private static bool ValidValue(decimal? v)=>v is null||(v>0&&v<=9999999.99m&&decimal.Round(v.Value,2)==v.Value);
-    public async Task<AlterationDraft?> ReadAsync(FreshAuthIdentity actor,long id,CancellationToken ct)
+    public async Task<AlterationDraft?> ReadAsync(FreshAuthIdentity actor,long id,CancellationToken ct,string? region=null)
     {
         Guard(actor);
-        if(id<=0)throw new ArgumentException("Invalid draft.");
+        if(id<=0||(region is not null&&region is not ("KW" or "GCC")))throw new ArgumentException("Invalid draft or delivery region.");
         await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
         await using var cmd=new SqlCommand("dbo.AlterationBookingRead",db){CommandType=CommandType.StoredProcedure};
         Actor(cmd,actor);Param(cmd,"@id",SqlDbType.BigInt,id);
+        if(region is not null)Param(cmd,"@region",SqlDbType.VarChar,region,3);
         try
         {
             await using var rd=await cmd.ExecuteReaderAsync(ct);
@@ -100,6 +101,8 @@ public sealed class AlterationBookingService
             while(await rd.ReadAsync(ct))result.Lines.Add(new(rd.GetString(0),rd.GetString(1),rd.GetDecimal(2),rd.GetInt32(3),rd.GetInt32(4),
                 rd.IsDBNull(5)?null:rd.GetString(5),rd.IsDBNull(6)?null:rd.GetString(6),
                 JsonSerializer.Deserialize<List<AlterationBookedValue>>(rd.GetString(7),Json)??[]));
+            if(region is not null&&await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct))
+                result=result with {DeliveryPolicy=new(rd.GetString(0),rd.IsDBNull(1)?null:rd.GetInt32(1),rd.IsDBNull(2)?null:DateOnly.FromDateTime(rd.GetDateTime(2)),rd.IsDBNull(3)?null:rd.GetBoolean(3))};
             return result;
         }
         catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}

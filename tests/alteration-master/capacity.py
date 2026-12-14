@@ -1,5 +1,6 @@
 """Shared tailor calendar and independent alteration service skills acceptance."""
-import os
+import os,json,uuid
+from datetime import datetime
 from playwright.sync_api import sync_playwright, expect
 BASE="https://127.0.0.1:5443"
 with sync_playwright() as pw:
@@ -62,6 +63,23 @@ with sync_playwright() as pw:
     assert ctx.request.post(BASE+"/settings/alteration",form=stale_policy,max_redirects=0).status==409
     assert page.goto(BASE+"/settings").status==200
     assert page.locator("#automatic-tailor-assignment").is_checked()==original_mode
+    # Independent region policy previews from one saved alteration draft, with no booking side effects.
+    page.goto(BASE+"/alteration-booking")
+    draft_form=page.locator("[data-alteration-booking]")
+    catalogue=json.loads(draft_form.locator("[data-booking-options]").text_content())
+    service=next(x for x in catalogue if x["name"]=="Dishdasha Sleeve Shortening")
+    draft=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=draft_form.locator('input[name="__RequestVerificationToken"]').input_value(),requestKey=str(uuid.uuid4()),customer="CI policy preview",mobile="+96555501234",payload=json.dumps([dict(serviceId=service["id"],version=service["version"],quantity=1,price=service["price"],garment="",instructions="",measurements=[dict(index=0,current=60,target=57)])])),max_redirects=0)
+    assert draft.status==302,(draft.status,draft.text())
+    url=BASE+draft.headers["location"]
+    assert page.goto(url+"&region=KW").status==200
+    expect(page.locator("[data-policy-days]")).to_have_text("3")
+    kw_date=page.locator("[data-policy-date]").inner_text()
+    assert page.goto(url+"&region=GCC").status==200
+    expect(page.locator("[data-policy-days]")).to_have_text("5")
+    gcc_date=page.locator("[data-policy-date]").inner_text()
+    assert datetime.strptime(gcc_date,"%d-%m-%Y").date()>datetime.strptime(kw_date,"%d-%m-%Y").date()
+    expect(page.locator("[data-saved-alteration-draft] .alert-warning")).to_contain_text("Saved draft only")
+    print("PASS: independent Kuwait/GCC policy preview, no final delivery promise",flush=True)
     print("PASS: independent admin alteration policy, no default dates, invalid/stale writes, tailoring assignment unchanged",flush=True)
     cashier=browser.new_context(ignore_https_errors=True)
     cp=cashier.new_page()

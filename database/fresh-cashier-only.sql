@@ -43,6 +43,23 @@ BEGIN TRY
    FROM OPENJSON(s.SettingsJson,'$.paymentMethods') WITH(code int,enabled bit)
  ) legacy
  WHERE LEFT(LTRIM(JSON_QUERY(s.SettingsJson,'$.paymentMethods')),1)=N'[';
+ -- One working-day policy calculation for tailoring and alteration; no reservation side effects.
+ EXEC sys.sp_executesql N'CREATE OR ALTER FUNCTION dbo.FreshPolicyDeliveryDate(@today date,@days int,@mask int,@holidays nvarchar(max))
+ RETURNS date
+ AS
+ BEGIN
+   IF @today IS NULL OR ISNULL(@days,0) NOT BETWEEN 1 AND 180 OR ISNULL(@mask,0) NOT BETWEEN 1 AND 127 OR ISNULL(ISJSON(@holidays),0)<>1 RETURN NULL;
+   IF LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10) RETURN NULL;
+   DECLARE @date date=@today,@daybit int,@elapsed int=0;
+   WHILE @elapsed<@days
+   BEGIN
+     SET @date=DATEADD(day,1,@date);
+     IF DATEDIFF(day,@today,@date)>365 RETURN NULL;
+     SET @daybit=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
+     IF (@mask&@daybit)<>0 AND NOT EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date) SET @elapsed+=1;
+   END;
+   RETURN @date;
+ END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
  @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL
 AS
@@ -93,16 +110,9 @@ BEGIN
  END;
  IF @fulfillment=1 SET @shipping=0;
  IF @scheduleOnly=0 AND @webRef IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.Orders WITH(UPDLOCK,HOLDLOCK) WHERE WebsiteOrderRef=@webRef) THROW 52503,''Website order already booked'',1;
- DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@date date,@daybit int,@baseline date,@elapsed int=0;
- SET @date=@today;
- WHILE @elapsed<@days
- BEGIN
-   SET @date=DATEADD(day,1,@date);
-   IF DATEDIFF(day,@today,@date)>365 THROW 52504,''Calendar horizon exceeded'',1;
-   SET @daybit=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
-   IF (@mask & @daybit)<>0 AND NOT EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date) SET @elapsed+=1;
- END;
- SET @baseline=@date;
+ DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@date date,@daybit int,@baseline date;
+ SET @baseline=dbo.FreshPolicyDeliveryDate(@today,@days,@mask,@holidays);
+ IF @baseline IS NULL THROW 52504,''Calendar horizon exceeded'',1;
  DECLARE @lines TABLE(n int PRIMARY KEY,product int,qty int,sizeId int NULL,colourId int NULL,quoted decimal(18,3),measurements nvarchar(max),chosenTailor int NULL);
  INSERT @lines SELECT CONVERT(int,j.[key]),x.productId,x.quantity,x.sizeId,x.colourId,x.quotedPrice,x.measurements,x.tailorId FROM OPENJSON(@payload) j
  CROSS APPLY OPENJSON(j.[value]) WITH(productId int,quantity int,sizeId int,colourId int,quotedPrice decimal(18,3),measurements nvarchar(max) AS JSON,tailorId int) x;
