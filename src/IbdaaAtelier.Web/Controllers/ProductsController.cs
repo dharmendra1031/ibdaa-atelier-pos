@@ -118,7 +118,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             var actor=Actor();
             var refs=await categories.ReferencesAsync(actor,ct);
             if(categoryId.HasValue&&!refs.Categories.Any(x=>x.Id==categoryId&&x.IsActive))return BadRequest("Invalid category.");
-            var form=new CatalogueProductForm(null,null,categoryId??0,"","","",null,null,2,0,null,null,false,false,false,[],[],[],[],[]);
+            var form=new CatalogueProductForm(null,null,categoryId??0,"","","",null,null,2,0,null,null,false,false,true,[],[],[],[],[]);
             return View("~/Views/Catalogue/ProductForm.cshtml",new CatalogueProductEditor(form,refs));
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
