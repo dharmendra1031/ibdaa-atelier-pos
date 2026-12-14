@@ -182,7 +182,6 @@ with sync_playwright() as pw:
     expect(page.locator("[data-measurement-summary]")).to_have_text("Length · CI Browser cuff")
     expect(page.locator('[data-editor-panel="measurements"]')).not_to_have_attribute("open", "")
     sec = section("Product measurements")
-    sec.locator("summary").first.click()
     sec.locator("[data-measurement-row]").filter(has_text="CI Browser cuff").get_by_role("button",name="Remove from this form",exact=True).click()
     expect(page.locator("[data-measurement-summary]")).to_have_text("Length")
     expect(sec.locator("[data-measurement-row]")).to_contain_text("Length")
