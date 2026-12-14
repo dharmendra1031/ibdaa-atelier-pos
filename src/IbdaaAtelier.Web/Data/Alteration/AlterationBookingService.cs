@@ -58,6 +58,19 @@ public sealed class AlterationBookingService
         customer=(customer??"").Trim();mobile=(mobile??"").Trim();
         if(requestKey==Guid.Empty||customer.Length is <1 or >150||!Regex.IsMatch(mobile,@"\A\+[1-9][0-9]{7,14}\z")||string.IsNullOrWhiteSpace(payload)||payload.Length>100000)
             throw new ArgumentException("Invalid alteration booking.");
+        var canonical=ValidateLines(payload);
+        await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
+        await using var cmd=new SqlCommand("dbo.AlterationBookingSave",db){CommandType=CommandType.StoredProcedure};
+        Actor(cmd,actor);Param(cmd,"@key",SqlDbType.UniqueIdentifier,requestKey);Param(cmd,"@customer",SqlDbType.NVarChar,customer,150);
+        Param(cmd,"@mobile",SqlDbType.VarChar,mobile,16);Param(cmd,"@lines",SqlDbType.NVarChar,canonical,-1);
+        try{return (long)(await cmd.ExecuteScalarAsync(ct))!;}
+        catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}
+        catch(SqlException e) when(e.Number==54612){throw new ArgumentException("Invalid alteration details.");}
+        catch(SqlException e) when(e.Number is 54613 or 1205){throw new AlterationBookingConflictException();}
+        catch(SqlException e) when(e.Number==54614){throw new AlterationBookingPriceException();}
+    }
+    internal static string ValidateLines(string payload)
+    {
         List<AlterationDraftLine>? lines;
         try{lines=JsonSerializer.Deserialize<List<AlterationDraftLine>>(payload,Json);}
         catch(JsonException){throw new ArgumentException("Invalid alteration lines.");}
@@ -65,7 +78,7 @@ public sealed class AlterationBookingService
         foreach(var line in lines)
         {
             if(line is null||line.ServiceId<=0||line.Version is null||line.Version.Length!=16||!line.Version.All(Uri.IsHexDigit)
-                ||line.Quantity is <1 or >20||line.Price<=0||line.Price>9999999.999m||decimal.Round(line.Price,3)!=line.Price
+                ||line.TailorId is <=0||line.Quantity is <1 or >20||line.Price<=0||line.Price>9999999.999m||decimal.Round(line.Price,3)!=line.Price
                 ||line.Garment?.Length>150||line.Instructions?.Length>500||line.Measurements is null||line.Measurements.Count>20)
                 throw new ArgumentException("Invalid alteration line.");
             var seen=new HashSet<int>();
@@ -73,15 +86,7 @@ public sealed class AlterationBookingService
                 if(v is null||v.Index is <0 or >19||!seen.Add(v.Index)||(v.Current.HasValue!=v.Target.HasValue)
                     ||!ValidValue(v.Current)||!ValidValue(v.Target))throw new ArgumentException("Invalid alteration measurement.");
         }
-        await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
-        await using var cmd=new SqlCommand("dbo.AlterationBookingSave",db){CommandType=CommandType.StoredProcedure};
-        Actor(cmd,actor);Param(cmd,"@key",SqlDbType.UniqueIdentifier,requestKey);Param(cmd,"@customer",SqlDbType.NVarChar,customer,150);
-        Param(cmd,"@mobile",SqlDbType.VarChar,mobile,16);Param(cmd,"@lines",SqlDbType.NVarChar,JsonSerializer.Serialize(lines,Json),-1);
-        try{return (long)(await cmd.ExecuteScalarAsync(ct))!;}
-        catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}
-        catch(SqlException e) when(e.Number==54612){throw new ArgumentException("Invalid alteration details.");}
-        catch(SqlException e) when(e.Number is 54613 or 1205){throw new AlterationBookingConflictException();}
-        catch(SqlException e) when(e.Number==54614){throw new AlterationBookingPriceException();}
+        return JsonSerializer.Serialize(lines,Json);
     }
     private static bool ValidValue(decimal? v)=>v is null||(v>0&&v<=9999999.99m&&decimal.Round(v.Value,2)==v.Value);
     public async Task<AlterationDraft?> ReadAsync(FreshAuthIdentity actor,long id,CancellationToken ct,string? region=null)

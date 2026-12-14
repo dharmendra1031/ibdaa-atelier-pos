@@ -106,6 +106,30 @@ with sync_playwright() as pw:
     page.goto(url+"&region=GCC")
     assert datetime.strptime(gcc_date,"%d-%m-%Y").date()>datetime.strptime(kw_date,"%d-%m-%Y").date()
     expect(page.locator("[data-saved-alteration-draft] .alert-warning")).to_contain_text("Saved draft only")
+    # The existing POS endpoint must use the real Customer Master and the separate alteration policy.
+    page.goto(BASE+"/pos")
+    token=page.locator('#book-form input[name="__RequestVerificationToken"]').input_value()
+    customers=ctx.request.get(BASE+"/pos/booking-customers",params={"search":"55501235","channel":1}).json()
+    customer=next(x for x in customers if x["countryCode"]=="KW")
+    line=dict(serviceId=service["id"],version=service["version"],quantity=1,price=service["price"],garment="CI garment",instructions="CI native POS",measurements=[dict(index=0,current=60,target=57)])
+    body=dict(__RequestVerificationToken=token,requestKey=str(uuid.uuid4()),customerId=customer["id"],channel=1,fulfillment=1,alteration="true",payload=json.dumps([line]))
+    candidates=ctx.request.post(BASE+"/pos/book",form=dict(body,preview="true",scheduleOnly="true",optionsLine=0))
+    assert candidates.status==200,(candidates.status,candidates.text())
+    options=candidates.json()["tailorCandidates"]
+    assert any(str(x["tailorId"])==id for x in options),options
+    line["tailorId"]=int(id)
+    body["payload"]=json.dumps([line])
+    quote=ctx.request.post(BASE+"/pos/book",form=dict(body,preview="true"))
+    assert quote.status==200,(quote.status,quote.text())
+    q=quote.json()
+    assert q["id"]==0 and q["quote"] and q["lineDates"][0]["tailorId"]==int(id),q
+    posted=ctx.request.post(BASE+"/pos/book",form=dict(body,confirmedQuote=q["quote"],paymentMethod=0))
+    assert posted.status==200,(posted.status,posted.text())
+    order=posted.json()
+    assert order["id"]>0 and order["invoiceNumber"].startswith("IBD-S-") and order["grandTotal"]==service["price"],order
+    replay=ctx.request.post(BASE+"/pos/book",form=dict(body,confirmedQuote=q["quote"],paymentMethod=0))
+    assert replay.status==200 and replay.json()["id"]==order["id"] and replay.json()["replayed"],replay.text()
+    print("PASS: common POS native alteration confirmation and idempotent unpaid booking",flush=True)
     print("PASS: independent Kuwait/GCC policy preview, no final delivery promise",flush=True)
     print("PASS: independent admin alteration policy, no default dates, invalid/stale writes, tailoring assignment unchanged",flush=True)
     cashier=browser.new_context(ignore_https_errors=True)

@@ -26,7 +26,7 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<=0||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
@@ -58,6 +58,14 @@ public sealed partial class FreshProductService
             address=JsonSerializer.Serialize(new{area=area!.Trim(),block=block!.Trim(),street=street!.Trim(),house=house!.Trim()},BookingJson);
             if(address.Length>4000)throw new ArgumentException("Address too long.");
         }
+        string canonical;
+        if(alteration)
+        {
+            if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
+            canonical=IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(payload);
+        }
+        else
+        {
         FreshBookingLine[] lines;
         try{lines=JsonSerializer.Deserialize<FreshBookingLine[]>(payload,BookingJson)??[];}
         catch(JsonException){throw new ArgumentException("Invalid cart.");}
@@ -65,7 +73,8 @@ public sealed partial class FreshProductService
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
             l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
             throw new ArgumentException("Invalid cart.");
-        var canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
+        canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
+        }
         if(canonical.Length>65536)throw new ArgumentException("Cart exceeds size limit.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -85,6 +94,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@savedAddress",SqlDbType.Bit).Value=savedAddress;
             cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
             cmd.Parameters.Add("@scheduleOnly",SqlDbType.Bit).Value=scheduleOnly;
+            cmd.Parameters.Add("@alteration",SqlDbType.Bit).Value=alteration;
             cmd.Parameters.Add("@optionsLine",SqlDbType.Int).Value=(object?)optionsLine??DBNull.Value;
             cmd.Parameters.Add("@confirmedQuote",SqlDbType.VarChar,64).Value=(object?)confirmedQuote??DBNull.Value;
             // Keep the delivery quote independent of payment, but bind committed booking retries to the exact payment.
@@ -110,9 +120,9 @@ public sealed partial class FreshProductService
             await tx.CommitAsync(ct);return result;
         }
         catch(SqlException ex) when(ex.Number==52507){throw new FreshBookingQuoteException();}
-        catch(SqlException ex) when(ex.Number==52502){throw new UnauthorizedAccessException();}
-        catch(SqlException ex) when(ex.Number is 52503 or 1205){throw new FreshBookingConflictException();}
-        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505)
+        catch(SqlException ex) when(ex.Number is 52502 or 54611){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 52503 or 54613 or 1205){throw new FreshBookingConflictException();}
+        catch(SqlException ex) when(ex.Number is 52501 or 52504 or 52505 or 54612 or 54614)
         {
             // Only expose the known business-rule messages, never arbitrary SQL or infrastructure details.
             var reason=ex.Errors.Cast<SqlError>().FirstOrDefault(e=>e.Number==ex.Number)?.Message;
@@ -123,6 +133,8 @@ public sealed partial class FreshProductService
                 "Calendar horizon exceeded"=>"Review the shop working calendar and delivery days.",
                 "Customer or active country unavailable"=>"Customer or country is unavailable. Select an active customer country.",
                 "Country delivery days not configured"=>"Configure delivery days for the selected country.",
+                "Alteration delivery policy not configured"=>"Configure Alteration delivery days and assignment in Admin Settings.",
+                "Starting prices require authorized final price; fixed prices cannot change."=>"Review the fixed service price or obtain authorized final pricing.",
                 "Country shipping charge not configured"=>"Configure the shipping charge for the selected country.",
                 "GCC customer requires delivery shipping"=>"Select delivery / shipping for a GCC customer.",
                 "GCC customer requires Website channel"=>"Customers outside Kuwait require the Website sales channel.",

@@ -66,7 +66,8 @@ BEGIN
 END;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationBookingSave
- @actor int,@version int,@key uniqueidentifier,@customer nvarchar(150),@mobile varchar(16),@lines nvarchar(max)
+ @actor int,@version int,@key uniqueidentifier,@customer nvarchar(150),@mobile varchar(16),@lines nvarchar(max),
+ @commonPos bit=0,@validateOnly bit=0,@validated nvarchar(max)=NULL OUTPUT,@bookingOut bigint=NULL OUTPUT
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -89,7 +90,7 @@ BEGIN
  SELECT @booking=BookingId,@existingHash=PayloadHash,@creator=CreatedBy FROM dbo.AlterationBookings WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
  IF @booking IS NOT NULL
  BEGIN
-  IF @creator<>@actor OR @existingHash<>@hash THROW 54613,'Draft request already used.',1;
+  IF @commonPos=1 OR @creator<>@actor OR @existingHash<>@hash THROW 54613,'Draft request already used.',1;
   COMMIT TRANSACTION;SELECT @booking;RETURN;
  END;
  IF (SELECT COUNT(*) FROM OPENJSON(@lines)) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM OPENJSON(@lines) WHERE type<>5)
@@ -139,6 +140,12 @@ BEGIN
  DECLARE @total decimal(18,3),@minutes bigint;
  SELECT @total=SUM(i.Price*i.Quantity),@minutes=SUM(CONVERT(bigint,s.WorkMinutes)*i.Quantity)
  FROM @input i JOIN dbo.AlterationServices s ON s.AlterationServiceId=i.ServiceId;
+ IF @commonPos=1
+ BEGIN
+  SET @validated=(SELECT i.[LineNo]-1 AS n,i.ServiceId AS serviceId,i.Quantity AS qty,i.Price AS price,s.WorkMinutes AS workMinutes
+  FROM @input i JOIN dbo.AlterationServices s ON s.AlterationServiceId=i.ServiceId ORDER BY i.[LineNo] FOR JSON PATH);
+  IF @validateOnly=1 BEGIN COMMIT TRANSACTION;RETURN;END;
+ END;
  INSERT dbo.AlterationBookings(RequestKey,PayloadHash,CustomerName,Mobile,TotalKwd,WorkMinutes,CreatedBy)
  VALUES(@key,@hash,@customer,@mobile,@total,@minutes,@actor);
  SET @booking=CONVERT(bigint,SCOPE_IDENTITY());
@@ -150,7 +157,8 @@ BEGIN
    FROM @fields f LEFT JOIN @entered e ON e.[LineNo]=f.[LineNo] AND e.FieldIndex=f.FieldIndex WHERE f.[LineNo]=i.[LineNo]
    ORDER BY f.FieldIndex FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')
  FROM @input i JOIN dbo.AlterationServices s ON s.AlterationServiceId=i.ServiceId;
- COMMIT TRANSACTION;SELECT @booking;
+ SET @bookingOut=@booking;
+ COMMIT TRANSACTION;IF @commonPos=0 SELECT @booking;
  END TRY
  BEGIN CATCH
  IF XACT_STATE()<>0 ROLLBACK TRANSACTION;THROW;
@@ -251,6 +259,20 @@ BEGIN
    END;
    SELECT @region,@days,@policyDate,@automatic,@completion,@estimate,@capacityStatus;
  END;
+END;
+GO
+-- Internal posting helper, reached through the authorized common checkout only.
+CREATE OR ALTER PROCEDURE dbo.AlterationPostOrderItem
+ @booking bigint,@line int,@order bigint,@tailor int,@work int,@due date,@item bigint OUTPUT
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 THROW 52501,'Invalid alteration posting transaction',1;
+ INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate,ProductionStatus,AlterationBookingItemId)
+ SELECT @order,NULL,NULL,CONCAT('ALT-S-',AlterationServiceId),ServiceName,ServiceNameAr,3,Quantity,UnitPrice,UnitPrice*Quantity,@tailor,@work,@due,1,BookingItemId
+ FROM dbo.AlterationBookingItems WHERE BookingId=@booking AND [LineNo]=@line+1;
+ IF @@ROWCOUNT<>1 THROW 52501,'Invalid alteration posting line',1;
+ SET @item=CONVERT(bigint,SCOPE_IDENTITY());
 END;
 GO
 -- Read only the immutable service snapshot of the same authorized production job.
