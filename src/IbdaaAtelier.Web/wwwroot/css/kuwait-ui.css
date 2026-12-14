@@ -22,3 +22,18 @@
         #urgent-order-dialog{padding:12px;}
     }
 }
+
+/* Tailor mobile work list: one semantic table, no duplicate job actions. */
+@media screen and (max-width:767px){
+    .fresh-main .table-responsive.fresh-tailor-list{max-height:none;overflow:visible;}
+    .fresh-tailor-list table,.fresh-tailor-list tbody{display:block;width:100%;}
+    .fresh-tailor-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+    .fresh-tailor-list tbody tr{display:block;border:1px solid var(--atelier-border);border-radius:.5rem;padding:.65rem;margin-bottom:.75rem;}
+    .fresh-tailor-list tbody td{display:block;border:0;white-space:normal;overflow-wrap:anywhere;padding:.3rem .15rem;}
+    .fresh-tailor-list td[data-mobile-label]::before{content:attr(data-mobile-label) ": ";font-weight:600;}
+    .fresh-tailor-list .fresh-job-number,.fresh-tailor-list .fresh-job-garment{font-weight:600;}
+    .fresh-tailor-list .fresh-job-open a{width:100%;min-height:44px;}
+    [data-job-next-step] button,[data-qc] button{width:100%;min-height:44px;}
+    .fresh-job-measurements{table-layout:fixed;width:100%;}
+    .fresh-job-measurements th,.fresh-job-measurements td{overflow-wrap:anywhere;white-space:normal;}
+}

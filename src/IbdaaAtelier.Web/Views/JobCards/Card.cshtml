@@ -12,76 +12,16 @@
 @if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date<DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-danger" data-overdue-job="true">@(ar?"تجاوز العمل موعد التسليم":"Overdue — delivery date has passed")</p>}
 else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-warning" data-due-today="true">@(ar?"موعد التسليم اليوم":"Due today")</p>}
 @if(r.Urgent && r.OrderStatus is >=1 and <=3){<p class="alert alert-warning" data-urgent-order="true">@(ar?"عاجل — تم اعتماد موعد أقرب":"Urgent — earlier delivery approved")</p>}
-@if(ViewData["CanApproveSchedule"] is true && r.OrderStatus is >=1 and <=3){
-<form method="post" asp-action="ChangeDelivery" asp-antiforgery="true" data-delivery-change="true" class="d-print-none border rounded p-3 mb-3">
-<h2 class="h5">@(ar?"تعديل موعد تسليم الطلب":"Revise order delivery date")</h2>
-<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
-<input type="hidden" name="oldDue" value="@r.OrderDue.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)"/>
-<p>@(ar?"الموعد الحالي":"Current order due date"): <span dir="ltr">@r.OrderDue.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</span></p>
-<p class="small">@(ar?"لا يتم نقل حجوزات الإنتاج الحالية. يجب أن يتوافق الموعد الأقرب مع الحجوزات.":"Existing production reservations are not moved. An earlier date must fit the reserved work.")</p>
-<label class="d-block">@(ar?"الموعد الجديد":"New delivery date")<input name="due" type="date" class="form-control" required/></label>
-<label class="d-block">@(ar?"سبب التغيير":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
-<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الموعد الجديد لجميع البنود":"Confirm new date for all items")</label>
-<button class="btn btn-outline-primary mt-2">@(ar?"اعتماد الموعد":"Approve date")</button>
-</form>}
-@if(Model.ReferencePhoto?.LocalName is not null){
-<figure class="mb-3" data-job-photo>
-<a asp-action="Photo" asp-route-id="@r.Id" target="_blank" rel="noopener" data-job-photo-link>
-<img src="@Url.Action("Photo",new{id=r.Id})" alt="@(ar?"صورة المنتج المرجعية":"Product reference photo")" class="img-fluid rounded border" style="max-height:240px;object-fit:contain" data-job-photo-image/>
-</a>
-<figcaption class="small text-secondary">@(ar?"صورة مرجعية من كتالوج المنتج الحالي.":"Reference photo from the current product catalogue.")</figcaption>
-<p hidden class="small text-secondary" data-job-photo-missing>@(ar?"الصورة غير متوفرة":"Reference photo unavailable.")</p>
-</figure>
-}else{<p class="small text-secondary" data-job-photo-missing>@(ar?"لا توجد صورة مرجعية":"No reference photo.")</p>}
 <div class="row">
 <div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p><p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size??"—":r.Size??"—") · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour??"—":r.Colour??"—")</p></div>
 <div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</p></div>
 </div>
-@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } viewer && IbdaaAtelier.Web.Data.Fresh.FreshJobCardService.CanReassign(viewer) && r.OrderStatus is >=1 and <=3 && r.Status is 1 or 2){
-<section class="d-print-none border rounded p-3 mb-3">
-<h2 class="h5">@(ar?"تغيير الخياط":"Change tailor")</h2>
-@if(Model.ReassignmentTailors is {Count:>0} candidates){
-<form method="post" asp-action="Reassign" asp-antiforgery="true" data-tailor-reassign>
-<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
-<label class="d-block">@(ar?"الخياط الجديد":"New tailor")<select name="target" class="form-select" required><option value="">@(ar?"اختر الخياط":"Select tailor")</option>@foreach(var candidate in candidates){<option value="@candidate.Id">@(ar?candidate.NameAr??candidate.Name:candidate.Name)</option>}</select></label>
-<label class="d-block mt-2">@(ar?"السبب":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
-<p class="small text-secondary mt-2">@(ar?"يبقى موعد التسليم كما هو. يتم التحقق من الطاقة المتاحة عند الحفظ.":"Delivery date stays unchanged. Available capacity is checked on save.")</p>
-<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد نقل العمل إلى الخياط الجديد.":"Confirm transfer of the job to the new tailor.")</label>
-<button class="btn btn-primary mt-2">@(ar?"تأكيد التغيير":"Confirm change")</button>
-</form>
-}else{<p class="text-secondary mb-0">@(ar?"لا يوجد خياط بديل مؤهل.":"No alternate skilled tailor available.")</p>}
-</section>}
-@if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
-@if(!string.IsNullOrWhiteSpace(r.AlterationReason)){
-<div class="alert alert-warning" data-alteration-instructions>
-<strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
-<p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
-</div>}
-@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanRecordUsage(materialViewer)){
- <div class="d-print-none mb-3"><a asp-controller="Purchases" asp-action="Usage" asp-route-item="@r.Id" class="btn btn-outline-primary">@(ar?"استهلاك المواد":"Material usage")</a></div>
-}
-@if(Model.MaterialRequirements is {Count:>0} planned){
-<section class="border rounded p-3 mb-3" data-job-material-plan>
-<h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
-<p class="small text-secondary">@(ar?"كميات تقديرية عند الحجز، وليست خصماً من المخزون.":"Estimated quantities at booking, not a stock deduction.")</p>
-<table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"الكمية المخططة":"Planned quantity")</th></tr></thead><tbody>
-@foreach(var x in planned){<tr><td>@x.Name</td><td dir="ltr">@x.PlannedQuantity.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
-</tbody></table>
-</section>
-}
-@if(Model.MaterialQuantities is {Count:>0} usage){
-<section class="border rounded p-3 mb-3" data-job-material-quantities>
-<h2 class="h5">@(ar?"كميات المواد":"Material quantities")</h2>
-<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المأخوذ":"Taken")</th><th>@(ar?"المرتجع":"Returned")</th><th>@(ar?"الصافي دون الهدر":"Net excluding waste")</th><th>@(ar?"الهدر":"Waste")</th></tr></thead><tbody>
-@foreach(var x in usage){<tr><td>@x.Name</td><td dir="ltr">@x.Taken.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Returned.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Consumed.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Wasted.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
-</tbody></table></div>
-</section>
-}
+<div class="border rounded p-3 mb-3" data-job-next-step>
 <p data-production-status="@r.Status"><strong>@(ar?"الحالة":"Status"): @Stage(r.Status)</strong></p>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="next" value="@(r.Status+1)"/>
-<button class="btn btn-success">@(r.Status switch{1=>ar?"استلام العمل":"Receive job",2=>ar?"بدء الخياطة":"Start tailoring",_=>ar?"جاهز لفحص الجودة":"Mark ready for QC"})</button>
+<button class="btn btn-success w-100">@(r.Status switch{1=>ar?"استلام العمل":"Receive job",2=>ar?"بدء الخياطة":"Start tailoring",_=>ar?"جاهز لفحص الجودة":"Mark ready for QC"})</button>
 </form>}
 @if(r.OrderStatus is >=1 and <=3){
 <p class="small text-secondary d-print-none" data-job-guidance>@(r.Status switch{
@@ -95,19 +35,19 @@ _=>""})</p>
 @if(r.Status==4 && ViewData["CanQC"] is not true){<p class="small text-secondary d-print-none">@(ar?"بانتظار فحص الجودة من الموظف المخول.":"Waiting for authorized quality check.")</p>}
 }
 else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في مرحلة إنتاج نشطة. لا يمكن تحديث العمل هنا.":"Order is outside active production. Job updates are unavailable.")</p>}
-@if(ViewData["CanQC"] is true && r.OrderStatus is >=1 and <=3 && r.Status is 4 or 5){
-<form method="post" asp-action="QualityCheck" asp-antiforgery="true" data-qc="true" class="d-print-none border rounded p-3 mb-3">
-<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
-<label class="form-label" for="qc-reason">@(ar?"ملاحظات الفحص أو سبب التعديل (مطلوب عند الإرجاع)":"QC notes / alteration reason (required for return)")</label>
-<textarea id="qc-reason" name="reason" maxlength="500" class="form-control mb-2" aria-describedby="qc-guidance"></textarea>
-<p id="qc-guidance" role="status" class="small text-secondary mb-2"></p>
-@if(r.Status==4){<button class="btn btn-success" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
-<button class="btn btn-outline-warning" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>
-</form>}
+
+</div>
+@if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
+@if(!string.IsNullOrWhiteSpace(r.AlterationReason)){
+<div class="alert alert-warning" data-alteration-instructions>
+<strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
+<p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
+</div>}
+<section data-job-measurements class="mb-3">
 <h2 class="h5">@(ar?"القياسات":"Measurements")</h2>
-<table class="table table-sm"><tbody>
+<table class="table table-sm fresh-job-measurements"><thead><tr><th scope="col">@(ar?"القياس":"Measurement")</th><th scope="col">@(ar?"القيمة":"Value")</th><th scope="col">@(ar?"الطريقة":"Method")</th></tr></thead><tbody>
 @foreach(var m in Model.Measurements){
-<tr><th>@(ar?m.NameAr:m.Name)</th><td dir="ltr">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td><td>@(m.Numeric.HasValue?IbdaaAtelier.Web.Data.Fresh.FreshMeasurementMethod.Label(m.Method,ar):"—")</td></tr>
+<tr><th scope="row">@(ar?m.NameAr:m.Name)</th><td dir="@(m.Numeric.HasValue?"ltr":"auto")" class="fw-semibold">@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture)??m.Text) @m.Unit</td><td>@(m.Numeric.HasValue?IbdaaAtelier.Web.Data.Fresh.FreshMeasurementMethod.Label(m.Method,ar):"—")</td></tr>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && m.Id>0 && (m.InputType is 1 or 2 || (m.InputType==3 && m.Choices is {Length:>0}))){
 <tr class="d-print-none"><td colspan="3">
 <details><summary class="text-primary py-2">@(ar?"تعديل القياس":"Edit measurement") — @(ar?m.NameAr:m.Name)</summary>
@@ -131,6 +71,77 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 }
 </tbody></table>
 @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
+</section>
+@if(Model.ReferencePhoto?.LocalName is not null){
+<figure class="mb-3" data-job-photo>
+<a asp-action="Photo" asp-route-id="@r.Id" target="_blank" rel="noopener" data-job-photo-link>
+<img src="@Url.Action("Photo",new{id=r.Id})" alt="@(ar?"صورة المنتج المرجعية":"Product reference photo")" class="img-fluid rounded border" style="max-height:240px;object-fit:contain" data-job-photo-image/>
+</a>
+<figcaption class="small text-secondary">@(ar?"صورة مرجعية من كتالوج المنتج الحالي.":"Reference photo from the current product catalogue.")</figcaption>
+<p hidden class="small text-secondary" data-job-photo-missing>@(ar?"الصورة غير متوفرة":"Reference photo unavailable.")</p>
+</figure>
+}else{<p class="small text-secondary" data-job-photo-missing>@(ar?"لا توجد صورة مرجعية":"No reference photo.")</p>}
+
+@if(ViewData["CanQC"] is true && r.OrderStatus is >=1 and <=3 && r.Status is 4 or 5){
+<form method="post" asp-action="QualityCheck" asp-antiforgery="true" data-qc="true" class="d-print-none border rounded p-3 mb-3">
+<h2 class="h5">@(ar?"فحص الجودة":"Quality check")</h2>
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<label class="form-label" for="qc-reason">@(ar?"ملاحظات الفحص أو سبب التعديل (مطلوب عند الإرجاع)":"QC notes / alteration reason (required for return)")</label>
+<textarea id="qc-reason" name="reason" maxlength="500" class="form-control mb-2" aria-describedby="qc-guidance"></textarea>
+<p id="qc-guidance" role="status" class="small text-secondary mb-2"></p>
+@if(r.Status==4){<button class="btn btn-success mb-2" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
+<button class="btn btn-outline-warning mb-2" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>
+</form>}
+
+@if(ViewData["CanApproveSchedule"] is true && r.OrderStatus is >=1 and <=3){
+<form method="post" asp-action="ChangeDelivery" asp-antiforgery="true" data-delivery-change="true" class="d-print-none border rounded p-3 mb-3">
+<h2 class="h5">@(ar?"تعديل موعد تسليم الطلب":"Revise order delivery date")</h2>
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<input type="hidden" name="oldDue" value="@r.OrderDue.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)"/>
+<p>@(ar?"الموعد الحالي":"Current order due date"): <span dir="ltr">@r.OrderDue.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</span></p>
+<p class="small">@(ar?"لا يتم نقل حجوزات الإنتاج الحالية. يجب أن يتوافق الموعد الأقرب مع الحجوزات.":"Existing production reservations are not moved. An earlier date must fit the reserved work.")</p>
+<label class="d-block">@(ar?"الموعد الجديد":"New delivery date")<input name="due" type="date" class="form-control" required/></label>
+<label class="d-block">@(ar?"سبب التغيير":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد الموعد الجديد لجميع البنود":"Confirm new date for all items")</label>
+<button class="btn btn-outline-primary mt-2">@(ar?"اعتماد الموعد":"Approve date")</button>
+</form>}
+
+@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } viewer && IbdaaAtelier.Web.Data.Fresh.FreshJobCardService.CanReassign(viewer) && r.OrderStatus is >=1 and <=3 && r.Status is 1 or 2){
+<section class="d-print-none border rounded p-3 mb-3">
+<h2 class="h5">@(ar?"تغيير الخياط":"Change tailor")</h2>
+@if(Model.ReassignmentTailors is {Count:>0} candidates){
+<form method="post" asp-action="Reassign" asp-antiforgery="true" data-tailor-reassign>
+<input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
+<label class="d-block">@(ar?"الخياط الجديد":"New tailor")<select name="target" class="form-select" required><option value="">@(ar?"اختر الخياط":"Select tailor")</option>@foreach(var candidate in candidates){<option value="@candidate.Id">@(ar?candidate.NameAr??candidate.Name:candidate.Name)</option>}</select></label>
+<label class="d-block mt-2">@(ar?"السبب":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
+<p class="small text-secondary mt-2">@(ar?"يبقى موعد التسليم كما هو. يتم التحقق من الطاقة المتاحة عند الحفظ.":"Delivery date stays unchanged. Available capacity is checked on save.")</p>
+<label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد نقل العمل إلى الخياط الجديد.":"Confirm transfer of the job to the new tailor.")</label>
+<button class="btn btn-primary mt-2">@(ar?"تأكيد التغيير":"Confirm change")</button>
+</form>
+}else{<p class="text-secondary mb-0">@(ar?"لا يوجد خياط بديل مؤهل.":"No alternate skilled tailor available.")</p>}
+</section>}
+
+@if(IbdaaAtelier.Web.Data.Fresh.FreshHttpSession.Read(User) is { } materialViewer && IbdaaAtelier.Web.Data.Fresh.FreshPurchaseService.CanRecordUsage(materialViewer)){
+ <div class="d-print-none mb-3"><a asp-controller="Purchases" asp-action="Usage" asp-route-item="@r.Id" class="btn btn-outline-primary">@(ar?"استهلاك المواد":"Material usage")</a></div>
+}
+@if(Model.MaterialRequirements is {Count:>0} planned){
+<section class="border rounded p-3 mb-3" data-job-material-plan>
+<h2 class="h5">@(ar?"المواد المخططة":"Planned materials")</h2>
+<p class="small text-secondary">@(ar?"كميات تقديرية عند الحجز، وليست خصماً من المخزون.":"Estimated quantities at booking, not a stock deduction.")</p>
+<table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"الكمية المخططة":"Planned quantity")</th></tr></thead><tbody>
+@foreach(var x in planned){<tr><td>@x.Name</td><td dir="ltr">@x.PlannedQuantity.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
+</tbody></table>
+</section>
+}
+@if(Model.MaterialQuantities is {Count:>0} usage){
+<section class="border rounded p-3 mb-3" data-job-material-quantities>
+<h2 class="h5">@(ar?"كميات المواد":"Material quantities")</h2>
+<div class="table-responsive"><table class="table table-sm"><thead><tr><th>@(ar?"المادة":"Material")</th><th>@(ar?"المأخوذ":"Taken")</th><th>@(ar?"المرتجع":"Returned")</th><th>@(ar?"الصافي دون الهدر":"Net excluding waste")</th><th>@(ar?"الهدر":"Waste")</th></tr></thead><tbody>
+@foreach(var x in usage){<tr><td>@x.Name</td><td dir="ltr">@x.Taken.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Returned.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Consumed.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td><td dir="ltr">@x.Wasted.ToString("0.###",CultureInfo.InvariantCulture) @x.Unit</td></tr>}
+</tbody></table></div>
+</section>
+}
+
 @if(Model.ItemFinancials is { } financial){
 <section class="border rounded p-3 mt-3 d-print-none"><h2 class="h5">@(ar?"تكلفة العمل":"Labour cost")</h2>
 @if(r.OrderStatus is >=1 and <=3 && r.Status is >=3 and <=5){
