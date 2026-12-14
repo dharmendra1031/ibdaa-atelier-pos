@@ -72,6 +72,14 @@ with sync_playwright() as pw:
     detail=ctx.request.get(BASE+location,timeout=15000)
     assert detail.status==200 and "5.000 KWD" in detail.text(),(detail.status,detail.text()[:1500])
     print("PASS: native draft persistence and identical-request replay",flush=True)
+    # Standalone repair without any measurement is valid and remains measurement-free.
+    repair_only=dict(direct,requestKey=str(uuid.uuid4()),payload=json.dumps([valid[1]]))
+    repaired=ctx.request.post(BASE+"/alteration-booking",form=repair_only,max_redirects=0,timeout=15000)
+    assert repaired.status==302,(repaired.status,repaired.text()[:1500])
+    repair_detail=ctx.request.get(BASE+repaired.headers["location"],timeout=15000)
+    assert repair_detail.status==200,(repair_detail.status,repair_detail.text()[:1500])
+    assert "3.000 KWD" in repair_detail.text() and "data-saved-measurement" not in repair_detail.text(),repair_detail.text()[:1500]
+    print("PASS: repair-only draft saves with no measurements",flush=True)
     print("ALT02: real browser form submit",flush=True)
     with page.expect_response(lambda resp: resp.url==BASE+"/alteration-booking" and resp.request.method=="POST",timeout=15000) as saved_response:
         page.locator("[data-save-draft]").click(timeout=10000)

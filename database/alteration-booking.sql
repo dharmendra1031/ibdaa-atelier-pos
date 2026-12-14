@@ -117,9 +117,11 @@ BEGIN
  SET @booking=CONVERT(bigint,SCOPE_IDENTITY());
  INSERT dbo.AlterationBookingItems(BookingId,[LineNo],AlterationServiceId,ServiceName,ServiceNameAr,PriceType,UnitPrice,Quantity,WorkMinutes,Garment,Instructions,MeasurementsJson)
  SELECT @booking,i.[LineNo],s.AlterationServiceId,s.Name,s.NameAr,s.PriceType,i.Price,i.Quantity,s.WorkMinutes,i.Garment,i.Instructions,
-  (SELECT f.Name AS name,f.NameAr AS nameAr,f.Unit AS unit,f.Required AS isRequired,e.CurrentValue AS [current],e.TargetValue AS target
+  -- SQL Server can return NULL for a correlated FOR JSON query with no rows.
+  -- A repair without measurements must retain an empty array, not NULL.
+  COALESCE((SELECT f.Name AS name,f.NameAr AS nameAr,f.Unit AS unit,f.Required AS isRequired,e.CurrentValue AS [current],e.TargetValue AS target
    FROM @fields f LEFT JOIN @entered e ON e.[LineNo]=f.[LineNo] AND e.FieldIndex=f.FieldIndex WHERE f.[LineNo]=i.[LineNo]
-   ORDER BY f.FieldIndex FOR JSON PATH,INCLUDE_NULL_VALUES)
+   ORDER BY f.FieldIndex FOR JSON PATH,INCLUDE_NULL_VALUES),N'[]')
  FROM @input i JOIN dbo.AlterationServices s ON s.AlterationServiceId=i.ServiceId;
  COMMIT TRANSACTION;SELECT @booking;
  END TRY
