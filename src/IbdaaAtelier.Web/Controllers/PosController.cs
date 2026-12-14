@@ -58,6 +58,15 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
+    // Read-only service catalogue for the common POS integration.
+    [HttpGet("/pos/booking-alterations")]
+    public async Task<IActionResult> BookingAlterations([FromServices] IbdaaAtelier.Web.Data.Alteration.AlterationBookingService alterations,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor)||!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))return StatusCode(403);
+        try{return Json(await alterations.CatalogueAsync(actor,ct));}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
     [HttpGet("/pos/booking-categories")]
     public async Task<IActionResult> BookingCategories(CancellationToken ct)
     {

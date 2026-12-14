@@ -12,17 +12,11 @@ public sealed class AlterationBookingController(AlterationBookingService booking
 {
     private static string T(string en,string ar)=>CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar"?ar:en;
     [HttpGet("/alteration-booking")]
-    public async Task<IActionResult> Index(CancellationToken ct)
+    public IActionResult Index()
     {
         var actor=FreshHttpSession.Read(User);
-        if(actor is null||!AlterationBookingService.CanBook(actor))return StatusCode(403);
-        try
-        {
-            ViewData["CanApprovePrice"]=AlterationBookingService.CanApprovePrice(actor);
-            ViewData["RequestKey"]=Guid.NewGuid();
-            return View(await booking.CatalogueAsync(actor,ct));
-        }
-        catch(UnauthorizedAccessException){return StatusCode(403);}
+        if(actor is null||!AlterationBookingService.CanBook(actor)||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        return RedirectToAction("Booking","Pos");
     }
     [HttpPost("/alteration-booking"),ValidateAntiForgeryToken,RequestSizeLimit(524288)]
     public async Task<IActionResult> Save(Guid requestKey,string? customer,string? mobile,string? payload,CancellationToken ct)

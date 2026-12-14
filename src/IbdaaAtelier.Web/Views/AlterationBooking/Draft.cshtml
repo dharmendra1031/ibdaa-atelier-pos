@@ -52,5 +52,5 @@
         }
         <p class="small text-secondary mb-0">@T("This estimate uses existing production reservations. Capacity must be rechecked at final confirmation. No capacity is reserved here.","يستخدم هذا التقدير حجوزات الإنتاج الحالية. يجب إعادة التحقق من الطاقة عند التأكيد النهائي. لا يتم حجز الطاقة هنا.")</p>
     </section>
-    <a asp-action="Index" class="btn btn-primary align-self-start">@T("New draft","مسودة جديدة")</a>
+    <a asp-controller="Pos" asp-action="Booking" class="btn btn-outline-primary align-self-start">@T("Back to New Order","العودة إلى طلب جديد")</a>
 </section>

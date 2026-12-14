@@ -22,30 +22,19 @@ with sync_playwright() as pw:
     page.locator("#IsActive").check()
     page.locator("[data-alteration-save]").click()
     expect(page).to_have_url(BASE+"/alteration-master")
+    # The retired duplicate page now opens the existing POS. Retain draft backend acceptance.
     assert page.goto(BASE+"/alteration-booking").status==200
-    # The master test activated the independent repair, and we activated a fixed service above.
-    expect(page.locator("#alt-service option")).to_have_count(3)
-    page.locator("#alt-customer").fill("CI alteration customer")
-    page.locator("#alt-mobile").fill("+96555501234")
-    page.locator("#alt-service").select_option(page.locator("#alt-service option").filter(has_text="Dishdasha Sleeve Shortening").get_attribute("value"))
-    page.locator("[data-add-service]").click()
-    fixed=page.locator("[data-booking-line]").first
-    expect(fixed.locator("[data-booking-measurement]")).to_have_count(1)
-    fixed.get_by_label("Current Sleeve Length (cm)").fill("60")
-    fixed.get_by_label("Required Sleeve Length (cm)").fill("57")
-    fixed.get_by_label("Garment description (optional)").fill("Black garment")
-    fixed.get_by_label("Alteration instructions").fill("Shorten both sleeves")
-    page.locator("#alt-service").select_option(page.locator("#alt-service option").filter(has_text="CI independent repair").get_attribute("value"))
-    page.locator("[data-add-service]").click()
-    variable=page.locator("[data-booking-line]").last
-    expect(variable.locator("[data-booking-measurement]")).to_have_count(0)
-    variable.get_by_label("Inspected final price (KWD)").fill("3.000")
-    variable.get_by_label("Alteration instructions").fill("Repair seam")
-    expect(page.locator("[data-draft-total]")).to_have_text("5.000 KWD")
-    form=page.locator("[data-alteration-booking]")
-    token=form.locator('input[name="__RequestVerificationToken"]').input_value()
-    key=form.locator('input[name="requestKey"]').input_value()
-    catalogue=json.loads(form.locator("[data-booking-options]").text_content())
+    expect(page).to_have_url(BASE+"/pos")
+    expect(page.locator("[data-independent-booking]")).to_have_count(0)
+    expect(page.locator('a[data-module="alteration-booking"]')).to_have_count(0)
+    expect(page.locator('a[href="/alteration-booking"]')).to_have_count(0)
+    expect(page.locator("#customer-search")).to_be_visible()
+    token=page.locator('#book-form input[name="__RequestVerificationToken"]').input_value()
+    key=str(uuid.uuid4())
+    response=ctx.request.get(BASE+"/pos/booking-alterations")
+    assert response.status==200
+    catalogue=response.json()
+    assert len(catalogue)==2
     s=next(s for s in catalogue if s["name"]=="Dishdasha Sleeve Shortening")
     print("ALT02: verify rejected price and required measurements",flush=True)
     bad=[dict(serviceId=s["id"],version=s["version"],quantity=1,price=1.000,garment="",instructions="",measurements=[dict(index=0,current=60,target=57)])]
@@ -56,7 +45,7 @@ with sync_playwright() as pw:
     response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0,timeout=15000)
     assert response.status==400 and "measurement" in response.text().lower(), (response.status,response.text())
     # Verify persistence and idempotency without depending on frontend navigation.
-    # Use a separate request key; the real browser still submits its own draft below.
+    # Use separate keys for independent persistence tests.
     print("ALT02: valid native HTTP draft save",flush=True)
     variable_service=next(x for x in catalogue if x["name"]=="CI independent repair")
     valid=[dict(serviceId=s["id"],version=s["version"],quantity=1,price=2,garment="Black garment",instructions="Shorten both sleeves",measurements=[dict(index=0,current=60,target=57)]),
@@ -93,24 +82,17 @@ with sync_playwright() as pw:
     ajax_detail=ctx.request.get(BASE+contract["destination"],timeout=15000)
     assert ajax_detail.status==200 and "5.000 KWD" in ajax_detail.text()
     print("PASS: AJAX save response and persisted draft",flush=True)
-    print("ALT02: real browser form submit",flush=True)
-    with page.expect_response(lambda resp: resp.url==BASE+"/alteration-booking" and resp.request.method=="POST",timeout=15000) as saved_response:
-        page.locator("[data-save-draft]").click(timeout=10000)
-    result=saved_response.value
-    # Test real browser submission and the saved page without rereading the discarded body.
-    assert result.status==200, f"Valid browser draft save HTTP {result.status}"
-    assert "application/json" in result.headers.get("content-type",""),result.headers.get("content-type")
-    assert result.request.headers.get("x-atelier-form")=="1"
-    expect(page).to_have_url(re.compile(BASE+r"/alteration-booking/draft\?id=\d+"),timeout=15000)
-    saved=page.url
-    assert saved not in (BASE+location,BASE+contract["destination"]),"Browser unexpectedly reused a separate request"
+    # The historical detail remains accessible, but it must not offer another draft screen.
+    saved=BASE+location
+    assert page.goto(saved).status==200
     expect(page.locator("[data-saved-alteration-draft]")).to_be_visible()
-    expect(page.locator("[data-saved-alteration-line]").last.locator("[data-saved-measurement]")).to_have_count(0)
-    print("ALT02: saved browser draft and historical snapshot checks",flush=True)
     expect(page.locator("[data-saved-total]")).to_have_text("5.000 KWD")
     expect(page.locator("[data-saved-alteration-line]")).to_have_count(2)
+    expect(page.locator("[data-saved-alteration-line]").last.locator("[data-saved-measurement]")).to_have_count(0)
     expect(page.locator("[data-saved-measurement]")).to_contain_text("57")
     expect(page.locator("[data-saved-alteration-line]").first).to_contain_text("Shorten both sleeves")
+    page.get_by_role("link",name="Back to New Order").click()
+    expect(page).to_have_url(BASE+"/pos")
     page.goto(BASE+"/alteration-master")
     page.locator("[data-alteration-id]").filter(has_text="Dishdasha Sleeve Shortening").get_by_role("link",name="Edit").click()
     page.locator("#Price").fill("2.750")
@@ -121,4 +103,4 @@ with sync_playwright() as pw:
     expect(page.locator("[data-saved-measurement]")).to_contain_text("57")
     ctx.close()
     browser.close()
-print("PASS: independent two-service alteration draft, dynamic measurements, invalid price/required measurement rejection, immutable price and measurement snapshots")
+print("PASS: retired draft screen redirect, common POS service catalogue, two-service draft API validation, immutable price and measurement snapshots")

@@ -62,7 +62,8 @@ with sync_playwright() as pw:
     expect(page.locator("dialog[open]")).to_have_count(0)
     print("PASS: native login inline error and direct dashboard without extra popup")
     desktop_nav=page.locator(".fresh-app-sidebar [data-fresh-navigation]")
-    for module in ("orders","payments","production"):
+    expect(desktop_nav.locator('a[data-module="alteration-booking"]')).to_have_count(0)
+    for module in ("pos","orders","payments","production"):
         expect(desktop_nav.locator(f'a[data-module="{module}"]')).to_be_visible()
         expect(desktop_nav.locator(f'a[data-module="{module}"]')).to_have_count(1)
     expect(page.locator("[data-dashboard-all-orders]")).to_have_attribute("href", "/orders")
@@ -93,6 +94,7 @@ with sync_playwright() as pw:
     expect(methods.locator('input[type=checkbox]:checked')).to_have_count(4)
     expect(page.locator("dialog[open]")).to_have_count(0)
     goto("/pos")
+    expect(page.locator('a[href="/alteration-booking"]')).to_have_count(0)
     assert page.locator("#checkout-method option").evaluate_all("(options)=>options.map(o=>o.value)") == ["","1","2","4","6","0"]
     assert page.locator("#second-method option").evaluate_all("(options)=>options.map(o=>o.value)") == ["","1","2","4","6"]
     print("PASS: admin payment switches control both checkout selectors")
@@ -963,6 +965,7 @@ with sync_playwright() as pw:
     expect(tailor_tab.locator("form[data-qc]")).to_have_count(0)
     expect(tailor_tab.locator("[data-labour-cost]")).to_have_count(0)
     assert tailor_ctx.request.get(BASE + "/pos", max_redirects=0).status == 403
+    assert tailor_ctx.request.get(BASE + "/pos/booking-alterations", max_redirects=0).status == 403
     assert tailor_ctx.request.get(BASE + "/customers", max_redirects=0).status == 403
     assert cashier_tab.goto(job_url).status == 200
     cashier_tab.locator("form[data-qc] button[value=false]").click()
