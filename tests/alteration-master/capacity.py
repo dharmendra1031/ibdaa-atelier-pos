@@ -17,20 +17,29 @@ with sync_playwright() as pw:
     expect(page).to_have_url(BASE+"/tailors")
     page.locator('tr[data-tailor="CI-USER"] a').click()
     id=page.locator('form[data-tailor-calendar] input[name="id"]').input_value()
-    form=page.locator("[data-alteration-capacity-form]")
+    form=page.locator("[data-tailor-calendar]")
     expect(form).to_be_visible()
     token=form.locator('input[name="__RequestVerificationToken"]').input_value()
     skill=form.get_by_label("Dishdasha Sleeve Shortening",exact=False)
     service_id=skill.get_attribute("value")
     # Shared calendar is read from Tailor Master; alteration only changes service skills.
-    expect(page.locator("[data-shared-daily]")).to_have_text("480")
-    expect(form.locator('input[name=daily],input[name=off],textarea[name=leave]')).to_have_count(0)
+    expect(form.locator('input[name="hours"]')).to_have_value("8")
+    expect(form.locator('input[name="extraMinutes"]')).to_have_value("0")
+    expect(page.locator("[data-tailor-calendar]")).to_have_count(1)
+    expect(page.locator("[data-capacity-dashboard]")).to_have_count(0)
+    before_skills=form.locator('input[name="alterationSkills"]:checked').evaluate_all("(items)=>items.map(x=>x.value)")
+    form.locator('[data-select-all="alteration"]').check()
+    expect(form.locator('input[name="alterationSkills"][data-select-item="true"]:not(:checked)')).to_have_count(0)
+    form.locator('[data-select-all="alteration"]').uncheck()
+    expect(form.locator('input[name="alterationSkills"][data-select-item="true"]:checked')).to_have_count(0)
+    for selected_id in before_skills:
+        form.locator(f'input[name="alterationSkills"][value="{selected_id}"]').check()
     assert ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,daily=90,skills=service_id),max_redirects=0).status==400
     skill.check()
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.locator("[data-save-alteration-capacity]").click()
-    assert "/tailors?" in page.url and "#alteration-skills" in page.url
-    expect(page.locator("[data-shared-daily]")).to_have_text("480")
+        page.get_by_role("button",name="Save tailor configuration",exact=True).click()
+    assert "/tailors?" in page.url
+    expect(form.locator('input[name="hours"]')).to_have_value("8")
     expect(skill).to_be_checked()
     stale=ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,skills=service_id),max_redirects=0)
     assert stale.status==409,stale.status
@@ -89,18 +98,18 @@ with sync_playwright() as pw:
     assert parse(gcc_estimate)==max(parse(gcc_date),parse(page.locator("[data-alt-capacity-completion]").inner_text()))
     # Removing the only configured service skill must remove the feasible estimate.
     page.goto(BASE+"/tailors?id="+id)
-    form=page.locator("[data-alteration-capacity-form]")
+    form=page.locator("[data-tailor-calendar]")
     skill=form.get_by_label("Dishdasha Sleeve Shortening",exact=False)
     skill.uncheck()
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.locator("[data-save-alteration-capacity]").click()
+        page.get_by_role("button",name="Save tailor configuration",exact=True).click()
     page.goto(url+"&region=KW")
     expect(page.locator("[data-alt-capacity-unavailable]")).to_be_visible()
     expect(page.locator("[data-alt-delivery-estimate]")).to_have_count(0)
     page.goto(BASE+"/tailors?id="+id)
-    page.locator("[data-alteration-capacity-form]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
+    page.locator("[data-tailor-calendar]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.locator("[data-save-alteration-capacity]").click()
+        page.get_by_role("button",name="Save tailor configuration",exact=True).click()
     page.goto(url+"&region=GCC")
     assert datetime.strptime(gcc_date,"%d-%m-%Y").date()>datetime.strptime(kw_date,"%d-%m-%Y").date()
     expect(page.locator("[data-saved-alteration-draft] .alert-warning")).to_contain_text("Saved draft only")
@@ -167,8 +176,9 @@ with sync_playwright() as pw:
     expect(page.locator("#pos-tailoring")).to_have_attribute("aria-pressed","true")
     print("PASS: common POS alteration browser selection, measurement edit, manual tailor, checkout and reset",flush=True)
     page.goto(BASE+"/tailors?id="+id)
-    skill_form=page.locator("[data-alteration-capacity-form]")
-    fields={n:skill_form.locator(f'input[name="{n}"]').input_value() for n in ["__RequestVerificationToken","id","expected"]}
+    skill_form=page.locator("[data-tailor-calendar]")
+    fields={n:skill_form.locator(f'input[name="{n}"]').input_value() for n in ["__RequestVerificationToken","id"]}
+    fields["expected"]=skill_form.locator('input[name="alterationExpected"]').input_value()
     blocked=ctx.request.post(BASE+"/alteration-capacity",form=fields,max_redirects=0)
     assert blocked.status==409,(blocked.status,blocked.text())
     expect(skill_form.get_by_label("Dishdasha Sleeve Shortening",exact=False)).to_be_checked()
@@ -179,9 +189,9 @@ with sync_playwright() as pw:
     alternate=parse_qs(urlparse(page.locator('tr[data-tailor="CI-BAL-T1"] a').get_attribute("href")).query)["id"][0]
     unskilled=parse_qs(urlparse(page.locator('tr[data-tailor="CI-BAL-T2"] a').get_attribute("href")).query)["id"][0]
     page.locator('tr[data-tailor="CI-BAL-T1"] a').click()
-    page.locator("[data-alteration-capacity-form]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
+    page.locator("[data-tailor-calendar]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
     with page.expect_navigation(wait_until="domcontentloaded"):
-        page.locator("[data-save-alteration-capacity]").click()
+        page.get_by_role("button",name="Save tailor configuration",exact=True).click()
     page.goto(BASE+"/orders?search="+order["invoiceNumber"])
     page.locator(f'tr[data-register-invoice="{order["invoiceNumber"]}"]').get_by_role("link",name="Tailor jobs",exact=True).click()
     page.locator(f'tr[data-job-invoice="{order["invoiceNumber"]}"]').get_by_role("link",name="Job card",exact=True).click()

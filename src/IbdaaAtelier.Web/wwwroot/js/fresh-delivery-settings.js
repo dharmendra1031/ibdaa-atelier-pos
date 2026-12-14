@@ -1,5 +1,13 @@
 (() => {
  const ar=document.documentElement.lang.startsWith('ar'),t=(en,arabic)=>ar?arabic:en;
+ for(const group of document.querySelectorAll('[data-select-group]')){
+  const toggle=group.querySelector('[data-select-all]'),items=[...group.querySelectorAll('input[data-select-item="true"]:not(:disabled)')];
+  if(!toggle)continue;
+  const refresh=()=>{const n=items.filter(x=>x.checked).length;toggle.disabled=items.length===0;toggle.checked=items.length>0&&n===items.length;toggle.indeterminate=n>0&&n<items.length;};
+  toggle.addEventListener('change',()=>{const checked=toggle.checked;for(const item of items){item.checked=checked;item.dispatchEvent(new Event('change',{bubbles:true}));}refresh();});
+  for(const item of items)item.addEventListener('change',refresh);
+  refresh();
+ }
  const count=document.getElementById('working-day-count');
  if(count){
   const days=Array.from(document.querySelectorAll('input[name="workingDays"]'));

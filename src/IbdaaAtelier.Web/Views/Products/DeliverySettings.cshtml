@@ -63,9 +63,11 @@
 <p class="small">@(ar?"لا يمكن إغلاق يوم توجد فيه حجوزات إنتاج مستقبلية مؤكدة. راجع الحجوزات قبل تعديل التقويم.":"A calendar change that closes an existing future reserved production day is rejected. Review booked work before changing the calendar.")</p>
 <form method="post" asp-action="SaveWorkingCalendar" asp-antiforgery="true">
 <input type="hidden" name="calendarVersion" value="@Model.Version"/>
+<div data-select-group>
+<label class="form-check mb-2"><input type="checkbox" class="form-check-input" data-select-all="working-days"/> @T("Select all","تحديد الكل")</label>
 <div class="d-flex flex-wrap gap-3">
-@for(var n=0;n<7;n++){<label><input type="checkbox" name="workingDays" value="@n" checked="@((Model.Mask&(1<<n))!=0)"/> @labels[n]</label>}
-</div>
+@for(var n=0;n<7;n++){<label><input type="checkbox" data-select-item="true" name="workingDays" value="@n" checked="@((Model.Mask&(1<<n))!=0)"/> @labels[n]</label>}
+</div></div>
 <p class="small mt-2" id="working-day-count" data-label="@(ar?"أيام عمل في الأسبوع":"working days per week")"></p>
 <h3 class="h6 mt-3">@(ar?"العطلات الخاصة":"Special holidays")</h3>
 <div class="d-flex gap-2 flex-wrap align-items-end">

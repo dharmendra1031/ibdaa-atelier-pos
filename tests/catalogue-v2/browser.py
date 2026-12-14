@@ -1057,9 +1057,15 @@ with sync_playwright() as pw:
     expect(page.locator("[data-individual-capacity]")).to_be_visible()
     assert page.locator("[data-tailor-day]").count()>0
     page.locator('tr[data-tailor="CI-BR-USER"]').get_by_role("link",name="Manage",exact=True).click()
-    expect(page.locator("#capacity-date")).to_have_value("2099-01-03")
+    expect(page.locator("[data-capacity-dashboard]")).to_have_count(0)
     expect(page.locator("form[data-tailor-calendar] input[name=date]")).to_have_value("2099-01-03")
     form=page.locator("form[data-tailor-calendar]")
+    original_skills=form.locator('input[data-select-item="true"]:checked').evaluate_all("(items)=>items.map(x=>x.name+\"=\"+x.value)")
+    form.locator('[data-select-all="tailoring"]').check()
+    expect(form.locator('[data-select-group]:has([data-select-all="tailoring"]) input[data-select-item="true"]:not(:checked)')).to_have_count(0)
+    form.locator('[data-select-all="tailoring"]').uncheck()
+    for item in form.locator('[data-select-group]:has([data-select-all="tailoring"]) input[data-select-item="true"]').all():
+        if item.get_attribute("name")+"="+item.get_attribute("value") in original_skills: item.check()
     original_leave=form.locator('textarea[name="leave"]').input_value()
     form.locator("#add-leave").click()
     expect(form.locator("#leave-status")).to_have_text("Select a leave date first.")

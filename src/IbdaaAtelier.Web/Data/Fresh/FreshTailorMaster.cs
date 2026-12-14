@@ -27,7 +27,7 @@ public sealed partial class FreshProductService
     public static bool CanManageTailors(FreshAuthIdentity actor)=>
         actor.Role is FreshRole.Owner or FreshRole.Admin && FreshAuthorization.Can(actor,FreshPermission.ManageTailorCalendar);
 
-    public async Task<FreshTailorPage?> TailorMasterAsync(FreshAuthIdentity actor,byte operation,int? tailor,string? expected,short? daily,byte? off,string? leave,int? category,short? minutes,bool? active,CancellationToken ct,DateOnly? capacityDate=null,IReadOnlyList<FreshTailorSkillEdit>? skills=null)
+    public async Task<FreshTailorPage?> TailorMasterAsync(FreshAuthIdentity actor,byte operation,int? tailor,string? expected,short? daily,byte? off,string? leave,int? category,short? minutes,bool? active,CancellationToken ct,DateOnly? capacityDate=null,IReadOnlyList<FreshTailorSkillEdit>? skills=null,int[]? alterationSkills=null,string? alterationExpected=null)
     {
         if(!CanManageTailors(actor))throw new UnauthorizedAccessException();
         if(operation>3||tailor is <=0||operation!=0&&(!tailor.HasValue||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)))
@@ -46,6 +46,13 @@ public sealed partial class FreshProductService
             throw new ArgumentException("Invalid skill.");
         if(operation==3&&(skills is null||skills.Count>200||skills.Any(s=>s.CategoryId<=0||s.Minutes is <1 or >1440)||skills.Select(s=>s.CategoryId).Distinct().Count()!=skills.Count))
             throw new ArgumentException("Invalid category skills.");
+        if(alterationSkills is not null)
+        {
+            if(!IbdaaAtelier.Web.Data.Alteration.AlterationCapacityService.CanManage(actor))throw new UnauthorizedAccessException();
+            if(operation!=3||alterationSkills.Length>500||alterationSkills.Any(x=>x<=0)||alterationSkills.Distinct().Count()!=alterationSkills.Length||
+                (!string.IsNullOrEmpty(alterationExpected)&&(alterationExpected.Length!=16||!alterationExpected.All(Uri.IsHexDigit))))
+                throw new ArgumentException("Invalid alteration skills.");
+        }
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try
@@ -92,10 +99,19 @@ public sealed partial class FreshProductService
                 result=new(rows,selected,categories,day with {Tailors=tailorDays});
             }
             else await cmd.ExecuteNonQueryAsync(ct);
+            if(alterationSkills is not null)
+            {
+                // Reuse the existing skill procedure in the same transaction as the calendar and category skills.
+                await using var alteration=new SqlCommand("dbo.AlterationCapacitySave",conn,tx){CommandType=CommandType.StoredProcedure};
+                Id(alteration,"@actor",actor.UserId);Id(alteration,"@version",actor.AuthVersion);Id(alteration,"@tailor",tailor);
+                alteration.Parameters.Add("@expected",SqlDbType.Binary,8).Value=string.IsNullOrEmpty(alterationExpected)?DBNull.Value:(object)Convert.FromHexString(alterationExpected);
+                alteration.Parameters.Add("@skills",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(alterationSkills);
+                await alteration.ExecuteNonQueryAsync(ct);
+            }
             await tx.CommitAsync(ct);return result;
         }
-        catch(SqlException ex) when(ex.Number==53012){throw new UnauthorizedAccessException();}
-        catch(SqlException ex) when(ex.Number is 53013 or 1205){throw new FreshProductConflictException();}
-        catch(SqlException ex) when(ex.Number==53011){throw new ArgumentException("Invalid tailor configuration.");}
+        catch(SqlException ex) when(ex.Number is 53012 or 54621){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 53013 or 54623 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number is 53011 or 54622){throw new ArgumentException("Invalid tailor configuration.");}
     }
 }
