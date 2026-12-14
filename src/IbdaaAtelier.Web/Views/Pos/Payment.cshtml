@@ -4,18 +4,9 @@
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]=ar?"الطلب والمدفوعات":"Order & payments";string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();var viewer=FreshHttpSession.Read(User);var canRefund=viewer is not null&&FreshProductService.CanRefund(viewer)&&Model is not null&&Model.Status is >=1 and <=3;}
 <section class="card p-3">
 <div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Orders" class="btn btn-outline-primary">@(ar?"سجل الطلبات":"Order register")</a></div>
-<form method="get" asp-action="Payment" class="d-flex gap-2"><input name="invoice" class="form-control" maxlength="30" placeholder="IBD-S-..." value="@Model?.Invoice" required/><button class="btn btn-outline-primary">@(ar?"بحث":"Find invoice")</button></form>
+<form method="get" asp-action="Payment" class="d-flex gap-2"><input name="invoice" class="form-control" maxlength="30" aria-label="@(ar?"رقم الفاتورة":"Invoice number")" placeholder="IBD-S-..." value="@Model?.Invoice" required/><button class="btn btn-outline-primary">@(ar?"بحث":"Find invoice")</button></form>
 @if(Model is not null){
 <div class="row mt-3 fresh-payment-summary"><div class="col"><strong>@(ar?"الإجمالي":"Total")</strong><p dir="ltr">@Money(Model.Total) KWD</p></div><div class="col"><strong>@(ar?"المدفوع":"Received")</strong><p dir="ltr">@Money(Model.Received) KWD</p></div><div class="col"><strong>@(ar?"المتبقي":"Outstanding")</strong><p dir="ltr">@Money(Model.Outstanding) KWD</p></div></div>
-<h2 class="h5 mt-3">@(ar?"بنود الطلب":"Order items")</h2>
-<div class="table-responsive"><table class="table table-sm align-middle" data-payment-items="true"><thead><tr><th>@(ar?"المنتج":"Item")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"الحالة":"Production")</th><th>KWD</th></tr></thead><tbody>
-@foreach(var item in Model.Items){<tr data-payment-item="true"><td>@(ar?item.NameAr:item.Name)<small class="d-block text-secondary">@item.Size @item.Colour</small></td><td>@item.Quantity</td><td>@(item.Stage switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"بانتظار الفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>"—"})</td><td dir="ltr">@Money(item.Total)</td></tr>}
-</tbody></table></div>
-<h2 class="h5 mt-2">@(ar?"سجل الدفعات":"Payment history")</h2>
-@if(Model.Payments.Count==0){<p class="text-secondary">@(ar?"لا توجد دفعات":"No payments recorded.")</p>}
-else{<div class="table-responsive"><table class="table table-sm" data-payment-history="true"><thead><tr><th>@(ar?"التاريخ":"Date (Kuwait)")</th><th>@(ar?"الطريقة":"Method")</th><th>KWD</th>@if(canRefund){<th>@(ar?"إجراء":"Action")</th>}</tr></thead><tbody>
-@foreach(var p in Model.Payments){<tr data-payment-entry="@Money(p.SignedAmount)"><td dir="ltr">@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture)</td><td>@(p.Kind==2?(ar?"استرداد — ":"Refund — "):p.Kind==4?(ar?"عكس — ":"Reversal — "):"") @(ar?IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ").Last():IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ")[0])</td><td dir="ltr">@Money(p.SignedAmount)</td>@if(canRefund){<td>@if(p.Kind==1&&p.Refundable>0&&p.Method is >=1 and <=6){<button type="button" class="btn btn-sm btn-outline-danger" data-refund-open data-payment-id="@p.Id" data-method="@p.Method" data-amount="@Money(p.Refundable)">@(ar?"استرداد":"Refund")</button> @if(p.Refundable==p.Amount){<button type="button" class="btn btn-sm btn-outline-warning" data-refund-open data-reverse="true" data-payment-id="@p.Id" data-method="@p.Method" data-amount="@Money(p.Amount)">@(ar?"عكس الدفعة":"Reverse")</button>}}</td>}</tr>}
-</tbody></table></div>}
 @if(Model.Outstanding>0&&Model.Status!=7&&methods.Length>0){
 <h2 class="h5 mt-3">@(ar?"تحصيل الدفعة":"Collect payment")</h2>
 <form id="fresh-payment" asp-action="Collect" method="post" asp-antiforgery="true">
@@ -29,9 +20,19 @@ else{<div class="table-responsive"><table class="table table-sm" data-payment-hi
 </form>
 <p id="payment-result" role="status" style="white-space:pre-wrap"></p>
 }else{<p>@(Model.Status==7?(ar?"ملغى":"Cancelled"):Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"لا توجد طرق دفع مفعلة. راجع المسؤول.":"No payment methods enabled. Ask the administrator."))</p>}
+<h2 class="h5 mt-3">@(ar?"بنود الطلب":"Order items")</h2>
+<div class="table-responsive"><table class="table table-sm align-middle" data-payment-items="true"><thead><tr><th>@(ar?"المنتج":"Item")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"الحالة":"Production")</th><th>KWD</th></tr></thead><tbody>
+@foreach(var item in Model.Items){<tr data-payment-item="true"><td>@(ar?item.NameAr:item.Name)<small class="d-block text-secondary">@item.Size @item.Colour</small></td><td>@item.Quantity</td><td>@(item.Stage switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"بانتظار الفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>"—"})</td><td dir="ltr">@Money(item.Total)</td></tr>}
+</tbody></table></div>
+<h2 class="h5 mt-2">@(ar?"سجل الدفعات":"Payment history")</h2>
+@if(Model.Payments.Count==0){<p class="text-secondary">@(ar?"لا توجد دفعات":"No payments recorded.")</p>}
+else{<div class="table-responsive"><table class="table table-sm" data-payment-history="true"><thead><tr><th>@(ar?"التاريخ":"Date (Kuwait)")</th><th>@(ar?"الطريقة":"Method")</th><th>KWD</th>@if(canRefund){<th>@(ar?"إجراء":"Action")</th>}</tr></thead><tbody>
+@foreach(var p in Model.Payments){<tr data-payment-entry="@Money(p.SignedAmount)"><td dir="ltr">@p.At.AddHours(3).ToString("dd-MM-yyyy HH:mm",CultureInfo.InvariantCulture)</td><td>@(p.Kind==2?(ar?"استرداد — ":"Refund — "):p.Kind==4?(ar?"عكس — ":"Reversal — "):"") @(ar?IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ").Last():IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(p.Method).Split(" / ")[0])</td><td dir="ltr">@Money(p.SignedAmount)</td>@if(canRefund){<td>@if(p.Kind==1&&p.Refundable>0&&p.Method is >=1 and <=6){<button type="button" class="btn btn-sm btn-outline-danger" data-refund-open data-payment-id="@p.Id" data-method="@p.Method" data-amount="@Money(p.Refundable)">@(ar?"استرداد":"Refund")</button> @if(p.Refundable==p.Amount){<button type="button" class="btn btn-sm btn-outline-warning" data-refund-open data-reverse="true" data-payment-id="@p.Id" data-method="@p.Method" data-amount="@Money(p.Amount)">@(ar?"عكس الدفعة":"Reverse")</button>}}</td>}</tr>}
+</tbody></table></div>}
+
 }
 @if(Model is not null){
-@if(ViewData["CanPrintReceipt"] is true){<a asp-action="Receipt" asp-route-id="@Model.Id" class="btn btn-outline-primary mb-2">@(ar?"إيصال العميل":"Customer receipt")</a>}
+@if(ViewData["CanPrintReceipt"] is true){<a asp-action="Receipt" asp-route-id="@Model.Id" target="_blank" rel="noopener" class="btn btn-outline-primary mb-2">@(ar?"إيصال العميل":"Customer receipt")</a>}
 @if(ViewData["CanShip"] is true && Model.Fulfillment==2){<a asp-action="Shipment" asp-route-id="@Model.Id" class="btn btn-outline-primary mb-2">@(ar?"الشحن والتتبع":"Shipment and tracking")</a>}
 <p data-order-ready="@(Model.AllReady?"true":"false")" data-order-status="@Model.Status">@(Model.Status==7?(ar?"ملغى":"Cancelled"):Model.Status==6?(ar?"تم التسليم":"Delivered"):Model.Status is 4 or 5?(ar?"راجع حالة الشحنة":"See shipment tracking"):Model.AllReady?(ar?"الطلب جاهز":"All items ready"):(ar?"قيد التجهيز":"Production / QC pending"))</p>
 @if(ViewData["CanHandover"] is true && Model.AllReady && Model.Outstanding==0 && Model.Status is >=1 and <=3 && Model.Fulfillment==1){

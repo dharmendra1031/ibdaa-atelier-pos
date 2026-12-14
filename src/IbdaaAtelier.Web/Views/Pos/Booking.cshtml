@@ -50,7 +50,7 @@
 <div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
 </div>
 <div class="d-flex gap-1 align-items-center">
-<select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="1" selected>@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
+<select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="" disabled selected>@(ar?"اختر قناة البيع":"Select channel")</option><option value="1">@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
 <button type="button" id="import-website-pdf" class="btn btn-success btn-sm text-nowrap flex-shrink-0 px-3" style="min-width:76px" title="@(ar?"استيراد فاتورة الموقع":"Import website invoice PDF")" aria-label="@(ar?"استيراد فاتورة الموقع":"Import website invoice PDF")" hidden>PDF</button>
 <input type="file" id="website-pdf-file" accept="application/pdf,.pdf" hidden/>
 </div>
@@ -66,7 +66,6 @@
 <div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"التسليم":"Delivery")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <div class="fresh-checkout-footer"><div class="small d-flex justify-content-between"><span>@(ar?"المجموع الفرعي":"Subtotal")</span><span id="cart-subtotal" dir="ltr">0.000</span></div><div class="small d-flex justify-content-between"><span>@(ar?"رسوم التوصيل":"Delivery charge")</span><span id="cart-shipping" dir="ltr">0.000</span></div><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
 <p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span> <small id="cart-estimate-label" class="text-secondary"></small></p>
-<button type="button" id="open-order-details" aria-controls="order-details-panel" aria-expanded="false" class="btn btn-outline-primary btn-sm w-100 mb-2">@(ar?"تفاصيل التسليم":"Delivery details")</button>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">
 <input type="hidden" name="requestKey" value="@Model"/>
 <label id="web-reference" hidden class="mt-2">@(ar?"مرجع طلب الموقع":"Website order reference")<input name="websiteRef" maxlength="100" class="form-control"/></label>
@@ -75,6 +74,7 @@
 <div class="d-flex align-items-center justify-content-between gap-2"><strong class="small">@(ar?"عنوان التسليم":"Delivery address")</strong><button type="button" id="edit-order-address" class="btn btn-outline-primary btn-sm" aria-controls="order-details-panel">@(ar?"تغيير / تعديل":"Change / Edit")</button></div>
 <p id="pos-address-text" class="small mb-0 mt-1" aria-live="polite"></p>
 </div>
+<button type="button" id="open-order-details" aria-controls="order-details-panel" aria-expanded="false" class="btn btn-outline-primary btn-sm w-100 my-2">@(ar?"تفاصيل التسليم والملاحظات":"Delivery details & notes")</button>
 <div id="order-details-panel" hidden class="border rounded p-2 mb-2">
 <input type="hidden" name="savedAddress" id="saved-address" value="false"/>
 <p id="gcc-address" hidden class="small mt-2">@(ar?"سيتم استخدام عنوان العميل المسجل. تحقق منه في سجل العملاء قبل الحفظ.":"For GCC shipping, verify the saved customer address in Customer Master before booking.")</p>
@@ -89,7 +89,7 @@
 <label class="d-block mt-2">@(ar?"ملاحظات التسليم":"Delivery notes")<textarea name="notes" maxlength="500" class="form-control"></textarea></label>
 </div>
 <p id="booking-guidance" class="small text-secondary mb-1" role="status"></p>
-<button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"الدفع":"Payment")</button>
+<button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"مراجعة الطلب والدفع":"Review order & payment")</button>
 <dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
 <div id="checkout-payment" class="border-top mt-2 pt-2">

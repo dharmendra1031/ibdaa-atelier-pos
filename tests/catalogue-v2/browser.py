@@ -263,11 +263,18 @@ with sync_playwright() as pw:
     sizes.get_by_role("checkbox",name="M",exact=True).check()
     expect(sizes.get_by_role("checkbox",name="M",exact=True)).to_be_checked()
     sizes.get_by_label("Search sizes",exact=True).fill("")
-    other=sizes.locator("[data-option-choice]:not(:checked)").first
-    other.check()
-    expect(sizes.locator("[data-option-choice]:checked")).to_have_count(2)
-    other_id=sizes.locator('[data-option-choice]:checked:not([aria-label="M"])').first.get_attribute("data-option-choice")
-    sizes.locator(f'[data-option-choice="{other_id}"]').uncheck()
+    # The disposable fixture may have only M. Verify deselection and reselection
+    # without assuming another size exists. When one exists, test both together.
+    other=sizes.locator("[data-option-choice]:not(:checked)")
+    if other.count():
+        other_id=other.first.get_attribute("data-option-choice")
+        second=sizes.locator(f'[data-option-choice="{other_id}"]')
+        second.check()
+        expect(sizes.locator("[data-option-choice]:checked")).to_have_count(2)
+        second.uncheck()
+    sizes.get_by_role("checkbox",name="M",exact=True).uncheck()
+    expect(sizes.locator("[data-option-choice]:checked")).to_have_count(0)
+    sizes.get_by_role("checkbox",name="M",exact=True).check()
     expect(sizes.locator("[data-option-choice]:checked")).to_have_count(1)
     expect(page.locator('[data-editor-panel="sizes"]')).to_have_attribute("open", "")
     sizes.get_by_role("button", name="Create new", exact=True).click()
@@ -323,6 +330,10 @@ with sync_playwright() as pw:
     expect(page.locator("[data-measurement-summary]")).to_have_text("Length · CI Browser cuff")
     # Reproduce the actual POS product click, not only the service or master form.
     goto("/pos")
+    expect(page.locator("#order-channel")).to_have_value("")
+    expect(page.locator("#customer-search")).to_be_disabled()
+    page.locator("#order-channel").select_option("1")
+    expect(page.locator("#customer-search")).to_be_focused()
     page.locator("#product-search").fill("CI-BROWSER")
     tile = page.locator(".fresh-product-tile").filter(has_text="CI-BROWSER")
     expect(tile).to_have_count(1)
@@ -617,6 +628,9 @@ with sync_playwright() as pw:
     print("PASS: valid website PDF parsing, existing customer match and POS draft autofill; no order/payment saved")
     cashier_ctx, cashier_tab = role_session("ci-cashier")
     assert cashier_tab.goto(BASE + "/pos").status == 200
+    expect(cashier_tab.locator("#order-channel")).to_have_value("")
+    expect(cashier_tab.locator("#new-pos-customer")).to_be_disabled()
+    cashier_tab.locator("#order-channel").select_option("1")
     expect(cashier_tab.locator("#import-website-pdf")).not_to_be_visible()
     def search_channel(channel):
         response=cashier_ctx.request.get(BASE+"/pos/booking-customers",params={"search":"CI ","channel":channel})
@@ -778,6 +792,8 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("dialog.atelier-feedback")).not_to_be_visible()
     expect(cashier_tab.locator("#booking-payment")).to_have_count(0)
     expect(cashier_tab).to_have_url(BASE + "/pos")
+    expect(cashier_tab.locator("#order-channel")).to_have_value("")
+    expect(cashier_tab.locator("#customer-search")).to_be_disabled()
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(0)
     assert not separate_collections, separate_collections
     print("PASS: real Cashier POS single confirmation, saved payment, no extra popup, separate invoice request and unchanged POS route")
@@ -1043,6 +1059,7 @@ with sync_playwright() as pw:
     with page.expect_navigation(wait_until="domcontentloaded"):
         methods.get_by_role("button",name="Save payment methods").click()
     assert cashier_tab.goto(BASE+"/pos").status==200
+    cashier_tab.locator("#order-channel").select_option("1")
     cashier_tab.locator("#customer-search").fill("+96555501235")
     expect(cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI KW")).to_be_visible()
     cashier_tab.locator("#customer-search").press("Enter")
@@ -1071,6 +1088,7 @@ with sync_playwright() as pw:
         assignment.get_by_role("button",name="Save tailor assignment").click()
     expect(assignment.locator("#automatic-tailor-assignment")).not_to_be_checked()
     goto("/pos")
+    page.locator("#order-channel").select_option("1")
     page.locator("#customer-search").fill("+96555501235")
     page.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
     page.locator("#product-search").fill("CI-TAILOR-SIMPLE")
@@ -1115,6 +1133,7 @@ with sync_playwright() as pw:
     page.locator("#add-holiday").click()
     expect(page.locator("#holiday-status")).to_have_text("اختر تاريخ العطلة أولاً.")
     goto("/pos")
+    page.locator("#order-channel").select_option("1")
     page.locator("#product-search").fill("CI-TAILOR-SIMPLE")
     page.locator(".fresh-product-tile").filter(has_text="CI-TAILOR-SIMPLE").click()
     expect(page.locator("#item-dialog")).not_to_be_visible()
@@ -1326,6 +1345,7 @@ with sync_playwright() as pw:
 
     # Existing backend fixture has two received ready-made pieces, released by cancellation.
     assert cashier_tab.goto(BASE+"/pos").status==200
+    cashier_tab.locator("#order-channel").select_option("1")
     cashier_tab.locator("#customer-search").fill("+96555501235")
     cashier_tab.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
     cashier_tab.locator("#order-channel").select_option("1")
