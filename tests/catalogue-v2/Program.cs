@@ -1390,6 +1390,7 @@ var browserActionOrder=await pos.BookWalkInAsync(actor,browserActionKey,gccIds["
 browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:true);
 Check((await pos.OrderRegisterAsync(actor,null,null,null,null,null,ct)).Rows.First().Id==browserActionOrder.Id,"Latest order is dedicated browser management fixture");
+if(Environment.GetEnvironmentVariable("GITHUB_ENV") is { Length: >0 } fixtureEnv) File.AppendAllText(fixtureEnv,$"CI_BROWSER_MANAGEMENT_INVOICE={browserActionOrder.InvoiceNumber}\n");
 Console.WriteLine("V2 BROWSER MANAGEMENT FIXTURE READY");
 
 

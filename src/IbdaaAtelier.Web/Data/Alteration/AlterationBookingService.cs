@@ -37,6 +37,8 @@ public sealed class AlterationBookingService
         Param(cmd,"@version",SqlDbType.Int,actor.AuthVersion);
     }
     public async Task<IReadOnlyList<AlterationBookingOption>> CatalogueAsync(FreshAuthIdentity actor,CancellationToken ct)
+        =>(await PosCatalogueAsync(actor,ct)).Services;
+    public async Task<(IReadOnlyList<AlterationBookingOption> Services,bool? Automatic)> PosCatalogueAsync(FreshAuthIdentity actor,CancellationToken ct)
     {
         Guard(actor);
         await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
@@ -48,7 +50,9 @@ public sealed class AlterationBookingService
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))result.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3),rd.GetDecimal(4),rd.GetInt32(5),
                 JsonSerializer.Deserialize<List<AlterationMeasurement>>(rd.GetString(6),Json)??[],Convert.ToHexString(rd.GetFieldValue<byte[]>(7))));
-            return result;
+            bool? automatic=null;
+            if(await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct)&&!rd.IsDBNull(0))automatic=rd.GetBoolean(0);
+            return (result,automatic);
         }
         catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}
     }

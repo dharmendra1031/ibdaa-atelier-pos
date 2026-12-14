@@ -3,10 +3,17 @@
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
+ data-alterations="@Url.Action("BookingAlterations")" data-approve-alteration-price="@(actor is {} altPriceActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanApprovePrice(altPriceActor)?"true":"false")"
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-import-pdf="@Url.Action("ImportWebsitePdf")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
-<label for="product-search" class="visually-hidden">@(ar?"بحث عن المنتج":"Product search")</label>
+@if(actor is {} altActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(altActor)){
+<div class="btn-group mb-2 w-100" role="group" aria-label="@(ar?"نوع الطلب":"Order type")">
+<button type="button" id="pos-tailoring" class="btn btn-primary" aria-pressed="true">@(ar?"تفصيل":"Tailoring")</button>
+<button type="button" id="pos-alteration" class="btn btn-outline-primary" aria-pressed="false">@(ar?"تعديل":"Alteration")</button>
+</div>
+}
+<label for="product-search" id="pos-catalogue-label" class="visually-hidden">@(ar?"بحث عن المنتج":"Product search")</label>
 <div class="fresh-pos-search-row">
 <div class="input-group"><input id="product-search" type="search" class="form-control" maxlength="100" autocomplete="off" placeholder="@(ar?"اسم المنتج أو الرمز":"Product name or code")"/><button type="button" id="find-product" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
 <select id="pos-category" class="form-select" aria-label="@(ar?"الفئة":"Category")"><option value="">@(ar?"كل الفئات":"All categories")</option></select>
@@ -60,7 +67,7 @@
 </div>
 </div>
 <div class="d-flex justify-content-between align-items-center gap-2 mt-2"><h2 class="h5 mb-0">@(ar?"السلة":"Order cart")</h2><span id="cart-count" class="small text-secondary"></span></div>
-<div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th>@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"التسليم":"Delivery")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
+<div class="table-responsive fresh-cart-table"><table class="table table-sm mb-0"><thead><tr><th id="pos-cart-item-heading">@(ar?"المنتج":"Product")</th><th>@(ar?"الكمية":"Qty")</th><th>@(ar?"التسليم":"Delivery")</th><th>KWD</th><th></th></tr></thead><tbody id="cart-lines"></tbody></table></div>
 <div class="fresh-checkout-footer"><div class="small d-flex justify-content-between"><span>@(ar?"المجموع الفرعي":"Subtotal")</span><span id="cart-subtotal" dir="ltr">0.000</span></div><div class="small d-flex justify-content-between"><span>@(ar?"رسوم التوصيل":"Delivery charge")</span><span id="cart-shipping" dir="ltr">0.000</span></div><p class="fresh-pos-total"><strong>@(ar?"الإجمالي":"Total"):</strong> <span id="cart-total" dir="ltr">0.000</span> KWD</p>
 <p class="mb-2 small" aria-live="polite"><strong>@(ar?"موعد التسليم":"Delivery date"):</strong> <span id="cart-delivery-date">—</span> <small id="cart-estimate-label" class="text-secondary"></small></p>
 <form id="book-form" method="post" asp-action="Book" asp-antiforgery="true">

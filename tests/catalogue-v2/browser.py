@@ -483,8 +483,9 @@ with sync_playwright() as pw:
             page.locator(f'button.language-button[value="{culture}"]').click()
         goto(path)
         expect(page.locator("html")).to_have_attribute("dir","rtl" if culture=="ar-KW" else "ltr")
-    goto("/orders")
-    management_row=page.locator("tr[data-register-invoice]").first
+    fixture_invoice=os.environ.get("CI_BROWSER_MANAGEMENT_INVOICE")
+    goto("/orders?search="+fixture_invoice if fixture_invoice else "/orders")
+    management_row=page.locator(f'tr[data-register-invoice="{fixture_invoice}"]') if fixture_invoice else page.locator("tr[data-register-invoice]").first
     management_invoice=management_row.get_attribute("data-register-invoice")
     assert management_invoice
     expect(management_row.locator("[data-cancel-open]")).to_have_count(0)

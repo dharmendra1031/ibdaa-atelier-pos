@@ -63,6 +63,7 @@ BEGIN
  THROW 54611,'Alteration booking permission required.',1;
  SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,MeasurementsJson,RowVersion
  FROM dbo.AlterationServices WHERE IsActive=1 AND WorkMinutes IS NOT NULL ORDER BY Name,AlterationServiceId;
+ SELECT AutomaticTailorAssignment FROM dbo.AlterationSettings WHERE SettingsId=1;
 END;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationBookingSave
