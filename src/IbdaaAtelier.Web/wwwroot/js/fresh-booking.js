@@ -189,6 +189,16 @@
   if(customer.value)el('product-search').focus();
  }
  if(el('pos-tailoring')){el('pos-tailoring').onclick=()=>switchMode(false);el('pos-alteration').onclick=()=>switchMode(true);}
+ function tileMedia(x,isAlteration){
+  const media=document.createElement('span');media.className='product-media';
+  const placeholder=()=>{media.replaceChildren();const note=document.createElement('span');note.textContent=t('No photo','لا توجد صورة');note.className='pos-missing-photo';media.append(note);};
+  if(isAlteration?x.hasImage:x.imageId){
+   const img=document.createElement('img');
+   img.src=(isAlteration?root.dataset.alterationPhoto:root.dataset.photo)+'?'+new URLSearchParams(isAlteration?{id:x.id}:{id:x.id,imageId:x.imageId});
+   img.alt=name(x);img.loading='lazy';img.onerror=placeholder;media.append(img);
+  }else placeholder();
+  return media;
+ }
  function tile(x){
   const btn=document.createElement('button');btn.type='button';btn.className='fresh-product-tile';btn.dataset.productId=x.id;btn.setAttribute('aria-pressed','false');
   if(alteration){
@@ -197,14 +207,12 @@
    const title=document.createElement('strong');title.textContent=name(x);
    const kind=document.createElement('small');kind.textContent=x.workMinutes+' '+t('min per piece','دقيقة لكل قطعة');
    const price=document.createElement('b');price.dir='ltr';price.textContent=(x.priceType===2?t('From ','من '):'')+Number(x.price).toFixed(3)+' KWD';
-   details.append(title,kind,price);btn.append(details);
+   details.append(title,kind,price);btn.append(tileMedia(x,true),details);
    btn.disabled=autoTailor===null||(x.priceType===2&&!approveAltPrice);
    btn.onclick=()=>{if(!alteration||busy||completed||uncertain)return;products.value=String(x.id);openItem();};
    productGrid.append(btn);return;
   }
-  const media=document.createElement('span');media.className='product-media';
-  const placeholder=()=>{media.replaceChildren();const note=document.createElement('span');note.textContent=t('No photo','لا توجد صورة');note.className='pos-missing-photo';media.append(note);};
-  if(x.imageId){const img=document.createElement('img');img.src=root.dataset.photo+'?'+new URLSearchParams({id:x.id,imageId:x.imageId});img.alt=name(x);img.loading='lazy';img.onerror=placeholder;media.append(img);}else placeholder();
+  const media=tileMedia(x,false);
   const details=document.createElement('span');details.className='fresh-tile-details';
   const code=document.createElement('small');code.textContent=x.code+' · '+(ar?x.categoryAr:x.category);
   const title=document.createElement('strong');title.textContent=name(x);

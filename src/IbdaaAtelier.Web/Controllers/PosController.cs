@@ -71,6 +71,23 @@ public sealed class PosController(FreshProductService products):Controller
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
+    [HttpGet("/pos/alteration-photo")]
+    public async Task<IActionResult> AlterationPhoto(int id,[FromServices] IbdaaAtelier.Web.Data.Alteration.AlterationBookingService alterations,[FromServices] IConfiguration configuration,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor)||!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))return StatusCode(403);
+        if(!ModelState.IsValid||id<=0)return BadRequest();
+        try
+        {
+            var catalogue=await alterations.PosCatalogueAsync(actor,ct,id);
+            var name=catalogue.Services.SingleOrDefault()?.ImageName;
+            var image=IbdaaAtelier.Web.Services.ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],name,"alteration");
+            if(image is null)return NotFound();
+            Response.Headers["X-Content-Type-Options"]="nosniff";
+            return PhysicalFile(image.Value.Path,image.Value.ContentType);
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
     [HttpGet("/pos/booking-categories")]
     public async Task<IActionResult> BookingCategories(CancellationToken ct)
     {

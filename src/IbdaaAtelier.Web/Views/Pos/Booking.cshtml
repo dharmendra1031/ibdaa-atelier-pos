@@ -3,7 +3,7 @@
 @using IbdaaAtelier.Web.Data.Fresh
 @{var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";ViewData["Title"]="POS";var actor=FreshHttpSession.Read(User);var canCollect=actor is {} paymentActor&&FreshProductService.CanCollect(paymentActor);var canReceipt=actor is {} receiptActor&&FreshProductService.CanPrintReceipt(receiptActor);var methods=ViewData["PaymentMethods"] as int[]??Array.Empty<int>();}
 <section id="fresh-booking" data-ar="@(ar?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
- data-alterations="@Url.Action("BookingAlterations")" data-approve-alteration-price="@(actor is {} altPriceActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanApprovePrice(altPriceActor)?"true":"false")"
+ data-alterations="@Url.Action("BookingAlterations")" data-alteration-photo="@Url.Action("AlterationPhoto")" data-approve-alteration-price="@(actor is {} altPriceActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanApprovePrice(altPriceActor)?"true":"false")"
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-import-pdf="@Url.Action("ImportWebsitePdf")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">

@@ -38,18 +38,19 @@ public sealed class AlterationBookingService
     }
     public async Task<IReadOnlyList<AlterationBookingOption>> CatalogueAsync(FreshAuthIdentity actor,CancellationToken ct)
         =>(await PosCatalogueAsync(actor,ct)).Services;
-    public async Task<(IReadOnlyList<AlterationBookingOption> Services,bool? Automatic)> PosCatalogueAsync(FreshAuthIdentity actor,CancellationToken ct)
+    public async Task<(IReadOnlyList<AlterationBookingOption> Services,bool? Automatic)> PosCatalogueAsync(FreshAuthIdentity actor,CancellationToken ct,int? id=null)
     {
         Guard(actor);
         await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
         await using var cmd=new SqlCommand("dbo.AlterationBookingCatalogue",db){CommandType=CommandType.StoredProcedure};
         Actor(cmd,actor);
+        if(id.HasValue)Param(cmd,"@id",SqlDbType.Int,id.Value);
         try
         {
             var result=new List<AlterationBookingOption>();
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))result.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3),rd.GetDecimal(4),rd.GetInt32(5),
-                JsonSerializer.Deserialize<List<AlterationMeasurement>>(rd.GetString(6),Json)??[],Convert.ToHexString(rd.GetFieldValue<byte[]>(7))));
+                JsonSerializer.Deserialize<List<AlterationMeasurement>>(rd.GetString(6),Json)??[],Convert.ToHexString(rd.GetFieldValue<byte[]>(7))){ImageName=rd.IsDBNull(8)?null:rd.GetString(8)});
             bool? automatic=null;
             if(await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct)&&!rd.IsDBNull(0))automatic=rd.GetBoolean(0);
             return (result,automatic);
