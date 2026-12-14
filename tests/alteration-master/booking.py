@@ -45,13 +45,17 @@ with sync_playwright() as pw:
     s=next(s for s in catalogue if s["name"]=="Dishdasha Sleeve Shortening")
     bad=[dict(serviceId=s["id"],version=s["version"],quantity=1,price=1.000,garment="",instructions="",measurements=[dict(index=0,current=60,target=57)])]
     response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0)
-    assert response.status==400,response.status
+    assert response.status==400 and 'price' in response.text().lower(), (response.status,response.text())
     bad[0]["price"]=2.000
     bad[0]["measurements"]=[]
     response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0)
-    assert response.status==400,response.status
-    with page.expect_request(lambda req: req.url==BASE+"/alteration-booking" and req.method=="POST") as posted:
+    assert response.status==400 and "measurement" in response.text().lower(), (response.status,response.text())
+    with page.expect_request(lambda req: req.url==BASE+"/alteration-booking" and req.method=="POST") as posted, page.expect_response(lambda resp: resp.url==BASE+"/alteration-booking" and resp.request.method=="POST") as saved_response:
         page.locator("[data-save-draft]").click()
+    result=saved_response.value
+    assert result.status==200, f"Valid draft save HTTP {result.status}: {result.text()[:1500]}"
+    contract=result.json()
+    assert contract.get("saved") is True and isinstance(contract.get("destination"),str),contract
     expect(page).to_have_url(re.compile(BASE+r"/alteration-booking/draft\?id=\d+"))
     saved=page.url
     raw=posted.value.post_data_buffer
