@@ -1,0 +1,45 @@
+@model IbdaaAtelier.Web.Data.Alteration.AlterationModel
+@using System.Globalization
+@using System.Text.Json
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=Model.Id.HasValue?T("Edit alteration service","تعديل خدمة التعديل"):T("Add alteration service","إضافة خدمة تعديل");
+    var measurements=JsonSerializer.Serialize(Model.Measurements,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<section class="card p-3" data-alteration-editor>
+    <h1 class="h3">@ViewData["Title"]</h1>
+    @if(Model.Id.HasValue){<p dir="ltr">@Model.Code</p>}
+    <form method="post" asp-action="Edit" asp-antiforgery="true" data-alteration-form>
+        <input asp-for="Id" type="hidden"/><input asp-for="Version" type="hidden"/>
+        <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+        <div class="row g-3">
+            <div class="col-md-6"><label asp-for="Name" class="form-label">@T("English name","الاسم الإنجليزي")</label><input asp-for="Name" class="form-control" maxlength="150" required autofocus/></div>
+            <div class="col-md-6"><label asp-for="NameAr" class="form-label">@T("Arabic name","الاسم العربي")</label><input asp-for="NameAr" class="form-control" dir="rtl" maxlength="150" required/></div>
+            <div class="col-md-4"><label asp-for="PriceType" class="form-label">@T("Price type","نوع السعر")</label><select asp-for="PriceType" class="form-select"><option value="1">@T("Fixed price","سعر ثابت")</option><option value="2">@T("Starting from","يبدأ من")</option></select></div>
+            <div class="col-md-4"><label asp-for="Price" class="form-label">@T("Price (KWD)","السعر (د.ك)")</label><input asp-for="Price" type="number" min="0.001" step="0.001" class="form-control" dir="ltr" required/></div>
+            <div class="col-md-4"><label asp-for="WorkMinutes" class="form-label">@T("Work minutes","دقائق العمل")</label><input asp-for="WorkMinutes" type="number" min="1" step="1" class="form-control"/></div>
+            <div class="col-12"><label asp-for="Description" class="form-label">@T("Description (optional)","الوصف (اختياري)")</label><textarea asp-for="Description" class="form-control" rows="2" maxlength="500"></textarea></div>
+        </div>
+        <section class="border rounded p-3 mt-3">
+            <h2 class="h5">@T("Service measurements","قياسات الخدمة")</h2>
+            <p class="small text-secondary">@T("Add only the measurements needed for this service. Leave empty for repairs without measurements.","أضف فقط القياسات المطلوبة لهذه الخدمة. اتركها فارغة للإصلاحات دون قياسات.")</p>
+            <script type="application/json" data-alteration-measurement-data>@Html.Raw(measurements)</script>
+            <div data-alteration-measurements></div>
+            <template data-alteration-template>
+                <div class="row g-2 align-items-end border rounded p-2 mb-2" data-alteration-measurement>
+                    <div class="col-md-3"><label class="d-block">@T("Measurement name","اسم القياس")<input class="form-control" data-field="Name" maxlength="100" required/></label></div>
+                    <div class="col-md-3"><label class="d-block">@T("Arabic measurement name","اسم القياس بالعربية")<input class="form-control" data-field="NameAr" dir="rtl" maxlength="100" required/></label></div>
+                    <div class="col-md-2"><label class="d-block">@T("Unit","الوحدة")<select class="form-select" data-field="Unit"><option value="cm">cm</option><option value="inch">inch</option></select></label></div>
+                    <div class="col-md-2"><label class="d-block">@T("Entry","الإدخال")<select class="form-select" data-field="IsRequired"><option value="true">@T("Required","إلزامي")</option><option value="false">@T("Optional","اختياري")</option></select></label></div>
+                    <div class="col-md-2"><button type="button" class="btn btn-outline-danger" data-remove-measurement>@T("Remove","حذف")</button></div>
+                </div>
+            </template>
+            <button type="button" class="btn btn-outline-primary" data-add-measurement>+ @T("Add measurement","إضافة قياس")</button>
+        </section>
+        <label class="form-check mt-3"><input asp-for="IsActive" class="form-check-input"/><span class="form-check-label">@T("Active (confirmed price and work minutes)","نشط (السعر ومدة العمل مؤكدان)")</span></label>
+        <div class="d-flex gap-2 mt-3"><button class="btn btn-primary" type="submit" data-alteration-save disabled>@T("Save service","حفظ الخدمة")</button><a asp-action="Index" class="btn btn-outline-secondary">@T("Cancel","إلغاء")</a></div>
+    </form>
+    <noscript>@T("JavaScript is required for measurement configuration.","يلزم تشغيل جافاسكربت لإعداد القياسات.")</noscript>
+</section>
+@section Scripts {<script src="~/js/alteration-master.js" asp-append-version="true" defer></script>}

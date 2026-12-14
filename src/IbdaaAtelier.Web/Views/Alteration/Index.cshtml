@@ -1,0 +1,28 @@
+@model IReadOnlyList<IbdaaAtelier.Web.Data.Alteration.AlterationModel>
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=T("Alteration Master","دليل خدمات التعديل");
+}
+<section class="card p-3" data-alteration-master>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <h1 class="h3 mb-0">@ViewData["Title"]</h1>
+        <a asp-action="Edit" class="btn btn-primary">+ @T("Add service","إضافة خدمة")</a>
+    </div>
+    <p class="small text-secondary mt-2">@T("Independent service setup. Draft services need confirmed prices and work minutes before activation. POS cutover is not yet complete.","إعداد مستقل للخدمات. تحتاج المسودات إلى تأكيد الأسعار ومدة العمل قبل التفعيل. لم يكتمل ربط نقطة البيع بعد.")</p>
+    <form method="get" asp-action="Index" class="d-flex flex-wrap gap-2 mb-3">
+        <input name="search" value="@ViewData["Search"]" class="form-control flex-grow-1" style="max-width:22rem" maxlength="100" aria-label="@T("Search services","بحث الخدمات")" placeholder="@T("Search by code or name","بحث بالرمز أو الاسم")"/>
+        <button class="btn btn-primary">@T("Search","بحث")</button>
+        <a asp-action="Index" class="btn btn-outline-secondary">@T("Clear","مسح")</a>
+    </form>
+    <div class="table-responsive"><table class="table table-hover align-middle">
+        <thead><tr><th>@T("Code","الرمز")</th><th>@T("Service","الخدمة")</th><th>@T("Price (KWD)","السعر (د.ك)")</th><th>@T("Work minutes","دقائق العمل")</th><th>@T("Measurements","القياسات")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
+        <tbody>
+        @foreach(var s in Model){
+            <tr data-alteration-id="@s.Id"><td dir="ltr">@s.Code</td><td>@(ar?s.NameAr:s.Name)</td><td>@(s.PriceType==2?T("From","من"):"") <span dir="ltr">@s.Price</span></td><td>@(s.WorkMinutes?.ToString()??"—")</td><td>@s.Measurements.Count</td><td>@(s.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</td><td><a asp-action="Edit" asp-route-id="@s.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>
+        }
+        </tbody>
+    </table></div>
+    @if(Model.Count==0){<p role="status">@T("No matching services.","لا توجد خدمات مطابقة.")</p>}
+</section>

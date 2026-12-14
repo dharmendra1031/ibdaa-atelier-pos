@@ -1,0 +1,7 @@
+# Independent Alteration Master — foundation only
+
+One flat dbo.AlterationServices table, inline per-service measurement JSON, separate model/service/controller/views. No category, product or global measurement references. Existing authentication is retained. Apply database/alteration-master.sql to the existing application database after backup and before deploying this build; do not rerun fresh-schema scripts against a live database. The migration is additive and rerunnable; 14 SRS draft services are inserted only at initial creation. Proposed prices and measurement choices must be reviewed, work minutes are not guessed; Moroccan size adjustment needs service-specific configuration. Localized sleeve names distinguish garment types. General zipper repair/replacement appears once in the priced list.
+
+This batch does not switch booking, production, invoices or payments. Legacy ProductType=3 remains operational until a separate, tested independent alteration booking workflow and historical-order migration/cutover are complete. Do not activate this build on the client server before that work is accepted. No old records are deleted or silently merged. No client database was accessed.
+
+Tests: separate master browser script, migration applied twice in disposable catalogue CI, extended backup/restore verification. Additional booking, permission/price override, and historical order tests are required before release.
