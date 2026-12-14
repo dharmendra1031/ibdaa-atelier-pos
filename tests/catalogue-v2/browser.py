@@ -1470,7 +1470,12 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#selected-customer-name")).to_have_text("Walk-in Customer")
     expect(cashier_tab.locator("#customer-list")).to_have_value("0")
     expect(cashier_tab.locator("#walk-in-details")).to_be_visible()
-    expect(cashier_tab.locator('#order-fulfillment option[value="2"]')).to_be_disabled()
+    shipping=cashier_tab.locator('#order-fulfillment option[value="2"]')
+    # Native option.disabled is the browser's selection guard; Playwright's
+    # generic disabled assertion does not recognize this option element.
+    expect(shipping).to_have_attribute("disabled","")
+    assert shipping.evaluate("(option) => option.disabled && option.hidden")
+    expect(cashier_tab.locator("#order-fulfillment")).to_have_value("1")
     cashier_tab.locator("#walk-in-name").fill("CI guest order")
     cashier_tab.locator("#walk-in-mobile").fill("55501235")
     cashier_tab.locator("#product-search").fill("CI-TAILOR-SIMPLE")
