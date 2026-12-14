@@ -262,6 +262,12 @@ BEGIN
  END;
 END;
 GO
+-- Internal source projection; base production procedures can resolve it after the alteration schema is installed.
+CREATE OR ALTER VIEW dbo.FreshNativeAlterationSource AS
+ SELECT i.OrderItemId,b.AlterationServiceId,b.WorkMinutes
+ FROM dbo.OrderItems i JOIN dbo.AlterationBookingItems b ON b.BookingItemId=i.AlterationBookingItemId
+ WHERE i.ProductType=3;
+GO
 -- Internal posting helper, reached through the authorized common checkout only.
 CREATE OR ALTER PROCEDURE dbo.AlterationPostOrderItem
  @booking bigint,@line int,@order bigint,@tailor int,@work int,@due date,@item bigint OUTPUT

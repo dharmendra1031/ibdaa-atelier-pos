@@ -168,6 +168,41 @@ with sync_playwright() as pw:
     page.locator("#pos-tailoring").click()
     expect(page.locator("#pos-tailoring")).to_have_attribute("aria-pressed","true")
     print("PASS: common POS alteration browser selection, measurement edit, manual tailor, checkout and reset",flush=True)
+    # Native reassignment reuses the actual production job card; the alternate need not have the garment category skill.
+    page.goto(BASE+"/alteration-capacity")
+    alternate=page.locator("#alt-tailor option").filter(has_text="CI-BAL-T1").get_attribute("value")
+    unskilled=page.locator("#alt-tailor option").filter(has_text="CI-BAL-T2").get_attribute("value")
+    page.locator("#alt-tailor").select_option(alternate)
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.get_by_role("button",name="Configure").click()
+    page.locator("[data-alteration-capacity-form]").get_by_label("Dishdasha Sleeve Shortening",exact=False).check()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-save-alteration-capacity]").click()
+    page.goto(BASE+"/orders?search="+order["invoiceNumber"])
+    page.locator(f'tr[data-register-invoice="{order["invoiceNumber"]}"]').get_by_role("link",name="Tailor jobs",exact=True).click()
+    page.locator(f'tr[data-job-invoice="{order["invoiceNumber"]}"]').get_by_role("link",name="Job card",exact=True).click()
+    job_url=page.url
+    card=page.locator("[data-job-card]")
+    expect(card).to_contain_text("CI native POS")
+    change=page.locator("[data-tailor-reassign]")
+    expect(change).to_be_visible()
+    expect(change.locator(f'select[name="target"] option[value="{alternate}"]')).to_have_count(1)
+    expect(change.locator(f'select[name="target"] option[value="{unskilled}"]')).to_have_count(0)
+    fields={n:change.locator(f'input[name="{n}"]').input_value() for n in ["__RequestVerificationToken","id","expected"]}
+    bad=ctx.request.post(BASE+"/production/reassign",form=dict(fields,target=unskilled,reason="CI unskilled denial",confirmed="true"),max_redirects=0)
+    assert bad.status==400,(bad.status,bad.text())
+    due_text=datetime.strptime(q["lineDates"][0]["deliveryDate"],"%Y-%m-%d").strftime("%d-%m-%Y")
+    change.locator('select[name="target"]').select_option(alternate)
+    change.locator('input[name="reason"]').fill("CI native service reassignment")
+    change.locator('input[name="confirmed"]').check()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        change.get_by_role("button",name="Confirm change").click()
+    expect(card).to_contain_text("Tailor: Balance tailor 1")
+    expect(card).to_contain_text("Due date: "+due_text)
+    stale=ctx.request.post(BASE+"/production/reassign",form=dict(fields,target=alternate,reason="CI stale",confirmed="true"),max_redirects=0)
+    assert stale.status==409,(stale.status,stale.text())
+    # Keep the new skill isolated to this test. Existing tailoring and later management tests remain unchanged.
+    print("PASS: native alteration service-skilled reassignment, unchanged delivery, unskilled and stale rejection",flush=True)
     print("PASS: independent Kuwait/GCC policy preview, no final delivery promise",flush=True)
     print("PASS: independent admin alteration policy, no default dates, invalid/stale writes, tailoring assignment unchanged",flush=True)
     cashier=browser.new_context(ignore_https_errors=True)

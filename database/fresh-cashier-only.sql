@@ -973,9 +973,14 @@ BEGIN
  ORDER BY p.IsPrimary DESC,p.DisplayOrder,p.ImageId;
  -- Only authorized staff receive skilled alternate tailors; capacity is revalidated on save.
  SELECT u.UserId,u.Name,u.NameAr FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
- JOIN dbo.TailorSkills s ON s.CategoryId=i.CategoryId AND s.IsActive=1 JOIN dbo.Users u ON u.UserId=s.TailorId
+ LEFT JOIN dbo.FreshNativeAlterationSource a ON a.OrderItemId=i.OrderItemId
+ CROSS JOIN dbo.Users u
  WHERE @role IN(1,2) AND (@mask&65)=65 AND i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
- AND i.ProductionStatus IN(1,2) AND i.AssignedTailorId<>u.UserId AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 ORDER BY u.Name,u.UserId;
+ AND i.ProductionStatus IN(1,2) AND i.AssignedTailorId<>u.UserId AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0
+ AND ((a.OrderItemId IS NULL AND EXISTS(SELECT 1 FROM dbo.TailorSkills s WHERE s.TailorId=u.UserId AND s.CategoryId=i.CategoryId AND s.IsActive=1))
+ OR (a.OrderItemId IS NOT NULL AND EXISTS(SELECT 1 FROM dbo.AlterationTailorCapacity c CROSS APPLY OPENJSON(c.ServiceIdsJson) j
+ WHERE c.TailorId=u.UserId AND TRY_CONVERT(int,j.value)=a.AlterationServiceId)))
+ ORDER BY u.Name,u.UserId;
  -- Quantity-only projection for the same authorized job; never expose purchase or material costs.
  SELECT s.ItemName,s.UnitCode,CONVERT(decimal(28,3),SUM(x.Taken)),CONVERT(decimal(28,3),SUM(x.Returned)),CONVERT(decimal(28,3),SUM(x.Consumed)),CONVERT(decimal(28,3),SUM(x.Wasted))
  FROM dbo.MaterialUsage x
@@ -1232,7 +1237,7 @@ BEGIN
  SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
  SET @holidays=JSON_QUERY(@settings,''$.holidays'');
  IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127 OR @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10) THROW 53901,''Configure working calendar'',1;
- DECLARE @order bigint,@old int,@category int,@qty int,@work int,@stage tinyint,@due date,@rv binary(8),@product int,@productType tinyint,@standardMinutes int;
+ DECLARE @order bigint,@old int,@category int,@qty int,@work int,@stage tinyint,@due date,@rv binary(8),@product int,@productType tinyint,@standardMinutes int,@service int,@bookedServiceMinutes int;
  SELECT @order=i.OrderId,@old=i.AssignedTailorId,@category=i.CategoryId,@qty=i.Quantity,@work=i.RequiredWorkMinutes,@stage=i.ProductionStatus,@due=i.DeliveryDate,@rv=i.RowVersion,@product=i.ProductId,@productType=i.ProductType
  FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(UPDLOCK,HOLDLOCK) ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
@@ -1253,13 +1258,24 @@ BEGIN
  IF ISNULL(@work,0)<=0 OR EXISTS(SELECT 1 FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND (Status=2 OR (Status=1 AND TailorId<>@old)))
  OR (SELECT COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND TailorId=@old AND Status=1)<>@work THROW 53903,''Existing reservations require review'',1;
  DECLARE @cap int,@off int,@leave nvarchar(max),@newWork int;
- -- For tailoring, a new assignment uses the category time of the target tailor or the current product standard.
- -- Keep the booked previous minutes in audit history. Legacy alteration items retain their existing estimate.
+ -- Native alteration preserves its booked service duration, with current service skill eligibility.
+ IF @productType=3 SELECT @service=AlterationServiceId,@bookedServiceMinutes=WorkMinutes FROM dbo.FreshNativeAlterationSource WHERE OrderItemId=@item;
+ IF @service IS NOT NULL
+ BEGIN
+ SELECT @cap=u.DailyWorkMinutes,@off=u.WeeklyOffMask,@leave=u.LeaveJson,@newWork=@bookedServiceMinutes*@qty
+ FROM dbo.Users u JOIN dbo.AlterationTailorCapacity c WITH(HOLDLOCK) ON c.TailorId=u.UserId
+ WHERE u.UserId=@target AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576
+ AND EXISTS(SELECT 1 FROM OPENJSON(c.ServiceIdsJson) j WHERE TRY_CONVERT(int,j.value)=@service);
+ END
+ ELSE
+ BEGIN
+ -- Existing product-backed orders keep category skills and the same time rules.
  IF @productType=2 SELECT @standardMinutes=ProductionMinutes FROM dbo.Products WITH(HOLDLOCK) WHERE ProductId=@product AND ProductType=2;
  SELECT @cap=u.DailyWorkMinutes,@off=u.WeeklyOffMask,@leave=u.LeaveJson,
  @newWork=CASE WHEN @productType=2 THEN COALESCE(CONVERT(int,s.MinutesPerPiece),@standardMinutes)*@qty ELSE COALESCE(CONVERT(int,s.MinutesPerPiece)*@qty,@work) END
  FROM dbo.Users u JOIN dbo.TailorSkills s WITH(HOLDLOCK) ON s.TailorId=u.UserId AND s.CategoryId=@category AND s.IsActive=1
  WHERE u.UserId=@target AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576;
+ END;
  IF ISNULL(@cap,0)<=0 OR ISNULL(@off,-1) NOT BETWEEN 0 AND 127 OR ISNULL(@newWork,0)<=0
  OR (@leave IS NOT NULL AND (LEFT(LTRIM(@leave),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10))) THROW 53901,''Select an eligible tailor'',1;
  DECLARE @plan TABLE(day date PRIMARY KEY,minutes smallint);
