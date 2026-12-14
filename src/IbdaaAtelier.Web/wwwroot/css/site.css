@@ -1915,3 +1915,9 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 
 /* Respect role-specific permission visibility even when card layout uses display:flex. */
 .staff-permission-grid [hidden] { display:none !important; }
+
+/* Dashboard: existing KPI cards link to their authorized work queue. */
+.fresh-kpi-link {color:inherit;text-decoration:none;}
+.fresh-kpi-link:hover {border-color:var(--atelier-primary);text-decoration:none;}
+.fresh-kpi-link:focus-visible {outline:2px solid var(--atelier-primary);outline-offset:2px;}
+.fresh-kpi-link>small {text-decoration:underline;text-underline-offset:2px;}

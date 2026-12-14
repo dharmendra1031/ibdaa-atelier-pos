@@ -61,6 +61,13 @@ with sync_playwright() as pw:
     expect(page).to_have_url(BASE + "/dashboard", timeout=15000)
     expect(page.locator("dialog[open]")).to_have_count(0)
     print("PASS: native login inline error and direct dashboard without extra popup")
+    desktop_nav=page.locator(".fresh-app-sidebar [data-fresh-navigation]")
+    for module in ("orders","payments","production"):
+        expect(desktop_nav.locator(f'a[data-module="{module}"]')).to_be_visible()
+        expect(desktop_nav.locator(f'a[data-module="{module}"]')).to_have_count(1)
+    expect(page.locator("[data-dashboard-all-orders]")).to_have_attribute("href", "/orders")
+    expect(page.locator("[data-dashboard-followup]")).to_have_attribute("href", "/reports")
+    print("PASS: direct daily navigation and authorized dashboard shortcuts")
     goto("/settings")
     methods=page.locator('form[data-setup="payment-methods"]')
     expect(methods.locator('input[type=checkbox]:checked')).to_have_count(6)
@@ -765,6 +772,11 @@ with sync_playwright() as pw:
     expect(tailor_tab.locator("[data-dashboard-orders]")).to_have_count(0)
     expect(tailor_tab.locator('[data-kpi="collection"], [data-kpi="outstanding"]')).to_have_count(0)
     rework_before=int(tailor_tab.locator('[data-kpi="tailor-rework"]').inner_text())
+    for priority in (1,2,3,4):
+        expect(tailor_tab.locator(f'[data-dashboard-job-priority="{priority}"]')).to_have_attribute("href", f"/production?priority={priority}")
+    tailor_tab.locator('[data-dashboard-job-priority="4"]').click()
+    expect(tailor_tab).to_have_url(BASE + "/production?priority=4")
+    assert tailor_tab.goto(BASE + "/dashboard").status == 200
     tailor_tab.locator("[data-my-jobs-link]").click()
     expect(tailor_tab).to_have_url(BASE + "/production")
     row = tailor_tab.locator("tr[data-job-invoice]").filter(has_text=invoice)

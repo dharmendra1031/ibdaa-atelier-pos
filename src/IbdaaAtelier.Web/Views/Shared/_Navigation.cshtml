@@ -25,28 +25,16 @@
 @if(FreshProductService.CanViewOrderFollowup(Model)){<a class="workspace-nav-link @Active("Reports")" data-module="reports" asp-controller="Reports" asp-action="Index">@T("Reports","التقارير")</a>}
 @if(book){<a class="workspace-nav-link @Active("Pos","Booking")" data-module="pos" asp-controller="Pos" asp-action="Booking">@T("New Order","طلب جديد")</a>}
 @if(IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(Model)){<a class="workspace-nav-link @Active("AlterationBooking")" data-module="alteration-booking" asp-controller="AlterationBooking" asp-action="Index">@T("Alteration Booking (Draft)","حجز تعديل (مسودة)")</a>}
-@if(orders||payments||book||(register&&Model.Role!=FreshRole.Cashier)){
-<details class="workspace-nav-group task-nav-group" data-nav-group="orders" open="@(current=="Pos"&&action!="Booking")">
-<summary class="workspace-nav-link">@T("Orders","الطلبات")</summary>
-<div class="task-nav-children">
-@if(orders){<a class="workspace-nav-link @Active("Pos","Orders","Shipment","Receipt")" data-module="orders" asp-controller="Pos" asp-action="Orders">@T("All Orders","كل الطلبات")</a>}
+ @if(orders){<a class="workspace-nav-link @Active("Pos","Orders","Shipment","Receipt")" data-module="orders" asp-controller="Pos" asp-action="Orders">@T("All Orders","كل الطلبات")</a>}
 @if(payments){<a class="workspace-nav-link @Active("Pos","Payment")" data-module="payments" asp-controller="Pos" asp-action="Payment">@T("Receive Payment","استلام دفعة")</a>}
 @if(book){<a class="workspace-nav-link @Active("Pos","Index","Item")" data-module="sales-catalogue" asp-controller="Pos" asp-action="Index">@T("Sales Catalogue","كتالوج البيع")</a>}
 @if(register&&Model.Role!=FreshRole.Cashier){<a class="workspace-nav-link @Active("Pos","Register")" data-module="cash-register" asp-controller="Pos" asp-action="Register">@T("Cash Register","الصندوق النقدي")</a>}
-</div>
-</details>
-}
 @if(customers){<a class="workspace-nav-link @Active("Customers")" data-module="customers" asp-controller="Customers" asp-action="Index">@T("Customers","العملاء")</a>}
 @if(register&&Model.Role==FreshRole.Cashier){<a class="workspace-nav-link @Active("Pos","Register")" data-module="cash-register" asp-controller="Pos" asp-action="Register">@T("Cash Register","الصندوق النقدي")</a>}
 @if(Model.Role==FreshRole.Tailor&&jobs){<a class="workspace-nav-link @Active("JobCards")" data-module="production" asp-controller="JobCards" asp-action="Index">@(Model.Role==FreshRole.Tailor?T("My jobs","أعمالي"):T("Production & QC","الإنتاج والفحص"))</a>}
-@if(Model.Role!=FreshRole.Tailor&&(jobs||tailors)){
-<details class="workspace-nav-group task-nav-group" data-nav-group="production" open="@(current=="JobCards"||current=="Tailors")">
-<summary class="workspace-nav-link">@T("Tailoring","الخياطة")</summary>
-<div class="task-nav-children">
+@if(Model.Role!=FreshRole.Tailor){
 @if(jobs){<a class="workspace-nav-link @Active("JobCards")" data-module="production" asp-controller="JobCards" asp-action="Index">@(Model.Role==FreshRole.Tailor?T("My jobs","أعمالي"):T("Production & QC","الإنتاج والفحص"))</a>}
 @if(tailors){<a class="workspace-nav-link @Active("Tailors")" data-module="tailors" asp-controller="Tailors" asp-action="Index">@T("Tailors & Capacity","الخياطون والطاقة")</a>}
-</div>
-</details>
 }
 @if(FreshSupplierService.CanManage(Model)){<a class="workspace-nav-link @Active("Suppliers")" data-module="suppliers" asp-controller="Suppliers" asp-action="Index">@T("Suppliers","الموردون")</a>}
 @if(FreshPurchaseService.CanManage(Model)){<a class="workspace-nav-link @Active("Purchases")" data-module="purchases" asp-controller="Purchases" asp-action="Index">@T("Purchases","المشتريات")</a><a class="workspace-nav-link @Active("Purchases","Stock")" data-module="inventory" asp-controller="Purchases" asp-action="Stock">@T("Inventory","المخزون")</a>}
@@ -60,7 +48,7 @@
 <a class="workspace-nav-link @Active("Products","Measurements")" data-module="measurement-master" asp-controller="Products" asp-action="Measurements">@T("Measurement Master","دليل القياسات")</a>
 }
 @if(staff||settings||altSettings||altCapacity){
-<details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@(current=="Products"||current=="AlterationSettings"||current=="AlterationCapacity"||(current=="Auth"&&action=="Staff"))">
+<details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@((current=="Products"&&(action=="ShopProfile"||action=="DeliverySettings"))||current=="AlterationSettings"||current=="AlterationCapacity"||(current=="Auth"&&action=="Staff"))">
 <summary class="workspace-nav-link">@T("Settings","الإعدادات")</summary>
 <div class="task-nav-children">
 @if(staff){<a class="workspace-nav-link @Active("Auth","Staff")" data-module="staff" asp-controller="Auth" asp-action="Staff">@T("Users & Permissions","المستخدمون والصلاحيات")</a>}
