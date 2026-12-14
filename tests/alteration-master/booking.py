@@ -1,5 +1,5 @@
 """Independent alteration draft acceptance; no production or financial writes."""
-import os,json,re
+import os,json,re,uuid
 from playwright.sync_api import sync_playwright,expect
 
 BASE="https://127.0.0.1:5443"
@@ -7,6 +7,10 @@ with sync_playwright() as pw:
     browser=pw.chromium.launch()
     ctx=browser.new_context(ignore_https_errors=True,viewport={"width":390,"height":844})
     page=ctx.new_page()
+    page.set_default_timeout(10000)
+    page.set_default_navigation_timeout(15000)
+    ctx.set_default_timeout(15000)
+    print('ALT02: login and activate fixture service',flush=True)
     page.goto(BASE+"/login")
     page.locator("#UserName").fill("catalogue-owner")
     page.locator("#Password").fill(os.environ["IBDAA_CATALOGUE_CI_LOGIN"])
@@ -43,26 +47,42 @@ with sync_playwright() as pw:
     key=form.locator('input[name="requestKey"]').input_value()
     catalogue=json.loads(form.locator("[data-booking-options]").text_content())
     s=next(s for s in catalogue if s["name"]=="Dishdasha Sleeve Shortening")
+    print("ALT02: verify rejected price and required measurements",flush=True)
     bad=[dict(serviceId=s["id"],version=s["version"],quantity=1,price=1.000,garment="",instructions="",measurements=[dict(index=0,current=60,target=57)])]
-    response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0)
+    response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0,timeout=15000)
     assert response.status==400 and 'price' in response.text().lower(), (response.status,response.text())
     bad[0]["price"]=2.000
     bad[0]["measurements"]=[]
-    response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0)
+    response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0,timeout=15000)
     assert response.status==400 and "measurement" in response.text().lower(), (response.status,response.text())
-    with page.expect_request(lambda req: req.url==BASE+"/alteration-booking" and req.method=="POST") as posted, page.expect_response(lambda resp: resp.url==BASE+"/alteration-booking" and resp.request.method=="POST") as saved_response:
-        page.locator("[data-save-draft]").click()
+    # Verify persistence and idempotency without depending on frontend navigation.
+    # Use a separate request key; the real browser still submits its own draft below.
+    print("ALT02: valid native HTTP draft save",flush=True)
+    variable_service=next(x for x in catalogue if x["name"]=="CI independent repair")
+    valid=[dict(serviceId=s["id"],version=s["version"],quantity=1,price=2,garment="Black garment",instructions="Shorten both sleeves",measurements=[dict(index=0,current=60,target=57)]),
+        dict(serviceId=variable_service["id"],version=variable_service["version"],quantity=1,price=3,garment="",instructions="Repair seam",measurements=[])]
+    direct=dict(__RequestVerificationToken=token,requestKey=str(uuid.uuid4()),customer="CI native alteration customer",mobile="+96555501234",payload=json.dumps(valid))
+    saved_direct=ctx.request.post(BASE+"/alteration-booking",form=direct,max_redirects=0,timeout=15000)
+    assert saved_direct.status==302,(saved_direct.status,saved_direct.text()[:1500])
+    location=saved_direct.headers["location"]
+    assert re.fullmatch(r"/alteration-booking/draft\?id=\d+",location),location
+    print("ALT02: native HTTP replay",flush=True)
+    replay=ctx.request.post(BASE+"/alteration-booking",form=direct,max_redirects=0,timeout=15000)
+    assert replay.status==302 and replay.headers.get("location")==location,(replay.status,replay.text()[:1500])
+    detail=ctx.request.get(BASE+location,timeout=15000)
+    assert detail.status==200 and "5.000 KWD" in detail.text(),(detail.status,detail.text()[:1500])
+    print("PASS: native draft persistence and identical-request replay",flush=True)
+    print("ALT02: real browser form submit",flush=True)
+    with page.expect_response(lambda resp: resp.url==BASE+"/alteration-booking" and resp.request.method=="POST",timeout=15000) as saved_response:
+        page.locator("[data-save-draft]").click(timeout=10000)
     result=saved_response.value
     assert result.status==200, f"Valid draft save HTTP {result.status}: {result.text()[:1500]}"
     contract=result.json()
     assert contract.get("saved") is True and isinstance(contract.get("destination"),str),contract
-    expect(page).to_have_url(re.compile(BASE+r"/alteration-booking/draft\?id=\d+"))
+    expect(page).to_have_url(re.compile(BASE+r"/alteration-booking/draft\?id=\d+"),timeout=15000)
     saved=page.url
-    raw=posted.value.post_data_buffer
-    content_type=posted.value.headers["content-type"]
-    replay=ctx.request.post(BASE+"/alteration-booking",data=raw,headers={"Content-Type":content_type},max_redirects=0)
-    assert replay.status==302,replay.status
-    assert replay.headers["location"]==saved.removeprefix(BASE),replay.headers["location"]
+    assert saved!=BASE+location,"Browser unexpectedly reused the separate native request"
+    print("ALT02: saved browser draft and historical snapshot checks",flush=True)
     expect(page.locator("[data-saved-total]")).to_have_text("5.000 KWD")
     expect(page.locator("[data-saved-alteration-line]")).to_have_count(2)
     expect(page.locator("[data-saved-measurement]")).to_contain_text("57")

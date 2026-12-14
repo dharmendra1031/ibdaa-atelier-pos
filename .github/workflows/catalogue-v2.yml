@@ -124,7 +124,7 @@ jobs:
           done
           curl -kfsS https://127.0.0.1:5443/login >/dev/null
           python tests/alteration-master/browser.py
-          python tests/alteration-master/booking.py || { tail -n 100 "$work/app.log"; exit 1; }
+          timeout --kill-after=10s 120s python -u tests/alteration-master/booking.py || { tail -n 120 "$work/app.log"; exit 1; }
           python tests/catalogue-v2/browser.py
           if [[ -n "$ORIGINAL_RUN_ID" ]]; then python tests/fresh-images/gallery_v2.py; fi
           # Stop writes before taking the paired database/image snapshot. Never use a live database.
