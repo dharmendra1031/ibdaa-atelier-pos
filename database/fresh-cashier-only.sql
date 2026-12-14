@@ -753,13 +753,20 @@ BEGIN
    SELECT @shopMask=WorkingDaysMask,@shopJson=SettingsJson FROM dbo.ShopSettings WHERE SettingsId=1;
    DECLARE @open bit=CASE WHEN (@shopMask&@daybit)<>0 AND JSON_VALUE(@shopJson,''$.calendarConfirmed'')=''true''
     AND NOT EXISTS(SELECT 1 FROM OPENJSON(COALESCE(JSON_QUERY(@shopJson,''$.holidays''),N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@viewDate) THEN 1 ELSE 0 END;
-   DECLARE @pool TABLE(id int PRIMARY KEY,capacity int NOT NULL,booked int NOT NULL,available int NOT NULL);
+   DECLARE @pool TABLE(id int PRIMARY KEY,capacity int NOT NULL,booked int NOT NULL,available int NOT NULL,dayStatus varchar(24) NOT NULL);
    INSERT @pool
-   SELECT u.UserId,v.cap,b.used,CASE WHEN v.cap>b.used THEN v.cap-b.used ELSE 0 END
+   SELECT u.UserId,v.cap,b.used,CASE WHEN v.cap>b.used THEN v.cap-b.used ELSE 0 END,
+     CASE WHEN v.cap>0 AND b.used>=v.cap THEN ''full'' WHEN v.cap>0 THEN ''available'' ELSE d.dayStatus END
    FROM dbo.Users u
-   CROSS APPLY(SELECT CASE WHEN @open=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 AND (u.WeeklyOffMask&@daybit)=0
-    AND (u.LeaveJson IS NULL OR (LEFT(LTRIM(u.LeaveJson),1)=''['' AND NOT EXISTS(SELECT 1 FROM OPENJSON(u.LeaveJson) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10 OR TRY_CONVERT(date,[value],23)=@viewDate)))
-    THEN CONVERT(int,u.DailyWorkMinutes) ELSE 0 END AS cap) v
+   CROSS APPLY(SELECT CASE
+    WHEN @open=0 THEN ''shop-closed''
+    WHEN (u.PermissionMask&24576)<>24576 THEN ''not-eligible''
+    WHEN ISNULL(u.DailyWorkMinutes,0)<=0 THEN ''not-configured''
+    WHEN u.LeaveJson IS NOT NULL AND (LEFT(LTRIM(u.LeaveJson),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(u.LeaveJson) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)) THEN ''calendar-invalid''
+    WHEN (u.WeeklyOffMask&@daybit)<>0 THEN ''weekly-off''
+    WHEN EXISTS(SELECT 1 FROM OPENJSON(COALESCE(u.LeaveJson,N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@viewDate) THEN ''leave''
+    ELSE ''working'' END AS dayStatus) d
+   CROSS APPLY(SELECT CASE WHEN d.dayStatus=''working'' THEN CONVERT(int,u.DailyWorkMinutes) ELSE 0 END AS cap) v
    CROSS APPLY(SELECT COALESCE(SUM(CONVERT(int,r.ReservedMinutes)),0) AS used FROM dbo.ProductionReservations r WHERE r.TailorId=u.UserId AND r.WorkDate=@viewDate AND r.Status IN(1,2)) b
    WHERE u.Role=5 AND u.IsActive=1;
    SELECT @viewDate,@open,COALESCE(SUM(capacity),0),COALESCE(SUM(booked),0),COALESCE(SUM(available),0) FROM @pool;
@@ -770,6 +777,10 @@ BEGIN
    LEFT JOIN (dbo.TailorSkills s JOIN @pool p ON p.id=s.TailorId AND s.IsActive=1) ON s.CategoryId=c.CategoryId
    WHERE c.IsActive=1
    GROUP BY c.CategoryId,c.Name,c.NameAr ORDER BY c.CategoryId;
+   -- Detail and totals use the same in-memory daily pool. No second scheduling calculation.
+   SELECT u.UserId,u.EmployeeCode,u.Name,u.NameAr,p.capacity,p.booked,p.available,p.dayStatus,
+    (SELECT COUNT(*) FROM dbo.TailorSkills s JOIN dbo.Categories c ON c.CategoryId=s.CategoryId AND c.IsActive=1 WHERE s.TailorId=u.UserId AND s.IsActive=1)
+   FROM @pool p JOIN dbo.Users u ON u.UserId=p.id ORDER BY u.Name,u.UserId;
    RETURN;
  END;
  DECLARE @rv binary(8),@oldDaily smallint,@oldOff tinyint,@oldLeave nvarchar(max);

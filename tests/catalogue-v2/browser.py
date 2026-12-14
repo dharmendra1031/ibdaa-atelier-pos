@@ -1045,8 +1045,12 @@ with sync_playwright() as pw:
 
     print("PASS: assigned Tailor browser stages, Cashier QC and physical handover recording")
 
-    goto("/tailors")
+    goto("/tailors?date=2099-01-03")
+    expect(page.locator("[data-individual-capacity]")).to_be_visible()
+    assert page.locator("[data-tailor-day]").count()>0
     page.locator('tr[data-tailor="CI-BR-USER"]').get_by_role("link",name="Manage",exact=True).click()
+    expect(page.locator("#capacity-date")).to_have_value("2099-01-03")
+    expect(page.locator("form[data-tailor-calendar] input[name=date]")).to_have_value("2099-01-03")
     form=page.locator("form[data-tailor-calendar]")
     original_leave=form.locator('textarea[name="leave"]').input_value()
     form.locator("#add-leave").click()
@@ -1070,6 +1074,7 @@ with sync_playwright() as pw:
     skill.locator('input[type=number]').fill("45")
     with page.expect_navigation(wait_until="domcontentloaded"):
         form.get_by_role("button",name="Save tailor configuration",exact=True).click()
+    expect(page.locator("#capacity-date")).to_have_value("2099-01-03")
     expect(page.locator('input[name="hours"]')).to_have_value("8")
     expect(page.locator('input[name="extraMinutes"]')).to_have_value("15")
     expect(page.locator("[data-skill]").filter(has_text="Browser Category Edited").locator('input[type=checkbox]')).to_be_checked()

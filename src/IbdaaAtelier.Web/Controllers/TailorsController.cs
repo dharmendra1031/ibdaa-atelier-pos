@@ -26,11 +26,11 @@ public sealed class TailorsController(FreshProductService products):Controller
     }
 
     [HttpPost("/tailors/save-calendar"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveCalendar(int id,string expected,short? daily,int[] weeklyOff,string? leave,CancellationToken ct,int? hours=null,int? extraMinutes=null,FreshTailorSkillEdit[]? skills=null)
+    public async Task<IActionResult> SaveCalendar(int id,string expected,short? daily,int[] weeklyOff,string? leave,CancellationToken ct,int? hours=null,int? extraMinutes=null,FreshTailorSkillEdit[]? skills=null,DateOnly? date=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageTailors(actor))return StatusCode(403);
-        if(!ModelState.IsValid||id<=0||weeklyOff is null||weeklyOff.Length>6||weeklyOff.Any(x=>x<0||x>6)||weeklyOff.Distinct().Count()!=weeklyOff.Length)return BadRequest();
+        if(!ModelState.IsValid||id<=0||(date.HasValue&&(date.Value.Year<2000||date.Value.Year>2100))||weeklyOff is null||weeklyOff.Length>6||weeklyOff.Any(x=>x<0||x>6)||weeklyOff.Distinct().Count()!=weeklyOff.Length)return BadRequest();
         try
         {
             if(hours.HasValue||extraMinutes.HasValue)
@@ -41,7 +41,7 @@ public sealed class TailorsController(FreshProductService products):Controller
                 await products.TailorMasterAsync(actor,3,id,expected,daily,(byte)weeklyOff.Sum(x=>1<<x),leave??"",null,null,null,ct,skills:skills??[]);
             }
             else await products.TailorMasterAsync(actor,1,id,expected,daily,(byte)weeklyOff.Sum(x=>1<<x),leave??"",null,null,null,ct);
-            return RedirectToAction(nameof(Index),new{id});
+            return RedirectToAction(nameof(Index),new{id,date});
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

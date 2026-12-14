@@ -828,6 +828,13 @@ Check(beforeCapacity.Capacity==30&&beforeCapacity.Booked==0&&beforeCapacity.Avai
 var capBooking=await pos.BookWalkInAsync(actor,capacityKey,gccIds["KW"],capacityCart,ct,confirmedQuote:capacityQuote.Quote);
 var afterCapacity=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,freeDay))!.Capacity.Categories.Single(x=>x.Id==capacityCategory);
 Check(afterCapacity.Capacity==30&&afterCapacity.Booked==30&&afterCapacity.Available==0&&afterCapacity.CategoryBooked==30,"Confirmed booking updates category capacity");
+var dailyPool=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,freeDay))!.Capacity;
+var individual=dailyPool.Tailors.Single(x=>x.Id==slowTailorId);
+Check(individual.Capacity==30&&individual.Booked==30&&individual.Available==0&&individual.Status=="full","Individual tailor capacity reflects confirmed booking");
+Check(dailyPool.Tailors.Sum(x=>x.Capacity)==dailyPool.Capacity&&dailyPool.Tailors.Sum(x=>x.Booked)==dailyPool.Booked&&dailyPool.Tailors.Sum(x=>x.Available)==dailyPool.Available,"Individual capacity reconciles with daily totals");
+var leavePool=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,leaveDate))!.Capacity;
+var onLeave=leavePool.Tailors.Single(x=>x.Id==slowTailorId);
+Check(onLeave.Capacity==0&&onLeave.Available==0&&onLeave.Status=="leave","Individual leave day correctly has no available capacity");
 var leaveCapacity=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,leaveDate))!.Capacity.Categories.Single(x=>x.Id==capacityCategory);
 Check(leaveCapacity.Capacity==0&&leaveCapacity.Booked==0,"Leave day has zero category capacity");
 slowSetup=(await pos.TailorMasterAsync(actor,0,slowTailorId,null,null,null,null,null,null,null,ct))!.Selected!;

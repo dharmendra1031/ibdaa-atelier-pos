@@ -5,6 +5,15 @@
     ViewData["Title"]=ar?"الخياطون":"Tailors";
     string T(string en,string arabic)=>ar?arabic:en;
     var capacity=Model.Capacity;
+    string Status(string status)=>status switch{
+        "available"=>T("Available","متاح"),"full"=>T("Fully reserved","محجوز بالكامل"),
+        "leave"=>T("On leave","في إجازة"),"weekly-off"=>T("Weekly off","إجازة أسبوعية"),
+        "shop-closed"=>T("Shop closed / unconfirmed","المتجر مغلق أو غير مؤكد"),
+        "not-eligible"=>T("Production permissions missing","صلاحيات الإنتاج غير مكتملة"),
+        "not-configured"=>T("Hours not configured","ساعات العمل غير محددة"),
+        _=>T("Calendar needs review","التقويم يحتاج مراجعة")};
+    string Hours(int minutes)=>$"{minutes/60}:{minutes%60:00}";
+    var dateValue=capacity.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
     var days=ar?new[]{"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"}:new[]{"Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"};
 }
 <section class="card p-3">
@@ -18,27 +27,45 @@
 <div><label for="capacity-date">@T("Date","التاريخ")</label><input type="date" id="capacity-date" name="date" class="form-control" value="@capacity.Date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)" min="2000-01-01" max="2100-12-31" required/></div>
 <button class="btn btn-outline-primary">@T("View capacity","عرض الطاقة")</button></form>
 <p>@(capacity.Open?T("Working day","يوم عمل"):T("Shop closed or calendar unconfirmed","المتجر مغلق أو التقويم غير مؤكد"))</p>
+<p class="small text-secondary">@T("Planned daily capacity, not a live clock or remaining work estimate. New tailoring reservations start from tomorrow.","الطاقة اليومية المخططة وليست الوقت المتبقي الفعلي. تبدأ حجوزات التفصيل الجديدة من الغد.")</p>
 <div class="fresh-kpi-grid mb-3">
-<div class="fresh-kpi"><small>@T("Total working minutes","إجمالي دقائق العمل")</small><strong data-capacity-total="@capacity.Capacity">@capacity.Capacity</strong></div>
-<div class="fresh-kpi"><small>@T("Reserved minutes","الدقائق المحجوزة")</small><strong data-capacity-booked="@capacity.Booked">@capacity.Booked</strong></div>
-<div class="fresh-kpi"><small>@T("Available minutes","الدقائق المتاحة")</small><strong data-capacity-free="@capacity.Available">@capacity.Available</strong></div>
+<div class="fresh-kpi"><small>@T("Total working minutes","إجمالي دقائق العمل")</small><strong data-capacity-total="@capacity.Capacity">@capacity.Capacity</strong><small dir="ltr">@Hours(capacity.Capacity) h</small></div>
+<div class="fresh-kpi"><small>@T("Reserved minutes","الدقائق المحجوزة")</small><strong data-capacity-booked="@capacity.Booked">@capacity.Booked</strong><small dir="ltr">@Hours(capacity.Booked) h</small></div>
+<div class="fresh-kpi"><small>@T("Available minutes","الدقائق المتاحة")</small><strong data-capacity-free="@capacity.Available">@capacity.Available</strong><small dir="ltr">@Hours(capacity.Available) h</small></div>
 </div>
 @if(capacity.Open&&capacity.Capacity==0){<p class="small text-secondary">@T("No working tailor capacity for this date. Check active tailors, working hours, weekly days off and leave.","لا توجد طاقة عمل للخياطين في هذا التاريخ. راجع الخياطين النشطين وساعات العمل والإجازات.")</p>}
 else if(capacity.Open&&capacity.Available==0){<p class="small text-secondary">@T("All available working time is reserved for this date.","تم حجز كل وقت العمل المتاح لهذا التاريخ.")</p>}
+<h3 class="h6 mt-3">@T("Individual tailor capacity","طاقة كل خياط")</h3>
+@if(capacity.Tailors.Count==0){<p class="small text-secondary">@T("No active tailor details available. If tailors exist, check the installed database procedure version.","لا تتوفر تفاصيل خياطين نشطين. إذا كان هناك خياطون، تحقق من إصدار إجراء قاعدة البيانات.")</p>}
+else{
+<div class="row g-2 mb-3" data-individual-capacity>
+@foreach(var day in capacity.Tailors){
+var utilization=day.Capacity>0?(int)Math.Round(100m*day.Booked/day.Capacity):0;
+<div class="col-12 col-lg-6"><div class="border rounded p-3 h-100" data-tailor-day="@day.Id" data-day-status="@day.Status" data-day-capacity="@day.Capacity" data-day-booked="@day.Booked" data-day-free="@day.Available">
+<div class="d-flex flex-wrap justify-content-between gap-2"><strong>@(ar?day.NameAr??day.Name:day.Name)</strong><span class="small">@Status(day.Status)</span></div>
+<div class="small text-secondary">@T("Active category skills","مهارات الفئات النشطة"): @day.Skills</div>
+<div class="d-flex flex-wrap gap-3 my-2"><div>@T("Capacity","الطاقة"): <strong dir="ltr">@day.Capacity</strong></div><div>@T("Reserved","المحجوز"): <strong dir="ltr">@day.Booked</strong></div><div>@T("Free","المتاح"): <strong dir="ltr">@day.Available</strong></div></div>
+@if(day.Capacity>0){<div class="progress" role="progressbar" aria-label="@T("Reserved capacity","الطاقة المحجوزة")" aria-valuenow="@Math.Min(100,utilization)" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:@(Math.Min(100,utilization))%"></div></div><small dir="ltr">@utilization%</small>}
+@if(day.Booked>day.Capacity){<p class="text-danger small mb-1">@T("Reserved work exceeds configured capacity. Review existing jobs.","العمل المحجوز يتجاوز الطاقة المحددة. راجع الأعمال الحالية.")</p>}
+@if(day.Skills==0){<p class="small text-secondary mb-1">@T("No active category skills — not eligible for new tailoring orders.","لا توجد مهارات فئات نشطة — غير مؤهل لطلبات تفصيل جديدة.")</p>}
+<a asp-action="Index" asp-route-id="@day.Id" asp-route-date="@dateValue" class="btn btn-sm btn-outline-primary mt-2">@T("Manage configuration","إدارة الإعدادات")</a>
+</div></div>
+}
+</div>}
 <details class="mb-2"><summary>@T("Category capacity","طاقة الفئات")</summary><p class="small">@T("Category availability shares the same tailor time. Do not add category totals. Reserved time includes work from other categories; pieces are estimates only when skill times are configured.","تتشارك الفئات وقت الخياط نفسه؛ لا تجمع إجماليات الفئات. تشمل الحجوزات أعمال الفئات الأخرى؛ عدد القطع تقديري عند تحديد زمن المهارة.")</p>
 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>@T("Category","الفئة")</th><th>@T("Skilled tailors","الخياطون")</th><th>@T("Category booked (min)","حجز الفئة (دقيقة)")</th><th>@T("Shared booked / capacity (min)","الحجز المشترك / الطاقة")</th><th>@T("Available (min)","المتاح (دقيقة)")</th><th>@T("Estimated PCS","قطع تقديرية")</th></tr></thead><tbody>
 @foreach(var row in capacity.Categories){<tr data-capacity-category="@row.Id" data-capacity-total="@row.Capacity" data-capacity-booked="@row.Booked" data-capacity-free="@row.Available" data-category-booked="@row.CategoryBooked"><td>@(ar?row.NameAr:row.Name)</td><td>@row.Skilled</td><td>@row.CategoryBooked</td><td>@row.Booked / @row.Capacity</td><td>@row.Available</td><td>@(row.EstimatedPieces?.ToString(CultureInfo.InvariantCulture)??T("Product-based","حسب المنتج"))</td></tr>}
 </tbody></table></div></details></div>
 <div class="table-responsive"><table class="table table-sm">
 <thead><tr><th>@(ar?"الرمز":"Code")</th><th>@(ar?"الاسم":"Name")</th><th>@(ar?"الحالة":"Status")</th><th></th></tr></thead>
-<tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code" data-tailor-active="@(t.Active?"true":"false")"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
+<tbody>@foreach(var t in Model.Tailors){<tr data-tailor="@t.Code" data-tailor-active="@(t.Active?"true":"false")"><td>@t.Code</td><td>@(ar?t.NameAr??t.Name:t.Name)</td><td>@(t.Active?(ar?"نشط":"Active"):(ar?"معطل":"Disabled"))</td><td><a asp-action="Index" asp-route-id="@t.Id" asp-route-date="@dateValue">@(ar?"إدارة":"Manage")</a></td></tr>}</tbody>
 </table></div>
 @if(!Model.Tailors.Any()){<p class="text-secondary">@T("No tailors found. Add a tailor or ask the administrator.","لا يوجد خياطون. أضف خياطاً أو راجع المسؤول.")</p>}
 @if(Model.Selected is {} c){
 <h2 class="h5">@T("Working hours & skills","ساعات العمل والمهارات") — @(Model.Tailors.FirstOrDefault(x=>x.Id==c.Id)?.Name)</h2>
 @if(c.Active){
 <form method="post" asp-action="SaveCalendar" asp-antiforgery="true" data-tailor-calendar="true">
-<input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="expected" value="@c.Version"/>
+<input type="hidden" name="date" value="@dateValue"/><input type="hidden" name="id" value="@c.Id"/><input type="hidden" name="expected" value="@c.Version"/>
 <div class="d-flex gap-2 flex-wrap">
 <label>@T("Working hours per day","ساعات العمل يومياً")<input name="hours" class="form-control" type="number" min="0" max="24" value="@(c.Daily.HasValue?(c.Daily.Value/60).ToString(CultureInfo.InvariantCulture):"")" required/></label>
 <label>@T("Extra minutes","دقائق إضافية")<input name="extraMinutes" class="form-control" type="number" min="0" max="59" value="@(c.Daily.GetValueOrDefault()%60)" required/></label>
