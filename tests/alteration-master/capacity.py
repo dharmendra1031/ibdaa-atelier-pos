@@ -16,7 +16,8 @@ with sync_playwright() as pw:
     option=page.locator("#alt-tailor option").filter(has_text="CI-USER")
     id=option.get_attribute("value")
     page.locator("#alt-tailor").select_option(id)
-    page.get_by_role("button",name="Configure").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.get_by_role("button",name="Configure").click()
     form=page.locator("[data-alteration-capacity-form]")
     expect(form).to_be_visible()
     token=form.locator('input[name="__RequestVerificationToken"]').input_value()
@@ -27,7 +28,8 @@ with sync_playwright() as pw:
     form.locator('input[name="off"][value="4"]').check()
     page.locator("#alt-leave").fill("2027-01-01")
     skill.check()
-    page.locator("[data-save-alteration-capacity]").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-save-alteration-capacity]").click()
     expect(page).to_have_url(BASE+"/alteration-capacity?id="+id)
     expect(page.locator("#alt-daily")).to_have_value("90")
     expect(page.locator("#alt-leave")).to_have_value("2027-01-01")
