@@ -1,5 +1,13 @@
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
+-- Required session options for filtered reservation and native source indexes.
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
 IF DB_NAME() COLLATE Latin1_General_100_BIN2 <> N'IbdaaCatalogueV2_CI' THROW 53900,'Wrong source database',1;
 -- Structural acceptance only. Do not create a confirmed business order in this fixture.
 -- Use an isolated rolled-back transaction to prove the native source FK and shared ledger.
