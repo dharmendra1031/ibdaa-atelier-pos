@@ -1316,7 +1316,42 @@ var balanceCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBooking
 var balanceQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],balanceCart,ct,preview:true);
 Check(balanceQuote.LineDates!.Length==2&&balanceQuote.LineDates[0].TailorId==balanceTailors[0]&&balanceQuote.LineDates[1].TailorId==balanceTailors[1],"Same finish day balances prior cart workload across eligible tailors");
 
- // New assignment uses product minutes rather than the previous tailor's override.
+ // Admin-controlled delivery policy: exercise real settings writes, POS preview and stale quote rejection.
+var policySettings=(await pos.DeliverySettingsAsync(actor,0,null,null,null,null,null,null,ct))!;
+var policyKw=policySettings.Countries.Single(x=>x.Code=="KW");
+var policySa=policySettings.Countries.Single(x=>x.Code=="SA");
+var policyKey=Guid.NewGuid();
+var oldPolicyQuote=await pos.BookWalkInAsync(actor,policyKey,gccIds["KW"],balanceCart,ct,preview:true);
+var policyToday=DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
+try
+{
+    await Reject<UnauthorizedAccessException>(()=>pos.DeliverySettingsAsync(cashier,1,policyKw.Id,policyKw.Version,12,policyKw.Shipping,null,null,ct),"Cashier cannot change delivery policy");
+    await pos.DeliverySettingsAsync(actor,1,policyKw.Id,policyKw.Version,12,policyKw.Shipping,null,null,ct);
+    await pos.DeliverySettingsAsync(actor,1,policySa.Id,policySa.Version,16,policySa.Shipping,null,null,ct);
+    await Reject<FreshProductConflictException>(()=>pos.DeliverySettingsAsync(actor,1,policyKw.Id,policyKw.Version,13,policyKw.Shipping,null,null,ct),"Stale delivery policy update rejected");
+    var updatedPolicyKw=await pos.BookWalkInAsync(actor,policyKey,gccIds["KW"],balanceCart,ct,preview:true);
+    var updatedPolicySa=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],balanceCart,ct,channel:3,fulfillment:2,preview:true,scheduleOnly:true);
+    Check(updatedPolicyKw.DeliveryDate==policyToday.AddDays(12)&&updatedPolicySa.DeliveryDate==policyToday.AddDays(16),"New POS previews use saved independent country delivery days");
+    await Reject<FreshBookingQuoteException>(()=>pos.BookWalkInAsync(actor,policyKey,gccIds["KW"],balanceCart,ct,confirmedQuote:oldPolicyQuote.Quote),"Changed delivery policy requires fresh quote confirmation");
+    await using var policyDb=new SqlConnection(bootstrap);await policyDb.OpenAsync(ct);
+    await using var policyCmd=new SqlCommand("SELECT COUNT(*) FROM dbo.Orders o JOIN dbo.OrderItems i ON i.OrderId=o.OrderId WHERE (o.OrderId=@home AND (o.DeliveryDate<>@homeDate OR i.DeliveryDate<>@homeDate)) OR (o.OrderId=@web AND (o.DeliveryDate<>@webDate OR i.DeliveryDate<>@webDate));",policyDb);
+    policyCmd.Parameters.AddWithValue("@home",homeOrder.Id);policyCmd.Parameters.AddWithValue("@web",webOrder.Id);
+    policyCmd.Parameters.Add("@homeDate",System.Data.SqlDbType.Date).Value=homeQuote.DeliveryDate.ToDateTime(TimeOnly.MinValue);
+    policyCmd.Parameters.Add("@webDate",System.Data.SqlDbType.Date).Value=webQuote.DeliveryDate.ToDateTime(TimeOnly.MinValue);
+    Check(Convert.ToInt32(await policyCmd.ExecuteScalarAsync(ct))==0,"Delivery settings changes preserve previously confirmed order and item dates");
+}
+finally
+{
+    var restorePolicy=(await pos.DeliverySettingsAsync(actor,0,null,null,null,null,null,null,ct))!;
+    foreach(var original in new[]{policyKw,policySa})
+    {
+        var current=restorePolicy.Countries.Single(x=>x.Id==original.Id);
+        if(current.Days!=original.Days)
+            await pos.DeliverySettingsAsync(actor,1,current.Id,current.Version,original.Days,original.Shipping,null,null,ct);
+    }
+}
+
+// New assignment uses product minutes rather than the previous tailor's override.
 var balanceFirstSetup=(await pos.TailorMasterAsync(actor,0,balanceTailors[0],null,null,null,null,null,null,null,ct))!.Selected!;
 await pos.TailorMasterAsync(actor,2,balanceTailors[0],balanceFirstSetup.Version,null,null,null,balanceCategory,30,true,ct);
 var reassignmentStandardCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(balanceProduct1,1,null,null,balancePrice1,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
