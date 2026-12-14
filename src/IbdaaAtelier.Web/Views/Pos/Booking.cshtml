@@ -6,11 +6,9 @@
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-import-pdf="@Url.Action("ImportWebsitePdf")">
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
-<div id="pos-catalogue-mode" class="fresh-category-buttons fresh-catalogue-modes" role="group" aria-label="@(ar?"نوع الكتالوج":"Catalogue type")">
-<button type="button" data-mode="all" class="btn btn-outline-primary" aria-pressed="true">@(ar?"الكل":"All")</button>
-<button type="button" data-mode="products" class="btn btn-outline-primary" aria-pressed="false">@(ar?"المنتجات":"Products")</button>
-<button type="button" data-mode="services" class="btn btn-outline-primary" aria-pressed="false">@(ar?"التعديلات والخدمات":"Alterations & services")</button>
-</div>
+@if(actor is {} alterationActor && IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(alterationActor)){
+<div class="mb-2"><a asp-controller="AlterationBooking" asp-action="Index" class="btn btn-outline-primary">@(ar?"حجز تعديل (مسودة)":"Alteration Booking (Draft)")</a></div>
+}
 <label for="product-search" class="visually-hidden">@(ar?"بحث عن المنتج":"Product search")</label>
 <div class="fresh-pos-search-row">
 <div class="input-group"><input id="product-search" type="search" class="form-control" maxlength="100" autocomplete="off" placeholder="@(ar?"اسم المنتج أو الرمز":"Product name or code")"/><button type="button" id="find-product" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>

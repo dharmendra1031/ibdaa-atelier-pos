@@ -48,12 +48,12 @@
 }
 @if(FreshSupplierService.CanManage(Model)){<a class="workspace-nav-link @Active("Suppliers")" data-module="suppliers" asp-controller="Suppliers" asp-action="Index">@T("Suppliers","الموردون")</a>}
 @if(FreshPurchaseService.CanManage(Model)){<a class="workspace-nav-link @Active("Purchases")" data-module="purchases" asp-controller="Purchases" asp-action="Index">@T("Purchases","المشتريات")</a><a class="workspace-nav-link @Active("Purchases","Stock")" data-module="inventory" asp-controller="Purchases" asp-action="Stock">@T("Inventory","المخزون")</a>}
+@if(IbdaaAtelier.Web.Data.Alteration.AlterationService.CanManage(Model)){<a class="workspace-nav-link @Active("Alteration")" data-module="alteration-master" asp-controller="Alteration" asp-action="Index">@T("Alteration Master","دليل خدمات التعديل")</a>}
 @if(catalogue){
 <a class="workspace-nav-link @Active("MaterialCategories")" data-module="material-categories" asp-controller="MaterialCategories" asp-action="Index">@T("Material Categories","فئات المواد")</a>
 <a class="workspace-nav-link @Active("Materials")" data-module="materials" asp-controller="Materials" asp-action="Index">@T("Materials","المواد")</a>
 <a class="workspace-nav-link @Active("Units")" data-module="units" asp-controller="Units" asp-action="Index">@T("Units","الوحدات")</a>
 <a class="workspace-nav-link @Active("Products","Index","Create","Edit")" data-module="products" asp-controller="Products" asp-action="Index">@T("Products","المنتجات")</a>
-@if(IbdaaAtelier.Web.Data.Alteration.AlterationService.CanManage(Model)){<a class="workspace-nav-link @Active("Alteration")" data-module="alteration-master" asp-controller="Alteration" asp-action="Index">@T("Alteration Master","دليل خدمات التعديل")</a>}
 <a class="workspace-nav-link @Active("Products","Categories","CreateCategory","EditCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>
 <a class="workspace-nav-link @Active("Products","Measurements")" data-module="measurement-master" asp-controller="Products" asp-action="Measurements">@T("Measurement Master","دليل القياسات")</a>
 }

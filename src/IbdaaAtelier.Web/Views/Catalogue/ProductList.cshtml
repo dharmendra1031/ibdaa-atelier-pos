@@ -18,7 +18,6 @@
             <option value="">@(ar?"جميع الأنواع":"All types")</option>
             <option value="1" selected="@(type=="1")">@(ar?"جاهز":"Ready-made")</option>
             <option value="2" selected="@(type=="2")">@(ar?"تفصيل":"Made-to-measure")</option>
-            <option value="3" selected="@(type=="3")">@(ar?"تعديل":"Alteration")</option>
         </select>
         <select name="active" class="form-select w-auto" aria-label="@(ar?"الحالة":"Status")">
             <option value="">@(ar?"كل الحالات":"All statuses")</option>
@@ -33,7 +32,7 @@
         @foreach(var item in Model.Rows)
         {
             <tr><td>@item.Code</td><td>@(ar?item.NameAr:item.Name)</td><td>@item.Category</td>
-                <td>@(item.Type==1?(ar?"جاهز":"Ready-made"):item.Type==2?(ar?"تفصيل":"Made-to-measure"):(ar?"تعديل":"Alteration"))</td><td dir="ltr">@((item.Discount??item.Price).ToString("0.000",CultureInfo.InvariantCulture))</td>
+                <td>@(item.Type==1?(ar?"جاهز":"Ready-made"):(ar?"تفصيل":"Made-to-measure"))</td><td dir="ltr">@((item.Discount??item.Price).ToString("0.000",CultureInfo.InvariantCulture))</td>
                 <td>@(item.IsActive?(ar?"نشط":"Active"):(ar?"غير نشط":"Inactive"))</td>
                 <td><a class="btn btn-sm btn-outline-primary" href="/products/edit?id=@item.Id">@(ar?"تعديل":"Edit")</a></td></tr>
         }

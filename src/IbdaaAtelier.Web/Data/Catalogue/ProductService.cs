@@ -30,7 +30,7 @@ public sealed class ProductService
         byte? type,bool? active,CancellationToken ct)
     {
         search=search?.Trim()??"";
-        if(search.Length>100||before is <=0||categoryId is <=0||type is <1 or >3)
+        if(search.Length>100||before is <=0||categoryId is <=0||type is <1 or >2)
             throw new ArgumentException("Invalid search.");
         await using var conn=new SqlConnection(connectionString);
         await conn.OpenAsync(ct);
@@ -40,7 +40,7 @@ public sealed class ProductService
             SELECT TOP(26) p.ProductId,p.CategoryId,c.Name,p.ProductCode,p.Name,p.NameAr,p.ProductType,
                            p.RegularPrice,p.DiscountPrice,p.IsActive
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
-            WHERE p.ProductType IN(1,2,3) AND (@before IS NULL OR p.ProductId<@before)
+            WHERE p.ProductType IN(1,2) AND (@before IS NULL OR p.ProductId<@before)
               AND (@category IS NULL OR p.CategoryId=@category)
               AND (@type IS NULL OR p.ProductType=@type)
               AND (@active IS NULL OR p.IsActive=@active)
@@ -71,7 +71,7 @@ public sealed class ProductService
         await CatalogueSql.AuthorizeAsync(conn,tx,actor,ct);
         await using var cmd=new SqlCommand("""
             SELECT RowVersion,CategoryId,ProductCode,Name,NameAr,Description,DescriptionAr,ProductType,RegularPrice,DiscountPrice,
-                   ProductionMinutes,RequireSize,RequireColour,IsActive FROM dbo.Products WHERE ProductId=@id AND ProductType IN(1,2,3);
+                   ProductionMinutes,RequireSize,RequireColour,IsActive FROM dbo.Products WHERE ProductId=@id AND ProductType IN(1,2);
             SELECT s.SizeId,s.Name,s.NameAr,ps.DisplayOrder,ps.IsActive
             FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId WHERE ps.ProductId=@id
             ORDER BY ps.DisplayOrder,s.SizeId;
@@ -141,7 +141,7 @@ public sealed class ProductService
                 UPDATE dbo.Products SET CategoryId=@category,Name=@name,NameAr=@ar,Description=@description,
                     DescriptionAr=@descriptionAr,ProductType=@type,RegularPrice=@price,DiscountPrice=@discount,
                     ProductionMinutes=@minutes,RequireSize=@size,RequireColour=@colour,IsActive=@active
-                OUTPUT INSERTED.ProductId WHERE ProductId=@id AND RowVersion=@version AND ProductCode=@code AND ((ProductType=1 AND @type=1) OR (ProductType IN(2,3) AND @type IN(2,3)));
+                OUTPUT INSERTED.ProductId WHERE ProductId=@id AND RowVersion=@version AND ProductCode=@code AND ProductType=@type AND @type IN(1,2);
                 """:"""
                 INSERT dbo.Products(CategoryId,ProductCode,Name,NameAr,Description,DescriptionAr,ProductType,RegularPrice,DiscountPrice,
                     ProductionMinutes,RequireSize,RequireColour,IsActive)
@@ -307,7 +307,7 @@ public sealed class ProductService
         CatalogueSql.Required(f.Code,30);CatalogueSql.Required(f.Name,200);CatalogueSql.Required(f.NameAr,200);
         if(f.Code.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-'&&c!='_')||
             f.Id is <=0||(f.Id.HasValue?f.Version?.Length!=8:f.Version is not null)||
-            f.CategoryId<=0||f.Type is <1 or >3||!ValidMoney(f.Price)||
+            f.CategoryId<=0||f.Type is <1 or >2||!ValidMoney(f.Price)||
             (f.Discount is decimal discount&&(!ValidMoney(discount)||discount>=f.Price))||
             f.Description?.Length>20000||f.DescriptionAr?.Length>20000||
             (f.Type==1?f.ProductionMinutes.HasValue:(f.ProductionMinutes is <=0||(f.IsActive&&!f.ProductionMinutes.HasValue)))||
@@ -316,8 +316,6 @@ public sealed class ProductService
             throw new ArgumentException("Invalid product configuration.");
         if(f.Type==1&&(f.Measurements.Any(x=>x.IsActive)||f.Chart.Count!=0))
             throw new ArgumentException("Ready-made products do not require tailoring measurements or a production size chart.");
-        if(f.Type==3&&(f.RequireSize||f.RequireColour||f.Sizes.Any(x=>x.IsActive)||f.Colours.Any(x=>x.IsActive)))
-            throw new ArgumentException("Alterations do not use standard size or colour selection.");
         if(f.IsActive&&((f.RequireSize&&!f.Sizes.Any(x=>x.IsActive))||(f.RequireColour&&!f.Colours.Any(x=>x.IsActive))))
             throw new ArgumentException("Required option is unavailable.");
         foreach(var (items,colour) in new[]{(f.Sizes,false),(f.Colours,true)})

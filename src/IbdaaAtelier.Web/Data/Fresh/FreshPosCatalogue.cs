@@ -28,7 +28,7 @@ public sealed partial class FreshProductService
     public async Task<IReadOnlyList<FreshPosProduct>> PosSearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct,int? categoryId=null,string? mode=null)
     {
         search=search?.Trim()??"";
-        if(search.Length>100||before is <=0||categoryId is <=0||mode is not (null or "all" or "products" or "services"))throw new ArgumentException("Invalid search");
+        if(search.Length>100||before is <=0||categoryId is <=0||mode is not (null or "all" or "products"))throw new ArgumentException("Invalid search");
         var pattern="%"+search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
@@ -37,12 +37,11 @@ public sealed partial class FreshProductService
             SELECT TOP(36) p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,COALESCE(p.DiscountPrice,p.RegularPrice),p.CategoryId,c.Name,c.NameAr,img.ImageId
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
             OUTER APPLY(SELECT TOP(1) ImageId FROM dbo.ProductImages WHERE ProductId=p.ProductId AND IsActive=1 ORDER BY IsPrimary DESC,DisplayOrder,ImageId) img
-            WHERE p.IsActive=1 AND c.IsActive=1 AND (p.ProductType IN(2,3) OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND (@before IS NULL OR p.ProductId<@before) AND (@category IS NULL OR p.CategoryId=@category)
-              AND (@mode='all' OR (@mode='products' AND p.ProductType IN(1,2)) OR (@mode='services' AND p.ProductType=3))
+            WHERE p.IsActive=1 AND c.IsActive=1 AND (p.ProductType=2 OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND (@before IS NULL OR p.ProductId<@before) AND (@category IS NULL OR p.CategoryId=@category)
               AND (p.ProductCode LIKE @pattern ESCAPE '~' OR p.Name LIKE @pattern ESCAPE '~' OR p.NameAr LIKE @pattern ESCAPE '~')
             ORDER BY p.ProductId DESC;
             """,conn,tx);
-        Id(cmd,"@before",before);Id(cmd,"@category",categoryId);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,202).Value=pattern;cmd.Parameters.Add("@mode",SqlDbType.VarChar,8).Value=mode??"all";
+        Id(cmd,"@before",before);Id(cmd,"@category",categoryId);cmd.Parameters.Add("@pattern",SqlDbType.NVarChar,202).Value=pattern;
         var list=new List<FreshPosProduct>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))list.Add(PosRow(rd) with {CategoryId=rd.GetInt32(6),Category=rd.GetString(7),CategoryAr=rd.GetString(8),ImageId=rd.IsDBNull(9)?null:rd.GetInt32(9)});
         await tx.CommitAsync(ct);return list;
@@ -51,7 +50,7 @@ public sealed partial class FreshProductService
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);await CheckPos(conn,tx,actor,ct);
-        await using var cmd=new SqlCommand("SELECT c.CategoryId,c.Name,c.NameAr,CAST(CASE WHEN MIN(CASE WHEN p.ProductType=3 THEN 2 ELSE 1 END)<>MAX(CASE WHEN p.ProductType=3 THEN 2 ELSE 1 END) THEN 3 ELSE MIN(CASE WHEN p.ProductType=3 THEN 2 ELSE 1 END) END AS tinyint) FROM dbo.Categories c JOIN dbo.Products p ON p.CategoryId=c.CategoryId AND p.IsActive=1 AND (p.ProductType IN(2,3) OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) WHERE c.IsActive=1 GROUP BY c.CategoryId,c.Name,c.NameAr ORDER BY c.Name,c.CategoryId",conn,tx);
+        await using var cmd=new SqlCommand("SELECT c.CategoryId,c.Name,c.NameAr,CAST(1 AS tinyint) FROM dbo.Categories c JOIN dbo.Products p ON p.CategoryId=c.CategoryId AND p.IsActive=1 AND (p.ProductType=2 OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) WHERE c.IsActive=1 GROUP BY c.CategoryId,c.Name,c.NameAr ORDER BY c.Name,c.CategoryId",conn,tx);
         var rows=new List<FreshPosCategory>();
         await using(var rd=await cmd.ExecuteReaderAsync(ct))while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3)));
         await tx.CommitAsync(ct);return rows;
@@ -60,7 +59,7 @@ public sealed partial class FreshProductService
     {
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);await CheckPos(conn,tx,actor,ct);
-        await using var cmd=new SqlCommand("SELECT i.ImageId,i.ImagePath,i.IsPrimary,i.IsActive FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId JOIN dbo.Categories c ON c.CategoryId=p.CategoryId WHERE i.ProductId=@id AND i.ImageId=@image AND i.IsActive=1 AND p.IsActive=1 AND (p.ProductType IN(2,3) OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND c.IsActive=1",conn,tx);
+        await using var cmd=new SqlCommand("SELECT i.ImageId,i.ImagePath,i.IsPrimary,i.IsActive FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId JOIN dbo.Categories c ON c.CategoryId=p.CategoryId WHERE i.ProductId=@id AND i.ImageId=@image AND i.IsActive=1 AND p.IsActive=1 AND (p.ProductType=2 OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND c.IsActive=1",conn,tx);
         Id(cmd,"@id",productId);Id(cmd,"@image",imageId);
         FreshGalleryImage? image=null;
         await using(var rd=await cmd.ExecuteReaderAsync(ct))if(await rd.ReadAsync(ct))image=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
@@ -88,7 +87,7 @@ public sealed partial class FreshProductService
         await using(var cmd=new SqlCommand("""
             SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,COALESCE(p.DiscountPrice,p.RegularPrice),p.CategoryId,c.Name,c.NameAr,p.RequireSize,p.RequireColour
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
-            WHERE p.ProductId=@id AND p.IsActive=1 AND (p.ProductType IN(2,3) OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND c.IsActive=1
+            WHERE p.ProductId=@id AND p.IsActive=1 AND (p.ProductType=2 OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND c.IsActive=1
             """,conn,tx))
         {
             Id(cmd,"@id",id);await using var rd=await cmd.ExecuteReaderAsync(ct);

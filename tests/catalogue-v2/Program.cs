@@ -231,9 +231,10 @@ Check((await purchaseSvc.StockAsync(actor,roundingPurchaseId,null,ct)).Rows.Coun
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Any(x=>x.MaterialId==matId&&x.Quantity==15m&&x.ValueKwd==5.786m),"Received stock summary");
 
 
-var alteration=await product.SaveAsync(actor,draft with {Code="CI-ALTER",Name="Alteration",NameAr="تعديل",Type=3,ProductionMinutes=15,
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,draft with {Code="CI-RETIRED-ALTER",Type=3,ProductionMinutes=15,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct),"Retired alteration product cannot be created");
+var simpleTailoring=await product.SaveAsync(actor,draft with {Code="CI-TAILOR-SIMPLE",Name="Simple tailoring",NameAr="تفصيل بسيط",Type=2,ProductionMinutes=15,
     RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
-Check((await product.GetAsync(actor,alteration,ct))!.Type==3,"Alteration create");
+Check((await product.GetAsync(actor,simpleTailoring,ct))!.Type==2,"Simple tailoring product create");
 Check((await product.ListAsync(actor,"CI-",null,cid,null,true,ct)).Rows.Count==3,"Product search and category filter");
 await Reject<UnauthorizedAccessException>(()=>product.ListAsync(actor with {Role=FreshRole.Cashier},null,null,null,null,null,ct),"Catalogue permission rejected");
 await using(var db=new SqlConnection(bootstrap))
@@ -404,6 +405,20 @@ Check((await product.ListAsync(actor,"CI-LEGACY",null,null,null,null,ct)).Rows.C
 Check((await pos.PosSearchAsync(actor,"CI-LEGACY",null,ct)).Count==0&&await pos.PosItemAsync(actor,legacyId,null,ct)==null,"Legacy ready-made excluded from POS");
 var legacyCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(legacyId,1,null,null,5m,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),bookingCustomer,legacyCart,ct,preview:true),"SQL booking rejects legacy ready-made");
+ // A historical active type-3 row is intentionally inserted by the fixture owner, not the application.
+int retiredAlteration;
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("INSERT dbo.Products(CategoryId,ProductCode,Name,NameAr,ProductType,RegularPrice,ProductionMinutes,IsActive) OUTPUT INSERTED.ProductId VALUES(@category,'CI-RETIRED-ALTER',N'Historical alteration',N'تعديل سابق',3,5,15,1);",db);
+    cmd.Parameters.Add("@category",System.Data.SqlDbType.Int).Value=cid;
+    retiredAlteration=(int)(await cmd.ExecuteScalarAsync(ct))!;
+}
+Check(await product.GetAsync(actor,retiredAlteration,ct)==null&&(await product.ListAsync(actor,"CI-RETIRED-ALTER",null,null,null,null,ct)).Rows.Count==0,"Retired alteration hidden from product master");
+Check((await pos.PosSearchAsync(actor,"CI-RETIRED-ALTER",null,ct)).Count==0&&await pos.PosItemAsync(actor,retiredAlteration,null,ct)==null,"Retired alteration excluded from ordinary POS");
+var retiredCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(retiredAlteration,1,null,null,5m,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),bookingCustomer,retiredCart,ct,preview:true),"Retired alteration booking rejected by SQL");
+
 var tailoringProduct=(await product.GetAsync(actor,id,ct))!;
 var chest=tailoringProduct.Measurements.Single(x=>x.InputType==1);
 var cartJson=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(id,1,tailoringProduct.Sizes[0].Id,tailoringProduct.Colours[0].Id,tailoringProduct.Price,[new FreshBookingMeasurement(chest.MeasurementId!.Value,"101",2)])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
@@ -510,13 +525,13 @@ Check((await pos.DashboardAsync(actor,ct)).TodayNetCollection==booking.GrandTota
 Console.WriteLine("V2 OPERATIONAL ACCEPTANCE PASS");
 
 // Exercise the restored production procedures using real employee identities and booking.
-var alterationProduct=(await product.GetAsync(actor,alteration,ct))!;
-var alterationCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(alteration,1,null,null,alterationProduct.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-var alterationKey=Guid.NewGuid();
-var alterationQuote=await pos.BookWalkInAsync(actor,alterationKey,bookingCustomer,alterationCart,ct,preview:true);
-var alterationBooking=await pos.BookWalkInAsync(actor,alterationKey,bookingCustomer,alterationCart,ct,confirmedQuote:alterationQuote.Quote);
+var simpleTailoringProduct=(await product.GetAsync(actor,simpleTailoring,ct))!;
+var simpleTailoringCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(simpleTailoring,1,null,null,simpleTailoringProduct.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var simpleTailoringKey=Guid.NewGuid();
+var simpleTailoringQuote=await pos.BookWalkInAsync(actor,simpleTailoringKey,bookingCustomer,simpleTailoringCart,ct,preview:true);
+var simpleTailoringBooking=await pos.BookWalkInAsync(actor,simpleTailoringKey,bookingCustomer,simpleTailoringCart,ct,confirmedQuote:simpleTailoringQuote.Quote);
 var jobs=new FreshJobCardService(cs);
-var job=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==alterationBooking.InvoiceNumber);
+var job=(await jobs.ReadAsync(currentTailor,null,null,ct)).Rows.Single(x=>x.Invoice==simpleTailoringBooking.InvoiceNumber);
 Check(job.Status==1&&job.AlterationReason is null,"V2 assigned job starts New without rework instructions");
 Check((await jobs.ReadAsync(currentTailor,job.Id,null,ct)).ReferencePhoto is null,"Job without a catalogue photo remains readable");
 await Reject<UnauthorizedAccessException>(()=>jobs.UpdateAsync(actor,job.Id,job.Version,2,ct),"Owner cannot impersonate tailor production update");
@@ -555,7 +570,7 @@ job=costPage.Rows.Single();
 var oldDue=DateOnly.FromDateTime(job.OrderDue);
 await jobs.ChangeDeliveryAsync(actor,job.Id,job.Version,oldDue,oldDue.AddDays(1),"CI revised promise",ct);
 Check((await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single().OrderDue==oldDue.AddDays(1).ToDateTime(TimeOnly.MinValue),"V2 revised delivery date persisted");
-Check((await pos.ReceiptAsync(actor,alterationBooking.Id,ct))!.TailorNamesAr=="خياط","V2 Arabic receipt reads assigned tailor");
+Check((await pos.ReceiptAsync(actor,simpleTailoringBooking.Id,ct))!.TailorNamesAr=="خياط","V2 Arabic receipt reads assigned tailor");
 Console.WriteLine("V2 PRODUCTION ACCEPTANCE PASS");
 
 // Existing GCC customer workflows through the restricted application connection.
@@ -620,10 +635,10 @@ Console.WriteLine("V2 GCC CUSTOMER ACCEPTANCE PASS");
 // Existing sales channels, payment and shipment workflows on the same fresh V2 database.
 var todayKuwait=DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3));
 var homeKey=Guid.NewGuid();
-var homeQuote=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],alterationCart,ct,channel:2,fulfillment:2,
+var homeQuote=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],simpleTailoringCart,ct,channel:2,fulfillment:2,
     area:"CI area",block:"1",street:"CI street",house:"1234",preview:true);
 Check(homeQuote.DeliveryDate==todayKuwait.AddDays(10)&&homeQuote.ShippingCharge==0m,"V2 Kuwait ten working days and free home shipping fixture");
-var homeOrder=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],alterationCart,ct,channel:2,fulfillment:2,
+var homeOrder=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],simpleTailoringCart,ct,channel:2,fulfillment:2,
     area:"CI area",block:"1",street:"CI street",house:"1234",confirmedQuote:homeQuote.Quote);
 Check(homeOrder.InvoiceNumber.StartsWith("IBD-H-"),"V2 home visit booking");
 var cashKey=Guid.NewGuid();
@@ -653,22 +668,22 @@ Check(closed.ClosedUtc is not null&&closed.Expected==27m&&closed.Counted==26m,"V
 await Reject<UnauthorizedAccessException>(()=>pos.RegisterAsync(currentTailor,0,null,null,null,ct),"Tailor cannot view register");
 
 var estimateKey=Guid.NewGuid();
-var estimate=await pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,preview:true,scheduleOnly:true);
+var estimate=await pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],simpleTailoringCart,ct,channel:3,fulfillment:2,preview:true,scheduleOnly:true);
 Check(estimate.Id==0&&estimate.Quote==""&&estimate.LineDates?.Length==1&&estimate.ShippingCharge==5m,"GCC schedule estimate works before website reference and address confirmation");
-await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,scheduleOnly:true),"Schedule-only request cannot commit");
-await Reject<FreshBookingQuoteException>(()=>pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,websiteRef:"CI-ESTIMATE",savedAddress:true,confirmedQuote:estimate.Quote),"Schedule estimate cannot authorize real booking");
-var localEstimate=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],alterationCart,ct,fulfillment:2,preview:true,scheduleOnly:true);
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],simpleTailoringCart,ct,channel:3,fulfillment:2,scheduleOnly:true),"Schedule-only request cannot commit");
+await Reject<FreshBookingQuoteException>(()=>pos.BookWalkInAsync(actor,estimateKey,gccIds["SA"],simpleTailoringCart,ct,channel:3,fulfillment:2,websiteRef:"CI-ESTIMATE",savedAddress:true,confirmedQuote:estimate.Quote),"Schedule estimate cannot authorize real booking");
+var localEstimate=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],simpleTailoringCart,ct,fulfillment:2,preview:true,scheduleOnly:true);
 Check(localEstimate.Id==0&&localEstimate.Quote==""&&localEstimate.LineDates?.Length==1,"Kuwait schedule estimate works before delivery address");
 var webKey=Guid.NewGuid();
 foreach(var invalidChannel in new byte[]{1,2})
-    await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],alterationCart,ct,channel:invalidChannel,fulfillment:2,savedAddress:true,preview:true),"GCC booking rejects non-Website channel");
-var webQuote=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,
+    await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],simpleTailoringCart,ct,channel:invalidChannel,fulfillment:2,savedAddress:true,preview:true),"GCC booking rejects non-Website channel");
+var webQuote=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],simpleTailoringCart,ct,channel:3,fulfillment:2,
     websiteRef:"CI-WEB-1",savedAddress:true,preview:true);
 Check(webQuote.DeliveryDate==todayKuwait.AddDays(14)&&webQuote.ShippingCharge==5m,"V2 GCC fourteen working days and configured shipping charge");
-var webOrder=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],alterationCart,ct,channel:3,fulfillment:2,
+var webOrder=await pos.BookWalkInAsync(actor,webKey,gccIds["SA"],simpleTailoringCart,ct,channel:3,fulfillment:2,
     websiteRef:"CI-WEB-1",savedAddress:true,confirmedQuote:webQuote.Quote);
 Check(webOrder.InvoiceNumber.StartsWith("IBD-W-"),"V2 website order booking");
-await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],alterationCart,ct,
+await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["SA"],simpleTailoringCart,ct,
     channel:3,fulfillment:2,websiteRef:"CI-WEB-1",savedAddress:true,preview:true),"Duplicate website reference rejected");
 var shipKey=Guid.NewGuid();
 await Reject<FreshBookingConflictException>(()=>pos.RecordShipmentAsync(actor,webOrder.Id,shipKey,"CI-CARRIER-1","CI-TRACK-1",1m,1,3m,ct),"Unpaid unfinished order cannot ship");
@@ -698,12 +713,12 @@ Console.WriteLine("V2 SALES CHANNEL REGISTER AND SHIPMENT ACCEPTANCE PASS");
 
 // V2 equivalents of the legacy reference transaction races: exercise the real service.
 var concurrentBookingKey=Guid.NewGuid();
-var concurrentQuote=await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],alterationCart,ct,preview:true);
+var concurrentQuote=await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
 var bookingGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 async Task<FreshBookedOrder?> ConcurrentBooking()
 {
     await bookingGate.Task;
-    try{return await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],alterationCart,ct,confirmedQuote:concurrentQuote.Quote);}
+    try{return await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:concurrentQuote.Quote);}
     catch(FreshBookingConflictException){return null;}
 }
 var bookingRace=new[]{ConcurrentBooking(),ConcurrentBooking()};
@@ -711,7 +726,7 @@ bookingGate.SetResult(true);
 var bookingResults=await Task.WhenAll(bookingRace);
 var concurrentOrder=bookingResults.Single(x=>x is {Replayed:false})!;
 Check(bookingResults.All(x=>x is null||x.Id==concurrentOrder.Id),"V2 concurrent duplicate booking commits once");
-Check((await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],alterationCart,ct,confirmedQuote:concurrentQuote.Quote)).Replayed,
+Check((await pos.BookWalkInAsync(actor,concurrentBookingKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:concurrentQuote.Quote)).Replayed,
     "V2 concurrent booking stable retry");
 var raceAmount=decimal.Round(concurrentOrder.GrandTotal/2,3)+0.001m;
 var paymentGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -781,7 +796,7 @@ await Reject<ArgumentException>(()=>pos.PosItemAsync(actor,invalidChoiceProduct,
 
 // Isolated category and tailor: verify capacity extension, leave and conflicting edits.
 var capacityCategory=await category.SaveAsync(actor,new(null,null,"CI Capacity","فئة الطاقة",0,true,[]),ct);
-var capacityProduct=await product.SaveAsync(actor,draft with {CategoryId=capacityCategory,Code="CI-CAPACITY",Name="Capacity service",NameAr="خدمة اختبار",Type=3,ProductionMinutes=360,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+var capacityProduct=await product.SaveAsync(actor,draft with {CategoryId=capacityCategory,Code="CI-CAPACITY",Name="Capacity tailoring",NameAr="تفصيل اختبار",Type=2,ProductionMinutes=360,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
 var capacityItem=(await product.GetAsync(actor,capacityProduct,ct))!;
 var capacityCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(capacityProduct,1,null,null,capacityItem.Price,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],capacityCart,ct,preview:true),"Unskilled tailors cannot receive new category");
@@ -821,9 +836,9 @@ Console.WriteLine("V2 TAILOR CAPACITY ACCEPTANCE PASS");
 
 // POS confirmation must commit order and payment together, or roll both back.
 var atomicKey=Guid.NewGuid();
-var atomicQuote=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,preview:true);
+var atomicQuote=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
 var atomicPayment=new FreshCheckoutPayment(Guid.NewGuid(),atomicQuote.GrandTotal,1,atomicQuote.GrandTotal,null);
-await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment),"Checkout cash payment without register rejected");
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment),"Checkout cash payment without register rejected");
 await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
@@ -833,11 +848,11 @@ await using(var db=new SqlConnection(bootstrap))
     Check((long)(await cmd.ExecuteScalarAsync(ct))! ==0,"Rejected payment rolls back booking and payment requests");
 }
 atomicPayment=atomicPayment with{Method=2,Tendered=null,Reference="CI-ATOMIC-KNET"};
-var atomicOrder=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment);
+var atomicOrder=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment);
 Check(atomicOrder.Payment?.Outstanding==0m&&!atomicOrder.Replayed,"Checkout saves order and payment in one confirmation");
-var atomicReplay=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment);
+var atomicReplay=await pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment);
 Check(atomicReplay.Replayed&&atomicReplay.Id==atomicOrder.Id&&atomicReplay.Payment?.Replayed==true,"Checkout retry returns same invoice and payment");
-await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],alterationCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment with{Key=Guid.NewGuid(),Reference="CI-OTHER-KNET"}),"Checkout retry cannot change payment identity");
+await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,atomicKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:atomicQuote.Quote,payment:atomicPayment with{Key=Guid.NewGuid(),Reference="CI-OTHER-KNET"}),"Checkout retry cannot change payment identity");
 Check((await pos.ReceiptAsync(actor,atomicOrder.Id,ct))!.Payments.Count==1,"Checkout has exactly one recorded payment");
 Console.WriteLine("V2 ATOMIC CHECKOUT ACCEPTANCE PASS");
 
@@ -865,12 +880,12 @@ Console.WriteLine("V2 ORDER LIST URGENT ACCEPTANCE PASS");
 
  // New external payment methods reuse the same transaction and validation, without gateway claims.
 var wamdKey=Guid.NewGuid();
-var wamdQuote=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,preview:true);
+var wamdQuote=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
 var wamdAmount=decimal.Round(wamdQuote.GrandTotal/3,3);
 var wamdPay=new FreshCheckoutPayment(Guid.NewGuid(),wamdAmount,4,null,"CI-WAMD-001");
-var wamdOrder=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,confirmedQuote:wamdQuote.Quote,payment:wamdPay);
+var wamdOrder=await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:wamdQuote.Quote,payment:wamdPay);
 Check(wamdOrder.Payment!.Outstanding==wamdQuote.GrandTotal-wamdAmount,"WAMD checkout records advance atomically");
-Check((await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],alterationCart,ct,confirmedQuote:wamdQuote.Quote,payment:wamdPay)).Payment!.Replayed,"WAMD checkout retry is idempotent");
+Check((await pos.BookWalkInAsync(actor,wamdKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:wamdQuote.Quote,payment:wamdPay)).Payment!.Replayed,"WAMD checkout retry is idempotent");
 var remaining=wamdOrder.Payment.Outstanding;
 var bankAmount=decimal.Round(remaining/2,3);
 await Reject<ArgumentException>(()=>pos.CollectAsync(actor,Guid.NewGuid(),wamdOrder.Id,bankAmount,5,null,null,ct),"Bank transfer requires confirmed reference");
@@ -885,11 +900,11 @@ Console.WriteLine("V2 ADDITIONAL PAYMENT METHODS ACCEPTANCE PASS");
 
  // A second payment must be committed in the booking transaction, not via a separate HTTP request.
 var splitKey=Guid.NewGuid();
-var splitQuote=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,preview:true);
+var splitQuote=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
 var firstAmount=decimal.Round(splitQuote.GrandTotal/2,3);
 var firstSplit=new FreshCheckoutPayment(Guid.NewGuid(),firstAmount,2,null,"CI-SPLIT-FIRST");
 var secondSplit=new FreshCheckoutPayment(Guid.NewGuid(),splitQuote.GrandTotal-firstAmount,4,null,"CI-SPLIT-SECOND");
-await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Amount=secondSplit.Amount+0.001m}),"Split overpayment rejected");
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Amount=secondSplit.Amount+0.001m}),"Split overpayment rejected");
 await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
@@ -899,11 +914,11 @@ await using(var db=new SqlConnection(bootstrap))
     cmd.Parameters.Add("@second",System.Data.SqlDbType.UniqueIdentifier).Value=secondSplit.Key;
     Check((long)(await cmd.ExecuteScalarAsync(ct))! ==0,"Second payment failure rolls back booking and first payment");
 }
-var splitOrder=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit);
+var splitOrder=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit);
 Check(splitOrder.Payment!.Outstanding==0m,"Split checkout completes both payments");
-var splitRetry=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit);
+var splitRetry=await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit);
 Check(splitRetry.Replayed&&splitRetry.Id==splitOrder.Id&&splitRetry.Payment!.Replayed,"Split checkout retry is idempotent");
-await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Reference="CI-CHANGED-SECOND"}),"Split retry cannot change second reference");
+await Reject<FreshBookingConflictException>(()=>pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit with{Reference="CI-CHANGED-SECOND"}),"Split retry cannot change second reference");
 Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{2,4}),"Split invoice records both methods exactly once");
 Console.WriteLine("V2 SPLIT CHECKOUT ACCEPTANCE PASS");
 
@@ -914,13 +929,13 @@ await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:
 Check((await pos.EnabledPaymentMethodsAsync(cashier,ct)).SequenceEqual(new[]{1,2}),"Cashier reads only enabled methods");
 await Reject<UnauthorizedAccessException>(()=>pos.ShopSetupAsync(cashier,6,paymentSettings.Version,null,ct,paymentMethods:[4]),"Cashier cannot configure payment methods");
 await Reject<FreshProductConflictException>(()=>pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[4]),"Stale payment settings rejected");
-Check((await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],alterationCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit)).Payment!.Replayed,"Disabling a method preserves successful checkout replay");
+Check((await pos.BookWalkInAsync(actor,splitKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:splitQuote.Quote,payment:firstSplit,secondPayment:secondSplit)).Payment!.Replayed,"Disabling a method preserves successful checkout replay");
 await Reject<ArgumentException>(()=>pos.CollectAsync(actor,Guid.NewGuid(),concurrentOrder.Id,0.001m,4,null,"CI-DISABLED-WAMD",ct),"Disabled method rejected in balance collection");
 var disabledKey=Guid.NewGuid();
-var disabledQuote=await pos.BookWalkInAsync(actor,disabledKey,gccIds["KW"],alterationCart,ct,preview:true);
+var disabledQuote=await pos.BookWalkInAsync(actor,disabledKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
 var enabledPart=firstSplit with{Key=Guid.NewGuid(),Reference="CI-DISABLED-FIRST"};
 var disabledPart=secondSplit with{Key=Guid.NewGuid(),Reference="CI-DISABLED-SECOND"};
-await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,disabledKey,gccIds["KW"],alterationCart,ct,confirmedQuote:disabledQuote.Quote,payment:enabledPart,secondPayment:disabledPart),"Disabled second payment rolls back checkout");
+await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,disabledKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:disabledQuote.Quote,payment:enabledPart,secondPayment:disabledPart),"Disabled second payment rolls back checkout");
 await using(var db=new SqlConnection(bootstrap))
 {
     await db.OpenAsync(ct);
@@ -934,8 +949,8 @@ paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[]);
 Check((await pos.EnabledPaymentMethodsAsync(cashier,ct)).Length==0,"All methods can be disabled");
 var unpaidKey=Guid.NewGuid();
-var unpaidQuote=await pos.BookWalkInAsync(actor,unpaidKey,gccIds["KW"],alterationCart,ct,preview:true);
-var unpaidWithMethodsOff=await pos.BookWalkInAsync(actor,unpaidKey,gccIds["KW"],alterationCart,ct,confirmedQuote:unpaidQuote.Quote);
+var unpaidQuote=await pos.BookWalkInAsync(actor,unpaidKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
+var unpaidWithMethodsOff=await pos.BookWalkInAsync(actor,unpaidKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:unpaidQuote.Quote);
 Check(unpaidWithMethodsOff.Payment is null,"Unpaid booking available with all methods off");
 Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Payments.Select(x=>x.Method).SequenceEqual(new byte[]{2,4}),"Historical invoice payment methods preserved");
 paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
@@ -1171,8 +1186,8 @@ Console.WriteLine("V2 TAILOR REASSIGNMENT ACCEPTANCE PASS");
 
 // Paid order cancellation reuses the original linked payment workflow; cancellation itself never posts money.
 var settleKey=Guid.NewGuid();
-var settleQuote=await pos.BookWalkInAsync(actor,settleKey,gccIds["KW"],alterationCart,ct,preview:true);
-var settleOrder=await pos.BookWalkInAsync(actor,settleKey,gccIds["KW"],alterationCart,ct,confirmedQuote:settleQuote.Quote,payment:new FreshCheckoutPayment(Guid.NewGuid(),settleQuote.GrandTotal,2,null,"CI-CANCEL-SETTLE"));
+var settleQuote=await pos.BookWalkInAsync(actor,settleKey,gccIds["KW"],simpleTailoringCart,ct,preview:true);
+var settleOrder=await pos.BookWalkInAsync(actor,settleKey,gccIds["KW"],simpleTailoringCart,ct,confirmedQuote:settleQuote.Quote,payment:new FreshCheckoutPayment(Guid.NewGuid(),settleQuote.GrandTotal,2,null,"CI-CANCEL-SETTLE"));
 var settlePayment=(await pos.PaymentOrderAsync(actor,settleOrder.InvoiceNumber,ct))!;
 var settleOriginal=settlePayment.Payments.Single(x=>x.Kind==1);
 var settleRow=(await pos.OrderRegisterAsync(actor,settleOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();

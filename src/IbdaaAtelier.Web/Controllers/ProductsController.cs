@@ -149,13 +149,9 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             form=JsonSerializer.Deserialize<CatalogueProductForm>(payload,JsonOptions)??throw new ArgumentException("Missing product.");
             if(form.Id.HasValue!=string.Equals(Request.Path.Value,"/products/edit",StringComparison.OrdinalIgnoreCase))return BadRequest();
             if(form.Measurements is null)throw new ArgumentException("Invalid measurements.");
-            // The two standard alteration text fields use the same transactional master resolver as category creation.
-            if(form.Measurements.Any(x=>x.MeasurementId is null&&(form.Type!=3||x.InputType!=2||
-                !((x.Name=="Garment description"&&x.NameAr=="وصف الثوب")||
-                  (x.Name=="Alteration instructions"&&x.NameAr=="تعليمات التعديل")))))
+            if(form.Type is not (1 or 2))return BadRequest("Use Alteration Master for alteration services.");
+            if(form.Measurements.Any(x=>x.MeasurementId is null))
                 throw new ArgumentException("Create measurements in Measurement Master before adding them.");
-            form=form with { Measurements=form.Measurements.Select(x=>x.MeasurementId.HasValue?x:
-                x with { Code="M-"+Guid.NewGuid().ToString("N").ToUpperInvariant() }).ToArray() };
             if(!form.Id.HasValue&&string.IsNullOrWhiteSpace(form.Code))
                 form=form with { Code="P-"+Guid.NewGuid().ToString("N")[..26].ToUpperInvariant() };
             if(images?.Count>5)throw new ArgumentException("Choose at most five new images per save.");

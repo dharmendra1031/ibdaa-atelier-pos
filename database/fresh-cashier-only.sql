@@ -109,8 +109,8 @@ BEGIN
  IF (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
  THROW 52501,''Invalid cart'',1;
  IF @automatic=1 AND EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NOT NULL) THROW 52501,''Automatic assignment enabled'',1;
- IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType IN(2,3)) AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
- IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType IN(2,3) AND l.chosenTailor IS NULL AND (@optionsLine IS NULL OR l.n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
+ IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=2) AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
+ IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=2 AND l.chosenTailor IS NULL AND (@optionsLine IS NULL OR l.n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
  -- Serialize sales and purchases by the existing ready-made product row. All variants of one product share this lock.
  DECLARE @stockProduct int,@stockLock int;
  DECLARE stock_lock CURSOR LOCAL FAST_FORWARD FOR SELECT DISTINCT product FROM @lines ORDER BY product;
@@ -123,8 +123,7 @@ BEGIN
  CLOSE stock_lock;DEALLOCATE stock_lock;
  IF @optionsLine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM @lines WHERE n=@optionsLine) THROW 52501,''Invalid tailor options request'',1;
  IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
- WHERE p.ProductId IS NULL OR p.ProductType NOT IN(1,2,3) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
- OR (p.ProductType=3 AND (l.sizeId IS NOT NULL OR l.colourId IS NOT NULL))
+ WHERE p.ProductId IS NULL OR p.ProductType NOT IN(1,2) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
  OR (p.ProductType=1 AND (l.chosenTailor IS NOT NULL OR EXISTS(SELECT 1 FROM OPENJSON(l.measurements))
  OR (l.sizeId IS NULL AND EXISTS(SELECT 1 FROM dbo.ProductSizes ps WHERE ps.ProductId=p.ProductId AND ps.IsActive=1))
  OR (l.colourId IS NULL AND EXISTS(SELECT 1 FROM dbo.ProductColours pc WHERE pc.ProductId=p.ProductId AND pc.IsActive=1))))
@@ -162,7 +161,7 @@ BEGIN
  -- All candidate tailor rows locked in ascending ID order, shared by capacity writers.
  DECLARE @tailors TABLE(id int PRIMARY KEY,cap int,offMask int,leave nvarchar(max));
  INSERT @tailors SELECT DISTINCT u.UserId,u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson FROM dbo.Users u JOIN dbo.TailorSkills s ON s.TailorId=u.UserId AND s.IsActive=1
- JOIN dbo.Products p ON p.CategoryId=s.CategoryId JOIN @lines l ON l.product=p.ProductId WHERE p.ProductType IN(2,3) AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0;
+ JOIN dbo.Products p ON p.CategoryId=s.CategoryId JOIN @lines l ON l.product=p.ProductId WHERE p.ProductType=2 AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0;
  IF (SELECT COUNT(*) FROM @tailors)>100 THROW 52504,''Too many eligible tailors'',1;
  DECLARE @lockId int,@dummy int;
  DECLARE lock_tailor CURSOR LOCAL FAST_FORWARD FOR SELECT id FROM @tailors ORDER BY id;
@@ -188,7 +187,7 @@ BEGIN
    SELECT @category=CategoryId,@type=ProductType,@estimated=ProductionMinutes FROM dbo.Products WHERE ProductId=@product;
    SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @due=CASE WHEN @type=1 AND @fulfillment=1 THEN @today ELSE @baseline END;
    DELETE @best;
-   IF @type IN(2,3)
+   IF @type=2
    BEGIN
      DECLARE eligible CURSOR LOCAL FAST_FORWARD FOR SELECT t.id,t.cap,t.offMask,t.leave,COALESCE(s.MinutesPerPiece,@estimated)*@qty
        FROM @tailors t JOIN dbo.TailorSkills s ON s.TailorId=t.id AND s.CategoryId=@category AND s.IsActive=1 WHERE @chosen IS NULL OR t.id=@chosen OR (@automatic=0 AND @optionsLine=@n) ORDER BY t.id;
@@ -256,7 +255,7 @@ BEGIN
    SELECT @order,p.ProductId,p.CategoryId,p.ProductCode,p.Name,p.NameAr,p.ProductType,@size,@colour,s.Name,s.NameAr,c.Name,c.NameAr,@qty,COALESCE(p.DiscountPrice,p.RegularPrice),COALESCE(p.DiscountPrice,p.RegularPrice)*@qty,@tailor,@bestWork,@due,CASE WHEN p.ProductType=1 THEN 5 ELSE 1 END
    FROM dbo.Products p LEFT JOIN dbo.Sizes s ON s.SizeId=@size LEFT JOIN dbo.Colours c ON c.ColourId=@colour WHERE p.ProductId=@product;
    SET @item=SCOPE_IDENTITY();
-   IF @type IN(2,3)
+   IF @type=2
    INSERT dbo.OrderMaterialRequirements(OrderItemId,MaterialId,MaterialName,UnitCode,QuantityPerPiece,PlannedQuantity)
    SELECT @item,r.MaterialId,m.Name,u.UnitCode,r.QuantityPerPiece,CONVERT(decimal(28,3),r.QuantityPerPiece*@qty)
    FROM dbo.ProductMaterialRequirements r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId WHERE r.ProductId=@product;
