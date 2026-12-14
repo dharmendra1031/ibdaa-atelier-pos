@@ -20,7 +20,7 @@ with sync_playwright() as pw:
         sec=page.get_by_role("heading", name=name, exact=True).locator("..")
         panel=sec.locator(":scope > details[data-editor-panel]")
         if panel.count() and panel.get_attribute("open") is None:
-            panel.locator("summary").click()
+            panel.locator(":scope > summary").click()
         return sec
     def save(path):
         page.locator("[data-editor-save]").click()
