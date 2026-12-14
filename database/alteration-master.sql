@@ -40,6 +40,8 @@ BEGIN
  (N'Seam Repair',N'إصلاح الخياطة',2,1.500,N'[]'),
  (N'Tear Repair',N'إصلاح التمزق',2,1.500,N'[]');
 END;
+IF COL_LENGTH(N'dbo.AlterationServices',N'ImageName') IS NULL
+ ALTER TABLE dbo.AlterationServices ADD ImageName nvarchar(80) NULL;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationMasterRead
  @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL
@@ -49,7 +51,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2)
     AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
     THROW 54601,'Alteration master permission required.',1;
- SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive,RowVersion
+ SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive,RowVersion,ImageName
  FROM dbo.AlterationServices
  WHERE (@id IS NULL OR AlterationServiceId=@id) AND (@search IS NULL OR CHARINDEX(@search,Name)>0 OR CHARINDEX(@search,NameAr)>0
     OR CHARINDEX(@search,CONCAT('ALT-',AlterationServiceId))>0)
@@ -59,7 +61,8 @@ GO
 CREATE OR ALTER PROCEDURE dbo.AlterationMasterSave
  @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,
  @name nvarchar(150),@nameAr nvarchar(150),@priceType tinyint,@price decimal(18,3),@minutes int=NULL,
- @description nvarchar(500)=NULL,@measurements nvarchar(max),@active bit
+ @description nvarchar(500)=NULL,@measurements nvarchar(max),@active bit,
+ @imageChanged bit=0,@imageName nvarchar(80)=NULL
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -86,16 +89,22 @@ BEGIN
     OR EXISTS(SELECT LTRIM(RTRIM(JSON_VALUE(value,'$.nameAr'))) FROM OPENJSON(@measurements)
       GROUP BY LTRIM(RTRIM(JSON_VALUE(value,'$.nameAr'))) HAVING COUNT(*)>1)
     THROW 54602,'Duplicate alteration measurement.',1;
+  IF @imageChanged IS NULL OR (@imageChanged=0 AND @imageName IS NOT NULL)
+    OR (@imageName IS NOT NULL AND (LEFT(@imageName,11)<>N'alteration-'
+       OR SUBSTRING(@imageName,12,32) COLLATE Latin1_General_100_BIN2 LIKE N'%[^0-9a-f]%'
+       OR SUBSTRING(@imageName,44,80) COLLATE Latin1_General_100_BIN2 NOT IN(N'.jpg',N'.png',N'.webp')))
+    THROW 54602,'Invalid service image.',1;
   IF @id IS NULL
   BEGIN
-   INSERT dbo.AlterationServices(Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive,UpdatedBy)
-   VALUES(@name,@nameAr,@priceType,@price,@minutes,@description,@measurements,@active,@actor);
+   INSERT dbo.AlterationServices(Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive,UpdatedBy,ImageName)
+   VALUES(@name,@nameAr,@priceType,@price,@minutes,@description,@measurements,@active,@actor,@imageName);
    SET @id=CONVERT(int,SCOPE_IDENTITY());
   END
   ELSE
   BEGIN
    UPDATE dbo.AlterationServices SET Name=@name,NameAr=@nameAr,PriceType=@priceType,PriceKwd=@price,WorkMinutes=@minutes,
-     Description=@description,MeasurementsJson=@measurements,IsActive=@active,UpdatedBy=@actor,UpdatedAtUtc=SYSUTCDATETIME()
+     Description=@description,MeasurementsJson=@measurements,IsActive=@active,UpdatedBy=@actor,UpdatedAtUtc=SYSUTCDATETIME(),
+     ImageName=CASE WHEN @imageChanged=1 THEN @imageName ELSE ImageName END
    WHERE AlterationServiceId=@id AND RowVersion=@expected;
    IF @@ROWCOUNT<>1 THROW 54603,'Alteration service changed; reload.',1;
   END;

@@ -10,7 +10,7 @@
 <section class="card p-3" data-alteration-editor>
     <h1 class="h3">@ViewData["Title"]</h1>
     @if(Model.Id.HasValue){<p dir="ltr">@Model.Code</p>}
-    <form method="post" asp-action="Edit" asp-antiforgery="true" data-alteration-form>
+    <form method="post" asp-action="Edit" asp-antiforgery="true" enctype="multipart/form-data" data-alteration-form>
         <input asp-for="Id" type="hidden"/><input asp-for="Version" type="hidden"/>
         <div asp-validation-summary="All" class="text-danger" role="alert"></div>
         <div class="row g-3">
@@ -21,6 +21,7 @@
             <div class="col-md-4"><label asp-for="WorkMinutes" class="form-label">@T("Work minutes","دقائق العمل")</label><input asp-for="WorkMinutes" type="number" min="1" step="1" class="form-control"/></div>
             <div class="col-12"><label asp-for="Description" class="form-label">@T("Description (optional)","الوصف (اختياري)")</label><textarea asp-for="Description" class="form-control" rows="2" maxlength="500"></textarea></div>
         </div>
+        @await Html.PartialAsync("_SingleCatalogueImage", Model.ImageName is not null ? Url.Action("Image",new{id=Model.Id}) ?? "" : "")
         <section class="border rounded p-3 mt-3">
             <h2 class="h5">@T("Service measurements","قياسات الخدمة")</h2>
             <p class="small text-secondary">@T("Add only the measurements needed for this service. Leave empty for repairs without measurements.","أضف فقط القياسات المطلوبة لهذه الخدمة. اتركها فارغة للإصلاحات دون قياسات.")</p>
@@ -42,4 +43,4 @@
     </form>
     <noscript>@T("JavaScript is required for measurement configuration.","يلزم تشغيل جافاسكربت لإعداد القياسات.")</noscript>
 </section>
-@section Scripts {<script src="~/js/alteration-master.js" asp-append-version="true" defer></script>}
+@section Scripts {<script src="~/js/alteration-master.js" asp-append-version="true" defer></script><script src="~/js/single-catalogue-image.js" asp-append-version="true" defer></script>}

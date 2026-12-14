@@ -21,6 +21,7 @@ public sealed class AlterationModel
     [Required,StringLength(25)] public string Price { get; set; } = "";
     [Range(1,int.MaxValue)] public int? WorkMinutes { get; set; }
     [StringLength(500)] public string? Description { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever] public string? ImageName { get; set; }
     public bool IsActive { get; set; }
     public List<AlterationMeasurement> Measurements { get; set; } = [];
 }

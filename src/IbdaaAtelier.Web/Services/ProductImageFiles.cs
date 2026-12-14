@@ -85,6 +85,26 @@ public sealed class ProductImageFiles(IWebHostEnvironment environment)
             catch (UnauthorizedAccessException) { }
     }
 
+    public static bool ValidStoredName(string? name,string prefix)
+    {
+        if(prefix is not ("product" or "material" or "alteration")||string.IsNullOrEmpty(name)||
+            !name.StartsWith(prefix+"-",StringComparison.Ordinal))return false;
+        var extension=Path.GetExtension(name);
+        if(extension is not (".jpg" or ".png" or ".webp"))return false;
+        return name.Length==prefix.Length+1+32+extension.Length &&
+            Guid.TryParseExact(name.Substring(prefix.Length+1,32),"N",out _);
+    }
+
+    public static (string Path,string ContentType)? ResolveStored(string? root,string? name,string prefix)
+    {
+        if(!ValidStoredName(name,prefix)||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))return null;
+        var path=System.IO.Path.Combine(root,name!);
+        var file=new FileInfo(path);
+        if(!file.Exists||file.Length<=0||file.Length>MaxFileBytes||file.LinkTarget is not null)return null;
+        var mime=System.IO.Path.GetExtension(path) switch { ".jpg"=>"image/jpeg",".png"=>"image/png",_=>"image/webp" };
+        return (path,mime);
+    }
+
     private static void ValidateWebP(byte[] bytes)
     {
         if(!bytes.AsSpan(0,4).SequenceEqual("RIFF"u8)||!bytes.AsSpan(8,4).SequenceEqual("WEBP"u8)||

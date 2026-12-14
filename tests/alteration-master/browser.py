@@ -1,5 +1,6 @@
 """Independent Alteration Master acceptance. Disposable catalogue CI app only."""
 import os
+import base64
 import re
 from playwright.sync_api import sync_playwright, expect
 
@@ -34,10 +35,16 @@ with sync_playwright() as pw:
     row.locator('[data-field="NameAr"]').fill("العرض")
     row.locator('[data-field="Unit"]').select_option("inch")
     row.locator('[data-field="IsRequired"]').select_option("false")
+    png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKXcAAAAASUVORK5CYII=")
+    page.locator('input[name="image"]').set_input_files({"name":"service.png","mimeType":"image/png","buffer":png})
+    expect(page.locator("[data-single-image-preview]")).to_be_visible()
     page.locator("[data-alteration-save]").click()
     expect(page).to_have_url(BASE+"/alteration-master")
     service=page.locator("[data-alteration-id]").filter(has_text="CI independent repair")
     expect(service).to_contain_text("From 2.500")
+    thumb=service.locator("[data-service-thumbnail]")
+    expect(thumb).to_be_visible()
+    assert ctx.request.get(BASE+thumb.get_attribute("src")).status==200
     service.get_by_role("link",name="Edit").click()
     expect(page.locator("[data-alteration-measurement]")).to_have_count(2)
     expect(page.locator('[data-field="Unit"]').last).to_have_value("inch")
@@ -48,6 +55,11 @@ with sync_playwright() as pw:
     expect(page).to_have_url(BASE+"/alteration-master")
     service.get_by_role("link",name="Edit").click()
     expect(page.locator("[data-alteration-measurement]")).to_have_count(0)
+    expect(page.locator("[data-single-image-preview]")).to_be_visible()
+    page.locator("[data-remove-image]").check()
+    page.locator("[data-alteration-save]").click()
+    expect(page).to_have_url(BASE+"/alteration-master")
+    expect(service.locator("[data-service-thumbnail]")).to_have_count(0)
     ctx.close()
     browser.close()
 print("PASS: standalone Alteration Master, 14 drafts, independent multi-measurement create/edit/remove, variable price and mobile form")

@@ -20,7 +20,7 @@
         <thead><tr><th>@T("Code","الرمز")</th><th>@T("Service","الخدمة")</th><th>@T("Price (KWD)","السعر (د.ك)")</th><th>@T("Work minutes","دقائق العمل")</th><th>@T("Measurements","القياسات")</th><th>@T("Status","الحالة")</th><th>@T("Action","الإجراء")</th></tr></thead>
         <tbody>
         @foreach(var s in Model){
-            <tr data-alteration-id="@s.Id"><td dir="ltr">@s.Code</td><td>@(ar?s.NameAr:s.Name)</td><td>@(s.PriceType==2?T("From","من"):"") <span dir="ltr">@s.Price</span></td><td>@(s.WorkMinutes?.ToString()??"—")</td><td>@s.Measurements.Count</td><td>@(s.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</td><td><a asp-action="Edit" asp-route-id="@s.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>
+            <tr data-alteration-id="@s.Id"><td dir="ltr">@s.Code</td><td>@if(s.ImageName is not null){<a asp-action="Image" asp-route-id="@s.Id" target="_blank" rel="noopener"><img src="@Url.Action("Image",new{id=s.Id})" alt="@(ar?s.NameAr:s.Name)" loading="lazy" width="44" height="44" class="rounded me-2" style="object-fit:contain" data-service-thumbnail/></a>}@(ar?s.NameAr:s.Name)</td><td>@(s.PriceType==2?T("From","من"):"") <span dir="ltr">@s.Price</span></td><td>@(s.WorkMinutes?.ToString()??"—")</td><td>@s.Measurements.Count</td><td>@(s.IsActive?T("Active","نشط"):T("Inactive","غير نشط"))</td><td><a asp-action="Edit" asp-route-id="@s.Id" class="btn btn-sm btn-outline-primary">@T("Edit","تعديل")</a></td></tr>
         }
         </tbody>
     </table></div>

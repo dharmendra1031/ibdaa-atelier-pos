@@ -1,0 +1,17 @@
+@model string
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+}
+<section class="border rounded p-3 mt-3" data-single-image>
+    <h2 class="h5">@T("Image (optional)","الصورة (اختيارية)")</h2>
+    <img src="@(string.IsNullOrEmpty(Model)?null:Model)" hidden="@string.IsNullOrEmpty(Model)" alt="@T("Image preview","معاينة الصورة")" data-single-image-preview class="img-thumbnail mb-2" style="max-width:160px;max-height:160px;object-fit:contain"/>
+    <label class="form-label d-block">@T("Choose image","اختر صورة")
+        <input type="file" name="image" accept="image/jpeg,image/png,image/webp" class="form-control" data-single-image-input/>
+    </label>
+    <small class="text-secondary">JPG, PNG, WebP — 5 MB</small>
+    @if(!string.IsNullOrEmpty(Model)){
+        <label class="form-check mt-2"><input type="checkbox" name="removeImage" value="true" class="form-check-input" data-remove-image/> @T("Remove image","إزالة الصورة")</label>
+    }
+</section>

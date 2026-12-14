@@ -52,15 +52,17 @@ public sealed class AlterationService
                 Price=rd.GetDecimal(4).ToString("0.000",CultureInfo.InvariantCulture),
                 WorkMinutes=rd.IsDBNull(5)?null:rd.GetInt32(5),Description=rd.IsDBNull(6)?null:rd.GetString(6),
                 Measurements=JsonSerializer.Deserialize<List<AlterationMeasurement>>(rd.GetString(7),Json)??[],
-                IsActive=rd.GetBoolean(8),Version=Convert.ToHexString(rd.GetFieldValue<byte[]>(9))
+                IsActive=rd.GetBoolean(8),Version=Convert.ToHexString(rd.GetFieldValue<byte[]>(9)),ImageName=rd.IsDBNull(10)?null:rd.GetString(10)
             });
             return rows;
         }
         catch(SqlException e) when(e.Number==54601){throw new UnauthorizedAccessException();}
     }
-    public async Task<int> SaveAsync(FreshAuthIdentity actor,AlterationModel form,CancellationToken ct)
+    public async Task<int> SaveAsync(FreshAuthIdentity actor,AlterationModel form,CancellationToken ct,bool imageChanged=false,string? imageName=null)
     {
         Guard(actor);
+        if((!imageChanged&&imageName is not null)||(imageName is not null&&!IbdaaAtelier.Web.Services.ProductImageFiles.ValidStoredName(imageName,"alteration")))
+            throw new ArgumentException("Invalid service image.");
         form.Name=(form.Name??"").Trim();form.NameAr=(form.NameAr??"").Trim();
         form.Description=string.IsNullOrWhiteSpace(form.Description)?null:form.Description.Trim();
         if(form.Id is <=0||(form.Id.HasValue?(form.Version is null||form.Version.Length!=16||!form.Version.All(Uri.IsHexDigit)):!string.IsNullOrEmpty(form.Version))
@@ -87,6 +89,7 @@ public sealed class AlterationService
         Param(cmd,"@minutes",SqlDbType.Int,form.WorkMinutes);Param(cmd,"@description",SqlDbType.NVarChar,form.Description,500);
         Param(cmd,"@measurements",SqlDbType.NVarChar,JsonSerializer.Serialize(form.Measurements,Json),-1);
         Param(cmd,"@active",SqlDbType.Bit,form.IsActive);
+        Param(cmd,"@imageChanged",SqlDbType.Bit,imageChanged);Param(cmd,"@imageName",SqlDbType.NVarChar,imageName,80);
         try{return (int)(await cmd.ExecuteScalarAsync(ct))!;}
         catch(SqlException e) when(e.Number==54601){throw new UnauthorizedAccessException();}
         catch(SqlException e) when(e.Number==54602){throw new ArgumentException("Invalid alteration service.");}
