@@ -149,6 +149,8 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             form=JsonSerializer.Deserialize<CatalogueProductForm>(payload,JsonOptions)??throw new ArgumentException("Missing product.");
             if(form.Id.HasValue!=string.Equals(Request.Path.Value,"/products/edit",StringComparison.OrdinalIgnoreCase))return BadRequest();
             if(form.Measurements is null||form.Measurements.Any(x=>x.MeasurementId is null))throw new ArgumentException("Create measurements in Measurement Master before adding them.");
+            if(!form.Id.HasValue&&string.IsNullOrWhiteSpace(form.Code))
+                form=form with { Code="P-"+Guid.NewGuid().ToString("N")[..26].ToUpperInvariant() };
             if(images?.Count>5)throw new ArgumentException("Choose at most five new images per save.");
             var paths=new List<string>();
             var root=configuration["FreshAuth:ImageDirectory"];
