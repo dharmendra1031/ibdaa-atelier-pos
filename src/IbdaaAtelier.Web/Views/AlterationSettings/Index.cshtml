@@ -35,6 +35,7 @@
  <hr/>
  <div class="d-flex flex-wrap gap-2">
   @if(ViewData["CanManageCapacity"] is true){<a asp-controller="AlterationCapacity" asp-action="Index" class="btn btn-outline-primary">@T("Alteration Tailors & Capacity","خياطو التعديل والطاقة")</a>}
+  <a asp-controller="Products" asp-action="DeliverySettings" class="btn btn-outline-primary">@T("Tailoring delivery & shared calendar","تسليم التفصيل والتقويم المشترك")</a>
   <a asp-controller="Products" asp-action="ShopProfile" class="btn btn-outline-secondary">@T("Back to Shop Settings","العودة إلى إعدادات المتجر")</a>
  </div>
 </section>

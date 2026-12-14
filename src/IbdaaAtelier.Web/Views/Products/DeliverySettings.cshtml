@@ -7,15 +7,15 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
-<a asp-action="ShopProfile" class="btn btn-outline-primary mb-2">@(ar?"إعدادات المتجر":"Shop settings")</a>
+<div class="d-flex flex-wrap gap-2 mb-2"><a asp-action="ShopProfile" class="btn btn-outline-primary">@(ar?"إعدادات المتجر":"Shop settings")</a><a asp-controller="AlterationSettings" asp-action="Index" class="btn btn-outline-primary">@(ar?"سياسة تسليم التعديل":"Alteration delivery policy")</a></div>
 <p>@(ar?"رمز المتجر":"Store code"): @Model.StoreCode</p>
 <div class="fresh-kpi-grid mb-3">
 <div class="fresh-kpi"><small>@(ar?"التقويم":"Calendar")</small><strong data-calendar-confirmed="@(Model.Confirmed?"true":"false")">@(Model.Confirmed?(ar?"مؤكد":"Confirmed"):(ar?"غير مؤكد":"Not confirmed"))</strong></div>
 <div class="fresh-kpi"><small>@(ar?"رسوم الشحن المحددة":"Configured shipping rates")</small><strong data-shipping-configured="@Model.Countries.Count(x=>x.Shipping.HasValue)">@Model.Countries.Count(x=>x.Shipping.HasValue)/@Model.Countries.Count</strong></div>
 <div class="fresh-kpi"><small>@(ar?"التنبيه قبل التسليم":"Delivery alert lead time")</small><strong>@Model.AlertDays @(ar?"أيام":"days")</strong></div>
 </div>
-<h2 id="country-policy" class="h5">@(ar?"سياسة التوصيل لكل دولة":"Country delivery policy")</h2>
-<p class="small">@(ar?"المدة القياسية: ١٠ أيام عمل للكويت و١٤ خارج الكويت؛ الموعد الفعلي يعتمد على الطاقة الإنتاجية.":"Standard policy: 10 working days in Kuwait, 14 outside Kuwait; actual delivery depends on production capacity.")</p>
+<h2 id="country-policy" class="h5">@(ar?"سياسة تسليم التفصيل لكل دولة":"Tailoring delivery policy by country")</h2>
+<p class="small">@(ar?"حدد أيام العمل لكل دولة. تعتمد الطلبات الجديدة على السياسة المحفوظة والطاقة الإنتاجية. لا تتغير مواعيد الطلبات المؤكدة سابقاً.":"Set working days for each country. New orders use the saved policy and available production capacity. Existing confirmed delivery dates remain unchanged.")</p>
 @foreach(var row in Model.Countries){
 <form method="post" asp-action="SaveCountryPolicy" asp-antiforgery="true" class="row g-2 align-items-end border-bottom py-2" data-country="@row.Code">
 <input type="hidden" name="country" value="@row.Id"/><input type="hidden" name="expected" value="@row.Version"/>
