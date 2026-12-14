@@ -173,7 +173,20 @@
             sec.before(summary);
         }
         if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
-        if(product)sec.append(el("p","small text-secondary",tr("Category defaults are copied once. Customize only when needed; existing product measurements are not automatically replaced.","تُنسخ قياسات الفئة مرة واحدة. خصصها عند الحاجة؛ لا تُستبدل قياسات المنتج تلقائياً.")));
+        if(product&&form.type===3){
+            sec.append(el("p","small text-secondary",tr("Choose only the measurements needed for this service. New alterations do not automatically copy tailoring measurements.","اختر القياسات اللازمة لهذه الخدمة فقط. لا تُنسخ قياسات التفصيل تلقائياً للتعديلات الجديدة.")));
+            button(sec,tr("Add garment description & instructions","إضافة وصف الثوب وتعليمات التعديل"),()=>{
+                for(const [name,nameAr] of [["Garment description","وصف الثوب"],["Alteration instructions","تعليمات التعديل"]]){
+                    const definition={name,nameAr,inputType:2};
+                    const existing=form.measurements.find(x=>sameMeasurement(x,definition));
+                    if(existing){existing.isActive=true;continue;}
+                    const master=refs.measurements.find(x=>sameMeasurement(x,definition));
+                    const copy={...(master??{...definition,measurementId:null,code:"",unit:null,methodPolicy:0,minValue:null,maxValue:null,choicesJson:null,isRequired:false}),isActive:true,displayOrder:nextMeasurementOrder()};
+                    keyFor(copy);form.measurements.push(copy);
+                }
+                refresh();
+            });
+        }else if(product)sec.append(el("p","small text-secondary",tr("Category defaults are copied once. Customize only when needed; existing product measurements are not automatically replaced.","تُنسخ قياسات الفئة مرة واحدة. خصصها عند الحاجة؛ لا تُستبدل قياسات المنتج تلقائياً.")));
         measurementChecklist(sec);
         if(!product)sec.append(el("p","small text-secondary",tr("New measurements are saved or reused when you save the category.","تُحفظ القياسات الجديدة أو يُعاد استخدامها عند حفظ الفئة.")));
         for(const item of form.measurements){
@@ -242,14 +255,17 @@
     function render(){
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
-            select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{removedMeasurements.clear();if(!form.id){form.measurements=form.measurements.filter(x=>!x._templateCategory||x._templateCategory===form.categoryId);applyDefaults();}refresh();}).required=true;
+            select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{removedMeasurements.clear();if(!form.id){form.measurements=form.measurements.filter(x=>!x._templateCategory||x._templateCategory===form.categoryId);if(form.type===2)applyDefaults();}refresh();}).required=true;
             if(form.id){const note=el("small","col-12 text-secondary",tr("Changing category keeps this product's measurements. Review them before saving; Add category defaults is available under Product measurements.","تغيير الفئة يحافظ على قياسات المنتج. راجعها قبل الحفظ؛ يمكن إضافة قياسات الفئة من قسم قياسات المنتج."));basic.append(note);}
             const types=form.id?(form.type===1?[[1,tr("Ready-made","جاهز")]]:[[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]]):[[1,tr("Ready-made","جاهز")],[2,tr("Made-to-measure","تفصيل")],[3,tr("Alteration","تعديل")]];
             const typeSelect=select(basic,tr("Product type","نوع المنتج"),form,"type",types,()=>{
                 removedMeasurements.clear();
                 if(form.type===1){form.productionMinutes=null;form.measurements=[];form.chart=[];chart.clear();}
-                if(form.type===3){form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;}
-                if(form.type!==1&&!form.id&&form.measurements.length===0)applyDefaults();
+                if(form.type===3){
+                    form.requireSize=false;form.requireColour=false;for(const x of [...form.sizes,...form.colours])x.isActive=false;
+                    if(!form.id)form.measurements=form.measurements.filter(x=>!x._templateCategory);
+                }
+                if(form.type===2&&!form.id)applyDefaults();
                 refresh();
             });typeSelect.disabled=form.id&&form.type===1;
             if(form.id)input(basic,tr("Product code","رمز المنتج"),form,"code",{...text(30),readOnly:true});
@@ -296,6 +312,6 @@
         }
         host.querySelector("[data-editor-payload]").value=JSON.stringify(form,(k,v)=>k==="_key"||k==="_templateCategory"?undefined:v);
     });
-    if(product&&!form.id&&form.measurements.length===0&&form.categoryId)applyDefaults();
+    if(product&&form.type===2&&!form.id&&form.measurements.length===0&&form.categoryId)applyDefaults();
     render();host.querySelector("[data-editor-save]").disabled=false;
 })();

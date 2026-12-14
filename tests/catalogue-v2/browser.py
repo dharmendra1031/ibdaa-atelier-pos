@@ -314,9 +314,21 @@ with sync_playwright() as pw:
     assert not errors, errors
     print("PASS: browser category create/edit, compact product sections, hidden field validation, reusable options, category defaults, size chart, PNG upload and decoded preview")
     print("PASS: real POS product popup, size chart reload, image decode and invalid imported choice error")
-    # Add a reference to the existing alteration fixture using the normal product editor.
+    # A new alteration must not silently inherit full garment measurements.
+    goto("/products/create")
+    basic=section("Basic details")
+    select_field(basic,"Category").select_option(label="Browser Category Edited")
+    expect(page.locator("[data-measurement-summary]")).to_have_text("Length · CI Browser cuff")
+    select_field(basic,"Product type").select_option("3")
+    expect(page.locator("[data-measurement-summary]")).to_have_text("No measurements selected")
+    expect(page.locator('[data-editor-panel="sizes"]')).to_have_count(0)
+    expect(page.locator('[data-editor-panel="colours"]')).to_have_count(0)
     goto("/products?search=CI-ALTER")
     page.get_by_role("row").filter(has_text="CI-ALTER").get_by_role("link",name="Edit",exact=True).click()
+    sec=section("Product measurements")
+    sec.get_by_role("button",name="Add garment description & instructions",exact=True).click()
+    sec.get_by_role("button",name="Add garment description & instructions",exact=True).click()
+    expect(sec.locator("[data-measurement-row]")).to_have_count(2)
     page.locator("#newCataloguePhotos").set_input_files({"name":"job-reference.png","mimeType":"image/png","buffer":PNG})
     save("/products")
     # Use separate authenticated browser sessions and real saved V2 data.
@@ -651,6 +663,10 @@ with sync_playwright() as pw:
     cashier_tab.locator(".fresh-product-tile").filter(has_text="CI-ALTER").click()
     expect(cashier_tab.locator("#line-size")).not_to_be_visible()
     expect(cashier_tab.locator("#line-colour")).not_to_be_visible()
+    cashier_tab.locator("#item-fields").get_by_label("Garment description",exact=True).fill("Black abaya CI")
+    instructions=cashier_tab.locator("#item-fields").get_by_label("Alteration instructions",exact=True)
+    expect(instructions).to_have_js_property("tagName","TEXTAREA")
+    instructions.fill("Shorten both sleeves by 3 cm CI")
     expect(cashier_tab.locator("#add-line")).to_be_enabled()
     expect(cashier_tab.locator("#item-schedule")).to_contain_text("Estimated delivery:",timeout=15000)
     expect(cashier_tab.locator("#item-schedule")).to_contain_text("Suggested tailor:")
@@ -779,7 +795,9 @@ with sync_playwright() as pw:
     assert photo_result.status==200 and photo_result.headers["content-type"].startswith("image/")
     assert tailor_ctx.request.get(BASE+"/production/photo?id=9223372036854775807").status==404
     expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "1")
-    print("PASS: assigned tailor reads actual reference photo without POS permissions")
+    expect(tailor_tab.locator("[data-job-card]")).to_contain_text("Black abaya CI")
+    expect(tailor_tab.locator("[data-job-card]")).to_contain_text("Shorten both sleeves by 3 cm CI")
+    print("PASS: assigned tailor reads actual reference photo and alteration instructions without POS permissions")
     # Use the existing second tailor fixture, not a new permission or image system.
     other_ctx, other_tab = role_session("ci-capacity-tailor")
     try:
