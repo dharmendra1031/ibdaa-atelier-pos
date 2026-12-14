@@ -58,6 +58,17 @@ public sealed class AlterationService
         }
         catch(SqlException e) when(e.Number==54601){throw new UnauthorizedAccessException();}
     }
+    public async Task<string?> ImageNameAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
+    {
+        Guard(actor);
+        if(id<=0)throw new ArgumentException("Invalid service id.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var cmd=new SqlCommand("dbo.AlterationMasterRead",conn){CommandType=CommandType.StoredProcedure};
+        Actor(cmd,actor);Param(cmd,"@id",SqlDbType.Int,id);Param(cmd,"@imageOnly",SqlDbType.Bit,true);
+        try{return (await cmd.ExecuteScalarAsync(ct)) as string;}
+        catch(SqlException e) when(e.Number==54601){throw new UnauthorizedAccessException();}
+    }
+
     public async Task<int> SaveAsync(FreshAuthIdentity actor,AlterationModel form,CancellationToken ct,bool imageChanged=false,string? imageName=null)
     {
         Guard(actor);

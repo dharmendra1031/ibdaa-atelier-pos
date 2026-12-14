@@ -79,8 +79,7 @@ public sealed class PosController(FreshProductService products):Controller
         if(!ModelState.IsValid||id<=0)return BadRequest();
         try
         {
-            var catalogue=await alterations.PosCatalogueAsync(actor,ct,id);
-            var name=catalogue.Services.SingleOrDefault()?.ImageName;
+            var name=await alterations.ImageNameAsync(actor,id,ct);
             var image=IbdaaAtelier.Web.Services.ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],name,"alteration");
             if(image is null)return NotFound();
             Response.Headers["X-Content-Type-Options"]="nosniff";

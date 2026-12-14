@@ -34,8 +34,8 @@ public sealed class MaterialsController(FreshMaterialService materials,ProductIm
         if(!ModelState.IsValid||id<=0)return BadRequest();
         try
         {
-            var row=(await materials.ReadAsync(actor,id,null,null,null,null,ct)).Rows.SingleOrDefault();
-            var image=ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],row?.ImageName,"material");
+            var name=await materials.ImageNameAsync(actor,id,ct);
+            var image=ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],name,"material");
             if(image is null)return NotFound();
             Response.Headers["X-Content-Type-Options"]="nosniff";
             return PhysicalFile(image.Value.Path,image.Value.ContentType);

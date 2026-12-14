@@ -57,6 +57,17 @@ public sealed class AlterationBookingService
         }
         catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}
     }
+    public async Task<string?> ImageNameAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
+    {
+        Guard(actor);
+        if(id<=0)throw new ArgumentException("Invalid service id.");
+        await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
+        await using var cmd=new SqlCommand("dbo.AlterationBookingCatalogue",db){CommandType=CommandType.StoredProcedure};
+        Actor(cmd,actor);Param(cmd,"@id",SqlDbType.Int,id);Param(cmd,"@imageOnly",SqlDbType.Bit,true);
+        try{return (await cmd.ExecuteScalarAsync(ct)) as string;}
+        catch(SqlException e) when(e.Number==54611){throw new UnauthorizedAccessException();}
+    }
+
     public async Task<long> SaveAsync(FreshAuthIdentity actor,Guid requestKey,string? customer,string? mobile,string? payload,CancellationToken ct)
     {
         Guard(actor);

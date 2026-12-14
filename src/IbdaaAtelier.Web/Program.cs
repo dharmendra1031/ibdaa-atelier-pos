@@ -101,6 +101,22 @@ app.Use(async (context, next) =>
     await next(context);
 });
 app.UseRouting();
+// Record slow dynamic requests without logging query strings, form values or customer data.
+app.Use(async (context,next) =>
+{
+    var start=System.Diagnostics.Stopwatch.GetTimestamp();
+    try { await next(context); }
+    finally
+    {
+        var elapsed=System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        if(elapsed>=750)
+        {
+            var route=(context.GetEndpoint() as Microsoft.AspNetCore.Routing.RouteEndpoint)?.RoutePattern.RawText ?? "(unmatched)";
+            app.Logger.LogWarning("Slow request: {Method} {Route} status {Status} in {ElapsedMs:F0} ms",
+                context.Request.Method,route,context.Response.StatusCode,elapsed);
+        }
+    }
+});
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

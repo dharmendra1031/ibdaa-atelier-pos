@@ -54,13 +54,18 @@ IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.OrderIte
  CREATE UNIQUE INDEX UX_OrderItems_AlterationBookingItem ON dbo.OrderItems(AlterationBookingItemId)
  WHERE AlterationBookingItemId IS NOT NULL;
 GO
-CREATE OR ALTER PROCEDURE dbo.AlterationBookingCatalogue @actor int,@version int,@id int=NULL
+CREATE OR ALTER PROCEDURE dbo.AlterationBookingCatalogue @actor int,@version int,@id int=NULL,@imageOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2,4)
  AND (PermissionMask&14)=14 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 54611,'Alteration booking permission required.',1;
+ IF @imageOnly=1
+ BEGIN
+  SELECT ImageName FROM dbo.AlterationServices WHERE AlterationServiceId=@id AND IsActive=1 AND WorkMinutes IS NOT NULL;
+  RETURN;
+ END;
  SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,MeasurementsJson,RowVersion,ImageName
  FROM dbo.AlterationServices WHERE IsActive=1 AND WorkMinutes IS NOT NULL AND (@id IS NULL OR AlterationServiceId=@id) ORDER BY Name,AlterationServiceId;
  SELECT AutomaticTailorAssignment FROM dbo.AlterationSettings WHERE SettingsId=1;

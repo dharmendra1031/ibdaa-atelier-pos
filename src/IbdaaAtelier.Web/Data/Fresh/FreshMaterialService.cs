@@ -63,6 +63,23 @@ public sealed class FreshMaterialService
         catch(SqlException e) when(e.Number==53951){throw new UnauthorizedAccessException();}
         catch(SqlException e) when(e.Number==53952){throw new ArgumentException("Invalid filter.");}
     }
+    public async Task<string?> ImageNameAsync(FreshAuthIdentity actor,int id,CancellationToken ct)
+    {
+        Guard(actor);
+        if(id<=0)throw new ArgumentException("Invalid material id.");
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
+        await using var cmd=new SqlCommand("dbo.FreshMaterials",conn,tx){CommandType=CommandType.StoredProcedure};
+        Actor(cmd,actor);Param(cmd,"@id",SqlDbType.Int,id);Param(cmd,"@imageOnly",SqlDbType.Bit,true);
+        try
+        {
+            var name=(await cmd.ExecuteScalarAsync(ct)) as string;
+            await tx.CommitAsync(ct);
+            return name;
+        }
+        catch(SqlException e) when(e.Number==53951){throw new UnauthorizedAccessException();}
+    }
+
     public async Task<int> SaveAsync(FreshAuthIdentity actor,FreshMaterialForm form,CancellationToken ct,bool imageChanged=false,string? imageName=null)
     {
         Guard(actor);if((!imageChanged&&imageName is not null)||(imageName is not null&&!IbdaaAtelier.Web.Services.ProductImageFiles.ValidStoredName(imageName,"material")))throw new ArgumentException("Invalid material image.");

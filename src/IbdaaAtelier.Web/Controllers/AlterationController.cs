@@ -43,8 +43,8 @@ public sealed class AlterationController(AlterationService services,ProductImage
         if(!ModelState.IsValid||id<=0)return BadRequest();
         try
         {
-            var service=(await services.ReadAsync(actor,id,null,ct)).SingleOrDefault();
-            var image=ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],service?.ImageName,"alteration");
+            var name=await services.ImageNameAsync(actor,id,ct);
+            var image=ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],name,"alteration");
             if(image is null)return NotFound();
             Response.Headers["X-Content-Type-Options"]="nosniff";
             return PhysicalFile(image.Value.Path,image.Value.ContentType);

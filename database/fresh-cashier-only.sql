@@ -1572,11 +1572,17 @@ BEGIN
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks,ChangesJson) VALUES(@actor,CASE WHEN @oldCode IS NULL THEN 195 ELSE 196 END,22,@id,@oldActive,@active,N''MaterialCategory.Save'',(SELECT JSON_QUERY(@previous) AS oldValues,JSON_QUERY(@new) AS newValues FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  SELECT @id;
 END;';
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshMaterials @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL,@category int=NULL,@before int=NULL AS
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshMaterials @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL,@category int=NULL,@before int=NULL,@imageOnly bit=0 AS
 BEGIN
  SET NOCOUNT ON;
  IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
  IF @id<=0 OR @category<=0 OR @before<=0 THROW 53952,''Invalid material filter'',1;
+ IF @imageOnly=1
+ BEGIN
+  IF @id IS NULL THROW 53952,''Material id required'',1;
+  SELECT ImageName FROM dbo.Materials WHERE MaterialId=@id;
+  RETURN;
+ END;
  DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
  SELECT TOP(26) m.MaterialId,m.MaterialCode,m.Name,m.NameAr,m.MaterialCategoryId,m.BaseUnitId,m.ColourId,m.TrackingType,m.MinimumStock,m.Specification,m.IsActive,CONVERT(binary(8),m.RowVersion),c.Name,c.NameAr,u.UnitCode,cl.Name,cl.NameAr,m.ImageName
  FROM dbo.Materials m JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId

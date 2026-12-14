@@ -44,13 +44,18 @@ IF COL_LENGTH(N'dbo.AlterationServices',N'ImageName') IS NULL
  ALTER TABLE dbo.AlterationServices ADD ImageName nvarchar(80) NULL;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationMasterRead
- @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL
+ @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@imageOnly bit=0
 AS
 BEGIN
  SET NOCOUNT ON;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2)
     AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
     THROW 54601,'Alteration master permission required.',1;
+ IF @imageOnly=1
+ BEGIN
+  SELECT ImageName FROM dbo.AlterationServices WHERE AlterationServiceId=@id;
+  RETURN;
+ END;
  SELECT AlterationServiceId,Name,NameAr,PriceType,PriceKwd,WorkMinutes,Description,MeasurementsJson,IsActive,RowVersion,ImageName
  FROM dbo.AlterationServices
  WHERE (@id IS NULL OR AlterationServiceId=@id) AND (@search IS NULL OR CHARINDEX(@search,Name)>0 OR CHARINDEX(@search,NameAr)>0
