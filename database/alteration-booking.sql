@@ -17,13 +17,13 @@ BEGIN
  CREATE TABLE dbo.AlterationBookingItems(
   BookingItemId bigint IDENTITY(1,1) PRIMARY KEY,
   BookingId bigint NOT NULL REFERENCES dbo.AlterationBookings(BookingId),
-  LineNo int NOT NULL CHECK(LineNo>0), AlterationServiceId int NOT NULL REFERENCES dbo.AlterationServices(AlterationServiceId),
+  [LineNo] int NOT NULL CHECK([LineNo]>0), AlterationServiceId int NOT NULL REFERENCES dbo.AlterationServices(AlterationServiceId),
   ServiceName nvarchar(150) NOT NULL, ServiceNameAr nvarchar(150) NOT NULL,
   PriceType tinyint NOT NULL CHECK(PriceType IN(1,2)), UnitPrice decimal(18,3) NOT NULL CHECK(UnitPrice>0),
   Quantity int NOT NULL CHECK(Quantity BETWEEN 1 AND 20), WorkMinutes int NOT NULL CHECK(WorkMinutes>0),
   Garment nvarchar(150) NULL, Instructions nvarchar(500) NULL,
   MeasurementsJson nvarchar(max) NOT NULL CHECK(ISJSON(MeasurementsJson)=1 AND LEFT(LTRIM(MeasurementsJson),1)=N'['),
-  CONSTRAINT UQ_AlterationBookingLine UNIQUE(BookingId,LineNo)
+  CONSTRAINT UQ_AlterationBookingLine UNIQUE(BookingId,[LineNo])
  );
 END;
 GO
@@ -67,7 +67,7 @@ BEGIN
  END;
  IF (SELECT COUNT(*) FROM OPENJSON(@lines)) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM OPENJSON(@lines) WHERE type<>5)
  THROW 54612,'Invalid alteration lines.',1;
- DECLARE @input TABLE(LineNo int PRIMARY KEY,ServiceId int,Expected binary(8),Quantity int,Price decimal(18,3),Garment nvarchar(150),Instructions nvarchar(500),ValuesJson nvarchar(max));
+ DECLARE @input TABLE([LineNo] int PRIMARY KEY,ServiceId int,Expected binary(8),Quantity int,Price decimal(18,3),Garment nvarchar(150),Instructions nvarchar(500),ValuesJson nvarchar(max));
  IF EXISTS(SELECT 1 FROM OPENJSON(@lines) j WHERE
    LEN(JSON_VALUE(j.value,'$.version'))<>16 OR TRY_CONVERT(binary(8),JSON_VALUE(j.value,'$.version'),2) IS NULL
    OR LEN(JSON_VALUE(j.value,'$.garment'))>150 OR LEN(JSON_VALUE(j.value,'$.instructions'))>500
@@ -89,24 +89,24 @@ BEGIN
  THROW 54614,'Starting prices require authorized final price; fixed prices cannot change.',1;
  IF EXISTS(SELECT 1 FROM @input i CROSS APPLY OPENJSON(i.ValuesJson) v WHERE v.type<>5 OR TRY_CONVERT(int,JSON_VALUE(v.value,'$.index')) IS NULL)
  THROW 54612,'Invalid measurement entries.',1;
- DECLARE @entered TABLE(LineNo int,FieldIndex int,CurrentValue decimal(9,2),TargetValue decimal(9,2));
+ DECLARE @entered TABLE([LineNo] int,FieldIndex int,CurrentValue decimal(9,2),TargetValue decimal(9,2));
  IF EXISTS(SELECT 1 FROM @input i CROSS APPLY OPENJSON(i.ValuesJson) v WHERE
  (JSON_VALUE(v.value,'$.current') IS NOT NULL AND (TRY_CONVERT(decimal(9,2),JSON_VALUE(v.value,'$.current')) IS NULL OR
  TRY_CONVERT(decimal(18,6),JSON_VALUE(v.value,'$.current'))<>TRY_CONVERT(decimal(9,2),JSON_VALUE(v.value,'$.current'))))
  OR (JSON_VALUE(v.value,'$.target') IS NOT NULL AND (TRY_CONVERT(decimal(9,2),JSON_VALUE(v.value,'$.target')) IS NULL OR
  TRY_CONVERT(decimal(18,6),JSON_VALUE(v.value,'$.target'))<>TRY_CONVERT(decimal(9,2),JSON_VALUE(v.value,'$.target')))))
  THROW 54612,'Invalid measurement precision.',1;
- INSERT @entered SELECT i.LineNo,CONVERT(int,JSON_VALUE(v.value,'$.index')),
+ INSERT @entered SELECT i.[LineNo],CONVERT(int,JSON_VALUE(v.value,'$.index')),
  TRY_CONVERT(decimal(9,2),JSON_VALUE(v.value,'$.current')),TRY_CONVERT(decimal(9,2),JSON_VALUE(v.value,'$.target'))
  FROM @input i CROSS APPLY OPENJSON(i.ValuesJson) v;
- DECLARE @fields TABLE(LineNo int,FieldIndex int,Name nvarchar(100),NameAr nvarchar(100),Unit nvarchar(10),Required bit,PRIMARY KEY(LineNo,FieldIndex));
- INSERT @fields SELECT i.LineNo,CONVERT(int,m.[key]),JSON_VALUE(m.value,'$.name'),JSON_VALUE(m.value,'$.nameAr'),
+ DECLARE @fields TABLE([LineNo] int,FieldIndex int,Name nvarchar(100),NameAr nvarchar(100),Unit nvarchar(10),Required bit,PRIMARY KEY([LineNo],FieldIndex));
+ INSERT @fields SELECT i.[LineNo],CONVERT(int,m.[key]),JSON_VALUE(m.value,'$.name'),JSON_VALUE(m.value,'$.nameAr'),
  JSON_VALUE(m.value,'$.unit'),CASE JSON_VALUE(m.value,'$.isRequired') WHEN 'true' THEN 1 ELSE 0 END
  FROM @input i JOIN dbo.AlterationServices s ON s.AlterationServiceId=i.ServiceId CROSS APPLY OPENJSON(s.MeasurementsJson) m;
- IF EXISTS(SELECT 1 FROM @entered GROUP BY LineNo,FieldIndex HAVING COUNT(*)>1)
- OR EXISTS(SELECT 1 FROM @entered e LEFT JOIN @fields f ON f.LineNo=e.LineNo AND f.FieldIndex=e.FieldIndex
- WHERE f.LineNo IS NULL OR e.CurrentValue<=0 OR e.TargetValue<=0 OR (e.CurrentValue IS NULL AND e.TargetValue IS NOT NULL) OR (e.CurrentValue IS NOT NULL AND e.TargetValue IS NULL))
- OR EXISTS(SELECT 1 FROM @fields f LEFT JOIN @entered e ON e.LineNo=f.LineNo AND e.FieldIndex=f.FieldIndex
+ IF EXISTS(SELECT 1 FROM @entered GROUP BY [LineNo],FieldIndex HAVING COUNT(*)>1)
+ OR EXISTS(SELECT 1 FROM @entered e LEFT JOIN @fields f ON f.[LineNo]=e.[LineNo] AND f.FieldIndex=e.FieldIndex
+ WHERE f.[LineNo] IS NULL OR e.CurrentValue<=0 OR e.TargetValue<=0 OR (e.CurrentValue IS NULL AND e.TargetValue IS NOT NULL) OR (e.CurrentValue IS NOT NULL AND e.TargetValue IS NULL))
+ OR EXISTS(SELECT 1 FROM @fields f LEFT JOIN @entered e ON e.[LineNo]=f.[LineNo] AND e.FieldIndex=f.FieldIndex
  WHERE f.Required=1 AND (e.CurrentValue IS NULL OR e.TargetValue IS NULL))
  THROW 54612,'Missing, duplicate or invalid alteration measurements.',1;
  DECLARE @total decimal(18,3),@minutes bigint;
@@ -115,10 +115,10 @@ BEGIN
  INSERT dbo.AlterationBookings(RequestKey,PayloadHash,CustomerName,Mobile,TotalKwd,WorkMinutes,CreatedBy)
  VALUES(@key,@hash,@customer,@mobile,@total,@minutes,@actor);
  SET @booking=CONVERT(bigint,SCOPE_IDENTITY());
- INSERT dbo.AlterationBookingItems(BookingId,LineNo,AlterationServiceId,ServiceName,ServiceNameAr,PriceType,UnitPrice,Quantity,WorkMinutes,Garment,Instructions,MeasurementsJson)
- SELECT @booking,i.LineNo,s.AlterationServiceId,s.Name,s.NameAr,s.PriceType,i.Price,i.Quantity,s.WorkMinutes,i.Garment,i.Instructions,
+ INSERT dbo.AlterationBookingItems(BookingId,[LineNo],AlterationServiceId,ServiceName,ServiceNameAr,PriceType,UnitPrice,Quantity,WorkMinutes,Garment,Instructions,MeasurementsJson)
+ SELECT @booking,i.[LineNo],s.AlterationServiceId,s.Name,s.NameAr,s.PriceType,i.Price,i.Quantity,s.WorkMinutes,i.Garment,i.Instructions,
   (SELECT f.Name AS name,f.NameAr AS nameAr,f.Unit AS unit,f.Required AS isRequired,e.CurrentValue AS [current],e.TargetValue AS target
-   FROM @fields f LEFT JOIN @entered e ON e.LineNo=f.LineNo AND e.FieldIndex=f.FieldIndex WHERE f.LineNo=i.LineNo
+   FROM @fields f LEFT JOIN @entered e ON e.[LineNo]=f.[LineNo] AND e.FieldIndex=f.FieldIndex WHERE f.[LineNo]=i.[LineNo]
    ORDER BY f.FieldIndex FOR JSON PATH,INCLUDE_NULL_VALUES)
  FROM @input i JOIN dbo.AlterationServices s ON s.AlterationServiceId=i.ServiceId;
  COMMIT TRANSACTION;SELECT @booking;
@@ -140,7 +140,7 @@ BEGIN
  SELECT BookingId,CustomerName,Mobile,TotalKwd,WorkMinutes FROM dbo.AlterationBookings WHERE BookingId=@id AND (CreatedBy=@actor OR @all=1);
  SELECT i.ServiceName,i.ServiceNameAr,i.UnitPrice,i.Quantity,i.WorkMinutes,i.Garment,i.Instructions,i.MeasurementsJson
  FROM dbo.AlterationBookingItems i JOIN dbo.AlterationBookings b ON b.BookingId=i.BookingId
- WHERE b.BookingId=@id AND (b.CreatedBy=@actor OR @all=1) ORDER BY i.LineNo;
+ WHERE b.BookingId=@id AND (b.CreatedBy=@actor OR @all=1) ORDER BY i.[LineNo];
 END;
 GO
 GRANT EXECUTE ON dbo.AlterationBookingCatalogue TO ibdaa_runtime_guard;

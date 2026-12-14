@@ -50,9 +50,15 @@ with sync_playwright() as pw:
     bad[0]["measurements"]=[]
     response=ctx.request.post(BASE+"/alteration-booking",form=dict(__RequestVerificationToken=token,requestKey=key,customer="CI alteration customer",mobile="+96555501234",payload=json.dumps(bad)),max_redirects=0)
     assert response.status==400,response.status
-    page.locator("[data-save-draft]").click()
+    with page.expect_request(lambda req: req.url==BASE+"/alteration-booking" and req.method=="POST") as posted:
+        page.locator("[data-save-draft]").click()
     expect(page).to_have_url(re.compile(BASE+r"/alteration-booking/draft\?id=\d+"))
     saved=page.url
+    raw=posted.value.post_data_buffer
+    content_type=posted.value.headers["content-type"]
+    replay=ctx.request.post(BASE+"/alteration-booking",data=raw,headers={"Content-Type":content_type},max_redirects=0)
+    assert replay.status==302,replay.status
+    assert replay.headers["location"]==saved.removeprefix(BASE),replay.headers["location"]
     expect(page.locator("[data-saved-total]")).to_have_text("5.000 KWD")
     expect(page.locator("[data-saved-alteration-line]")).to_have_count(2)
     expect(page.locator("[data-saved-measurement]")).to_contain_text("57")
