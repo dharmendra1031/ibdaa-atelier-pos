@@ -25,7 +25,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             var query=search?.Trim();
             if(!string.IsNullOrEmpty(query))
                 measurements=measurements.Where(m=>m.Name.Contains(query,StringComparison.OrdinalIgnoreCase)||
-                    m.NameAr.Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
+                    m.NameAr.Contains(query,StringComparison.OrdinalIgnoreCase)||m.Code.Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
             return View("~/Views/Catalogue/MeasurementMaster.cshtml",measurements);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}

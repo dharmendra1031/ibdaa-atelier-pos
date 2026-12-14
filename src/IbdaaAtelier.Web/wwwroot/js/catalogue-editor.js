@@ -61,6 +61,8 @@
     const text=(maxLength,required=true)=>({maxLength,required});
     const normalize=v=>String(v??"").trim().toLowerCase();
     const sameMeasurement=(a,b)=>a.inputType===b.inputType&&normalize(a.name)===normalize(b.name)&&normalize(a.nameAr)===normalize(b.nameAr);
+    const measurementType=m=>m.inputType===1?tr("Numeric","رقمي"):m.inputType===2?tr("Text","نص"):tr("Selection","اختيار");
+    const mappedMeasurement=choice=>form.measurements.find(x=>x.measurementId===choice.measurementId||sameMeasurement(x,choice));
     function addPicker(parent,items,idKey,available,make,label){
         const row=el("div","d-flex gap-2 align-items-center flex-wrap mb-2");
         const n=el("select","form-select w-auto");
@@ -107,11 +109,11 @@
         for(const item of defaults){
             if(form.measurements.some(x=>x.measurementId===item.measurementId||
                 (x.code||"").toUpperCase()===item.code.toUpperCase()||sameMeasurement(x,item)))continue;
-            const copy={...item,displayOrder:form.measurements.length,_templateCategory:form.categoryId};keyFor(copy);form.measurements.push(copy);
+            const copy={...item,displayOrder:nextMeasurementOrder(),_templateCategory:form.categoryId};keyFor(copy);form.measurements.push(copy);
         }
     }
     // Shared one-click measurement selection; keep draft settings when a field is reselected.
-    let measurementSearch="",measurementScroll=0;
+    let measurementSearch="",measurementScroll=0,selectedMeasurementsOnly=false;
     const removedMeasurements=new Map();
     const nextMeasurementOrder=()=>Math.max(-1,...form.measurements.map(x=>x.displayOrder??0))+1;
     function measurementChecklist(parent){
@@ -122,18 +124,32 @@
         count.textContent=form.measurements.filter(x=>x.isActive).length+tr(" active measurements"," قياسات نشطة");
         const list=el("div","border rounded p-2 mb-2");
         list.style.maxHeight="14rem";list.style.overflowY="auto";list.dataset.measurementChecklist="true";
-        parent.append(search,count,list);
+        const toolbar=el("div","d-flex flex-wrap align-items-center gap-2 mb-2");
+        search.classList.remove("mb-2");search.classList.add("w-auto","flex-grow-1");
+        toolbar.append(search);
+        const filter=button(toolbar,tr("Selected only","المحدد فقط"),()=>{
+            selectedMeasurementsOnly=!selectedMeasurementsOnly;measurementScroll=0;draw();
+        });
+        filter.dataset.measurementSelectedFilter="true";
+        const reset=button(toolbar,tr("Clear search","مسح البحث"),()=>{measurementSearch="";search.value="";measurementScroll=0;draw();search.focus();});
+        reset.dataset.measurementClearSearch="true";
+        count.setAttribute("aria-live","polite");
+        parent.append(toolbar,count,list);
         const choices=refs.measurements.filter(x=>x.isActive!==false);
         const draw=()=>{
             list.replaceChildren();
             const query=normalize(measurementSearch);
-            const visible=choices.filter(x=>[x.name,x.nameAr,x.code].some(v=>normalize(v).includes(query)));
-            if(!visible.length)list.append(el("p","small text-secondary mb-0",tr("No matching measurements","لا توجد قياسات مطابقة")));
+            filter.setAttribute("aria-pressed",String(selectedMeasurementsOnly));
+            filter.classList.toggle("active",selectedMeasurementsOnly);
+            reset.hidden=!measurementSearch;
+            const visible=choices.filter(x=>(!selectedMeasurementsOnly||mappedMeasurement(x))&&[x.name,x.nameAr,x.code].some(v=>normalize(v).includes(query)));
+            count.textContent=form.measurements.filter(x=>x.isActive).length+tr(" active measurements"," قياسات نشطة")+ " · "+visible.length+tr(" matching choices"," خيارات مطابقة");
+            if(!visible.length)list.append(el("p","small text-secondary mb-0",selectedMeasurementsOnly&&!query?tr("No existing measurements selected","لم يتم تحديد قياسات موجودة"):tr("No matching measurements","لا توجد قياسات مطابقة")));
             const g=grid(list);
             for(const choice of visible){
-                const current=form.measurements.find(x=>x.measurementId===choice.measurementId||sameMeasurement(x,choice));
+                const current=mappedMeasurement(choice);
                 const repeated=choices.some(x=>x!==choice&&normalize(bilingual(x))===normalize(bilingual(choice)));
-                const label=repeated?bilingual(choice)+" — "+choice.code:bilingual(choice);
+                const label=repeated?bilingual(choice)+" — "+measurementType(choice)+" · "+choice.code:bilingual(choice);
                 const row=el("label","col-12 col-sm-6 col-xl-4 d-flex gap-2 align-items-center");
                 const c=el("input","form-check-input flex-shrink-0");c.type="checkbox";c.checked=!!current;
                 c.dataset.measurementChoice=String(choice.measurementId);
@@ -148,7 +164,7 @@
                         form.measurements.splice(form.measurements.indexOf(current),1);
                     }
                     refresh();
-                    root.querySelector('[data-measurement-choice="'+choice.measurementId+'"]')?.focus({preventScroll:true});
+                    (root.querySelector('[data-measurement-choice="'+choice.measurementId+'"]')||root.querySelector("[data-measurement-selected-filter]"))?.focus({preventScroll:true});
                 });
                 row.append(c,el("span","",label));
                 if(current&&!current.isActive)row.append(el("small","text-secondary",tr("(inactive)","(غير نشط)")));
@@ -172,7 +188,14 @@
             summary.dataset.measurementSummary="true";
             sec.before(summary);
         }
-        if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
+        if(product&&form.categoryId){
+            const defaults=refs.categoryDefaults?.[form.categoryId]||[];
+            const missing=defaults.filter(item=>!form.measurements.some(x=>x.measurementId===item.measurementId||(x.code||"").toUpperCase()===item.code.toUpperCase()||sameMeasurement(x,item))).length;
+            const add=button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
+            add.disabled=missing===0;
+            const hint=el("small","d-block text-secondary my-1",missing?missing+tr(" category defaults available to add"," قياسات افتراضية متاحة للإضافة"):tr("No additional category defaults","لا توجد قياسات افتراضية إضافية"));
+            sec.append(hint);
+        }
         if(product)sec.append(el("p","small text-secondary",tr("Category defaults are copied once. Customize only when needed; existing product measurements are not automatically replaced.","تُنسخ قياسات الفئة مرة واحدة. خصصها عند الحاجة؛ لا تُستبدل قياسات المنتج تلقائياً.")));
         measurementChecklist(sec);
         if(!product)sec.append(el("p","small text-secondary",tr("New measurements are saved or reused when you save the category.","تُحفظ القياسات الجديدة أو يُعاد استخدامها عند حفظ الفئة.")));
@@ -195,9 +218,9 @@
                     refresh();
                 });
             }
-            const flags=product?grid(row):null;
+            const flags=grid(row);
             const advanced=panel(row,"measurement-"+keyFor(item),tr("Measurement settings","إعدادات القياس"));
-            const status=flags??grid(advanced);
+            const status=flags;
             check(status,tr("Required","إلزامي"),item,"isRequired");
             check(status,tr("Active","نشط"),item,"isActive",refresh);
             const g=grid(advanced);

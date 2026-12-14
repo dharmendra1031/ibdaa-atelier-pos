@@ -11,9 +11,10 @@
         <h1 class="h3">@ViewData["Title"]</h1>
         <div class="d-flex gap-2"><a href="/categories" class="btn btn-outline-secondary">@T("Categories","الفئات")</a><a href="/products" class="btn btn-outline-secondary">@T("Products","المنتجات")</a></div>
     </div>
-    <p class="text-secondary">@T("Create each measurement once. Codes are automatic. Product and category configurations reuse these fields. Existing measurement identities are not changed.","أنشئ كل قياس مرة واحدة. الرموز تلقائية. تعيد إعدادات المنتجات والفئات استخدام هذه الحقول. لا تتغير معرفات القياسات السابقة.")</p>
+    <p class="text-secondary">@T("Search before creating a measurement. Matching English and Arabic names with the same input type reuse the existing measurement. Units, required fields and choices are configured in the category or product.","ابحث قبل إنشاء قياس. يُعاد استخدام القياس عند تطابق الاسمين ونوع الإدخال. تُضبط الوحدات والإلزام والخيارات في الفئة أو المنتج.")</p>
     @if(TempData["MeasurementSuccess"] is not null){<p role="status" class="text-success">@T("Measurement saved or existing measurement reused.","تم حفظ القياس أو إعادة استخدام قياس موجود.")</p>}
     @if(TempData["MeasurementError"] is not null){<p role="alert" class="text-danger">@T("Check measurement names and type, then try again.","تحقق من أسماء القياس ونوعه ثم أعد المحاولة.")</p>}
+    <h2 class="h5 mt-2">@T("Add measurement","إضافة قياس")</h2>
     <form method="post" action="/measurement-master" class="row g-3 align-items-end">
         @Html.AntiForgeryToken()
         <div class="col-md-4"><label class="form-label" for="measurement-name">@T("English name","الاسم الإنجليزي")</label><input class="form-control" id="measurement-name" name="name" maxlength="100" required/></div>
@@ -21,14 +22,15 @@
         <div class="col-md-2"><label class="form-label" for="measurement-type">@T("Input type","نوع الإدخال")</label><select id="measurement-type" name="inputType" class="form-select"><option value="1">@T("Numeric","رقمي")</option><option value="2">@T("Text","نص")</option><option value="3">@T("Selection","اختيار")</option></select></div>
         <div class="col-md-2"><button type="submit" class="btn btn-primary">@T("Save measurement","حفظ القياس")</button></div>
     </form>
+    <h2 class="h5 mt-4 mb-0">@T("Existing measurements","القياسات الموجودة")</h2>
     <form method="get" action="/measurement-master" class="d-flex flex-wrap align-items-center gap-2 mt-4">
         <label class="visually-hidden" for="measurement-search">@T("Search measurements","بحث القياسات")</label>
-        <input type="search" id="measurement-search" name="search" value="@search" maxlength="100" class="form-control w-auto flex-grow-1" placeholder="@T("Search English or Arabic name","ابحث بالاسم الإنجليزي أو العربي")"/>
+        <input type="search" id="measurement-search" name="search" value="@search" maxlength="100" class="form-control w-auto flex-grow-1" placeholder="@T("Search name or measurement code","ابحث بالاسم أو رمز القياس")"/>
         <button type="submit" class="btn btn-primary">@T("Search","بحث")</button>
         @if(!string.IsNullOrWhiteSpace(search)){<a href="/measurement-master" class="btn btn-outline-secondary">@T("Clear","مسح")</a>}
     </form>
-    <div class="table-responsive mt-3"><table class="table table-hover"><thead><tr><th>English</th><th>العربية</th><th>@T("Type","النوع")</th></tr></thead><tbody>
-    @foreach(var m in Model){<tr data-master-measurement="@m.MeasurementId"><td>@m.Name</td><td dir="rtl">@m.NameAr</td><td>@(m.InputType==1?T("Numeric","رقمي"):m.InputType==2?T("Text","نص"):T("Selection","اختيار"))</td></tr>}
+    <div class="table-responsive mt-3"><table class="table table-hover"><thead><tr><th>English</th><th>العربية</th><th>@T("Type","النوع")</th><th>@T("Reference code","الرمز المرجعي")</th></tr></thead><tbody>
+    @foreach(var m in Model){<tr data-master-measurement="@m.MeasurementId"><td>@m.Name</td><td dir="rtl">@m.NameAr</td><td>@(m.InputType==1?T("Numeric","رقمي"):m.InputType==2?T("Text","نص"):T("Selection","اختيار"))</td><td dir="ltr" class="small text-secondary text-break">@m.Code</td></tr>}
     </tbody></table></div>
     @if(Model.Count==0){<p class="text-secondary" role="status">@T("No matching measurements","لا توجد قياسات مطابقة")</p>}
 </section>
