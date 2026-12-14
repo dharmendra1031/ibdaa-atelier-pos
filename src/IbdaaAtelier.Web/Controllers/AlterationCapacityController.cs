@@ -21,14 +21,14 @@ public sealed class AlterationCapacityController(AlterationCapacityService capac
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpPost("/alteration-capacity"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Save(int id,string? expected,int daily,int[]? off,string? leave,int[]? skills,CancellationToken ct)
+    public async Task<IActionResult> Save(int id,string? expected,int[]? skills,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!AlterationCapacityService.CanManage(actor))return StatusCode(403);
-        if(!ModelState.IsValid)return BadRequest();
-        try{await capacity.SaveAsync(actor,id,expected,daily,off??[],leave,skills??[],ct);return RedirectToAction(nameof(Index),new{id});}
+        if(!ModelState.IsValid||Request.Form.ContainsKey("daily")||Request.Form.ContainsKey("off")||Request.Form.ContainsKey("leave"))return BadRequest(T("Edit the shared calendar in Tailor Master.","عدّل التقويم المشترك في سجل الخياطين."));
+        try{await capacity.SaveAsync(actor,id,expected,skills??[],ct);return RedirectToAction(nameof(Index),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(ArgumentException){return BadRequest(T("Check working minutes, skills and leave dates.","تحقق من دقائق العمل والمهارات وتواريخ الإجازة."));}
+        catch(ArgumentException){return BadRequest(T("Check alteration skills and the shared tailor calendar.","تحقق من دقائق العمل والمهارات وتواريخ الإجازة."));}
         catch(AlterationCapacityConflictException){return Conflict(T("Capacity changed. Reload before saving.","تم تغيير الطاقة. أعد تحميل الصفحة قبل الحفظ."));}
     }
 }

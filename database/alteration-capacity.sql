@@ -1,4 +1,4 @@
--- ALT03A: independent alteration skill and calendar configuration only.
+-- Alteration service skills; working calendar is shared with Tailor Master. Legacy calendar columns remain historical snapshots.
 -- No reservations or delivery promises are created by this migration.
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -23,14 +23,14 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2)
   AND IsActive=1 AND (PermissionMask&134217728)=134217728 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 54621,'Alteration capacity permission required.',1;
- SELECT u.UserId,u.EmployeeCode,u.Name,COALESCE(u.NameAr,u.Name),c.DailyMinutes,c.WeeklyOffMask,c.LeaveJson,c.ServiceIdsJson,c.RowVersion
+ SELECT u.UserId,u.EmployeeCode,u.Name,COALESCE(u.NameAr,u.Name),u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson,c.ServiceIdsJson,c.RowVersion
  FROM dbo.Users u LEFT JOIN dbo.AlterationTailorCapacity c ON c.TailorId=u.UserId
  WHERE u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 ORDER BY u.Name,u.UserId;
  SELECT AlterationServiceId,Name,NameAr,IsActive FROM dbo.AlterationServices ORDER BY Name,AlterationServiceId;
 END;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationCapacitySave
- @actor int,@version int,@tailor int,@expected binary(8)=NULL,@daily smallint,@off tinyint,@leave nvarchar(max),@skills nvarchar(max)
+ @actor int,@version int,@tailor int,@expected binary(8)=NULL,@skills nvarchar(max)
 AS
 BEGIN
  SET NOCOUNT ON;
@@ -40,8 +40,10 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2)
   AND IsActive=1 AND (PermissionMask&134217728)=134217728 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()))
  THROW 54621,'Alteration capacity permission required.',1;
- IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@tailor AND Role=5 AND IsActive=1 AND (PermissionMask&24576)=24576)
- OR @daily IS NULL OR @daily NOT BETWEEN 1 AND 1440 OR @off IS NULL OR @off>126
+ DECLARE @daily smallint,@off tinyint,@leave nvarchar(max);
+ SELECT @daily=DailyWorkMinutes,@off=WeeklyOffMask,@leave=COALESCE(LeaveJson,N'[]')
+ FROM dbo.Users WITH(UPDLOCK,HOLDLOCK) WHERE UserId=@tailor AND Role=5 AND IsActive=1 AND (PermissionMask&24576)=24576;
+ IF @daily IS NULL OR @daily NOT BETWEEN 1 AND 1440 OR @off IS NULL OR @off>126
  OR @leave IS NULL OR ISJSON(@leave)<>1 OR LEFT(LTRIM(@leave),1)<>N'['
  OR @skills IS NULL OR ISJSON(@skills)<>1 OR LEFT(LTRIM(@skills),1)<>N'['
  THROW 54622,'Invalid alteration capacity.',1;
@@ -58,7 +60,7 @@ BEGIN
  THROW 54623,'Alteration capacity changed. Reload.',1;
  IF @actual IS NULL
  INSERT dbo.AlterationTailorCapacity(TailorId,DailyMinutes,WeeklyOffMask,LeaveJson,ServiceIdsJson,UpdatedBy) VALUES(@tailor,@daily,@off,@leave,@skills,@actor);
- ELSE UPDATE dbo.AlterationTailorCapacity SET DailyMinutes=@daily,WeeklyOffMask=@off,LeaveJson=@leave,ServiceIdsJson=@skills,UpdatedBy=@actor,UpdatedAtUtc=SYSUTCDATETIME() WHERE TailorId=@tailor;
+ ELSE UPDATE dbo.AlterationTailorCapacity SET ServiceIdsJson=@skills,UpdatedBy=@actor,UpdatedAtUtc=SYSUTCDATETIME() WHERE TailorId=@tailor;
  COMMIT TRANSACTION;
  END TRY
  BEGIN CATCH

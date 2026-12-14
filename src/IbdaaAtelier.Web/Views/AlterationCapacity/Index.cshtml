@@ -21,19 +21,20 @@
  @if(selected is not null){
  <form method="post" asp-action="Save" asp-antiforgery="true" data-alteration-capacity-form>
   <input type="hidden" name="id" value="@selected.Id"/><input type="hidden" name="expected" value="@selected.Version"/>
-  <div class="mb-3"><label for="alt-daily">@T("Allocated alteration minutes per day","دقائق التعديل المخصصة يومياً")</label>
-  <input id="alt-daily" class="form-control" type="number" name="daily" min="1" max="1440" step="1" value="@selected.DailyMinutes" required/></div>
-  <fieldset class="mb-3"><legend class="h6">@T("Weekly days off","أيام الراحة الأسبوعية")</legend>
-   @for(var i=0;i<7;i++){<label class="form-check form-check-inline"><input type="checkbox" class="form-check-input" name="off" value="@i" checked="@((selected.WeeklyOffMask&(1<<i))!=0)"/> @days[i]</label>}
-  </fieldset>
-  <div class="mb-3"><label for="alt-leave">@T("Leave dates (YYYY-MM-DD, one per line)","تواريخ الإجازة (YYYY-MM-DD، تاريخ في كل سطر)")</label>
-  <textarea id="alt-leave" class="form-control" name="leave" dir="ltr" rows="3" maxlength="4000">@selected.Leave</textarea></div>
+  <div class="border rounded p-3 mb-3" data-shared-tailor-calendar>
+   <h2 class="h6">@T("Shared working calendar","تقويم العمل المشترك")</h2>
+   <p class="small">@T("Tailoring and alteration use the same working hours, weekly days off and leave. Edit them in Tailor Master only.","يستخدم التفصيل والتعديل ساعات العمل والإجازات نفسها. عدّلها في سجل الخياطين فقط.")</p>
+   <p>@T("Daily working minutes","دقائق العمل اليومية"): <strong data-shared-daily>@(selected.DailyMinutes?.ToString(CultureInfo.InvariantCulture)??T("Not configured","غير محددة"))</strong></p>
+   <p>@T("Weekly days off","أيام الراحة الأسبوعية"): @(selected.WeeklyOffMask==0?T("None","لا توجد"):string.Join(", ",days.Where((day,i)=>(selected.WeeklyOffMask&(1<<i))!=0)))</p>
+   <p>@T("Leave dates","تواريخ الإجازة"): <span data-shared-leave dir="ltr">@(string.IsNullOrWhiteSpace(selected.Leave)?"—":string.Join(", ",selected.Leave.Split('\n').Select(d=>DateOnly.TryParseExact(d,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture):d)))</span></p>
+   <a asp-controller="Tailors" asp-action="Index" asp-route-id="@selected.Id" class="btn btn-outline-primary">@T("Manage shared calendar","إدارة التقويم المشترك")</a>
+  </div>
   <fieldset class="mb-3"><legend class="h6">@T("Alteration service skills","مهارات خدمات التعديل")</legend>
    @foreach(var skill in Model.Skills){
     <label class="form-check"><input type="checkbox" class="form-check-input" name="skills" value="@skill.Id" checked="@selected.ServiceIds.Contains(skill.Id)"/> @(ar?skill.NameAr:skill.Name) @if(!skill.Active){<span class="text-secondary">(@T("Inactive","غير نشطة"))</span>}</label>
    }
   </fieldset>
-  <button type="submit" class="btn btn-primary" data-save-alteration-capacity>@T("Save configuration","حفظ الإعداد")</button>
+  <button type="submit" class="btn btn-primary" data-save-alteration-capacity disabled="@(selected.DailyMinutes is null or <=0)">@T("Save configuration","حفظ الإعداد")</button>
  </form>
  }
 </section>

@@ -836,7 +836,7 @@ var leavePool=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null
 var onLeave=leavePool.Tailors.Single(x=>x.Id==slowTailorId);
 Check(onLeave.Capacity==0&&onLeave.Available==0&&onLeave.Status=="leave","Individual leave day correctly has no available capacity");
 var leaveCapacity=(await pos.TailorMasterAsync(actor,0,null,null,null,null,null,null,null,null,ct,leaveDate))!.Capacity.Categories.Single(x=>x.Id==capacityCategory);
-Check(leaveCapacity.Capacity==0&&leaveCapacity.Booked==0,"Leave day has zero category capacity");
+Check(leaveCapacity.Capacity==0&&leaveCapacity.Booked==0&&leaveCapacity.Skilled==0,"Leave day has zero category capacity and excludes nonworking skilled tailor");
 slowSetup=(await pos.TailorMasterAsync(actor,0,slowTailorId,null,null,null,null,null,null,null,ct))!.Selected!;
 await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,1,slowTailorId,slowSetup.Version,29,0,leaveText,null,null,null,ct),"Cannot reduce minutes below confirmed work");
 await Reject<FreshProductConflictException>(()=>pos.TailorMasterAsync(actor,1,slowTailorId,slowSetup.Version,30,0,leaveText+"\n"+freeDay.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),null,null,null,ct),"Cannot add leave over reserved work");
@@ -1303,3 +1303,21 @@ await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTai
 Check((await pos.OrderRegisterAsync(actor,null,null,null,null,null,ct)).Rows.First().Id==browserActionOrder.Id,"Latest order is dedicated browser management fixture");
 Console.WriteLine("V2 BROWSER MANAGEMENT FIXTURE READY");
 
+
+ // Isolated two-tailor tie: preview must spread same-finish lines instead of always picking lowest ID.
+var balanceCategory=await category.SaveAsync(actor,new(null,null,"CI Balance","فئة التوازن",0,true,[]),ct);
+var balanceProduct1=await product.SaveAsync(actor,draft with {CategoryId=balanceCategory,Code="CI-BALANCE-1",Name="Balance first",NameAr="توازن أول",Type=2,ProductionMinutes=60,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+var balanceProduct2=await product.SaveAsync(actor,draft with {CategoryId=balanceCategory,Code="CI-BALANCE-2",Name="Balance second",NameAr="توازن ثان",Type=2,ProductionMinutes=60,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+var balanceTailors=new List<int>();
+foreach(var n in new[]{1,2})
+{
+    var tid=await users.SaveUserAsync(actor,null,null,"CI-BAL-T"+n,"ci-balance-tailor-"+n,"Balance tailor "+n,"خياط التوازن "+n,null,password,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+    var setup=(await pos.TailorMasterAsync(actor,0,tid,null,null,null,null,null,null,null,ct))!.Selected!;
+    await pos.TailorMasterAsync(actor,3,tid,setup.Version,480,0,"",null,null,null,ct,skills:[new(){CategoryId=balanceCategory,Active=true}]);
+    balanceTailors.Add(tid);
+}
+var balancePrice1=(await product.GetAsync(actor,balanceProduct1,ct))!.Price;
+var balancePrice2=(await product.GetAsync(actor,balanceProduct2,ct))!.Price;
+var balanceCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(balanceProduct1,1,null,null,balancePrice1,[]),new FreshBookingLine(balanceProduct2,1,null,null,balancePrice2,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var balanceQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],balanceCart,ct,preview:true);
+Check(balanceQuote.LineDates!.Length==2&&balanceQuote.LineDates[0].TailorId==balanceTailors[0]&&balanceQuote.LineDates[1].TailorId==balanceTailors[1],"Same finish day balances prior cart workload across eligible tailors");

@@ -1,4 +1,4 @@
-"""Independent alteration skill/calendar configuration acceptance."""
+"""Shared tailor calendar and independent alteration service skills acceptance."""
 import os
 from playwright.sync_api import sync_playwright, expect
 BASE="https://127.0.0.1:5443"
@@ -23,20 +23,21 @@ with sync_playwright() as pw:
     token=form.locator('input[name="__RequestVerificationToken"]').input_value()
     skill=form.get_by_label("Dishdasha Sleeve Shortening",exact=False)
     service_id=skill.get_attribute("value")
-    assert ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,daily=0,skills=service_id),max_redirects=0).status==400
-    page.locator("#alt-daily").fill("90")
-    form.locator('input[name="off"][value="4"]').check()
-    page.locator("#alt-leave").fill("2027-01-01")
+    # Shared calendar is read from Tailor Master; alteration only changes service skills.
+    expect(page.locator("[data-shared-daily]")).to_have_text("480")
+    expect(form.locator('input[name=daily],input[name=off],textarea[name=leave]')).to_have_count(0)
+    assert ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,daily=90,skills=service_id),max_redirects=0).status==400
     skill.check()
     with page.expect_navigation(wait_until="domcontentloaded"):
         page.locator("[data-save-alteration-capacity]").click()
     expect(page).to_have_url(BASE+"/alteration-capacity?id="+id)
-    expect(page.locator("#alt-daily")).to_have_value("90")
-    expect(page.locator("#alt-leave")).to_have_value("2027-01-01")
-    expect(form.locator('input[name="off"][value="4"]')).to_be_checked()
+    expect(page.locator("[data-shared-daily]")).to_have_text("480")
     expect(skill).to_be_checked()
-    stale=ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,daily=120,skills=service_id),max_redirects=0)
+    stale=ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,skills=service_id),max_redirects=0)
     assert stale.status==409,stale.status
+    page.get_by_role("link",name="Manage shared calendar").click()
+    expect(page.locator('input[name="hours"]')).to_have_value("8")
+    expect(page.locator('input[name="extraMinutes"]')).to_have_value("0")
     # Preserve the ordinary tailoring configuration while editing only alteration policy.
     assert page.goto(BASE+"/settings").status==200
     original_mode=page.locator("#automatic-tailor-assignment").is_checked()
@@ -74,4 +75,4 @@ with sync_playwright() as pw:
     cashier.close()
     ctx.close()
     browser.close()
-print("PASS: independent alteration service skills, daily minutes, weekly off, leave, stale write and cashier denial")
+print("PASS: shared tailor calendar, independent alteration service skills, stale write and cashier denial")

@@ -48,21 +48,15 @@ public sealed class AlterationCapacityService
         }
         catch(SqlException e) when(e.Number==54621){throw new UnauthorizedAccessException();}
     }
-    public async Task SaveAsync(FreshAuthIdentity actor,int id,string? expected,int daily,int[] off,string? leave,int[] skills,CancellationToken ct)
+    public async Task SaveAsync(FreshAuthIdentity actor,int id,string? expected,int[] skills,CancellationToken ct)
     {
         Guard(actor);
-        if(id<=0||daily is <1 or >1440||off.Length>6||off.Any(d=>d<0||d>6)||off.Distinct().Count()!=off.Length
-            ||skills.Length>500||skills.Any(x=>x<=0)||skills.Distinct().Count()!=skills.Length
-            ||(!string.IsNullOrEmpty(expected)&&(expected.Length!=16||!expected.All(Uri.IsHexDigit)))||leave?.Length>4000)
-            throw new ArgumentException("Invalid capacity.");
-        var dates=(leave??"").Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
-        if(dates.Length>180||dates.Distinct().Count()!=dates.Length||dates.Any(d=>!DateOnly.TryParseExact(d,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out _)))
-            throw new ArgumentException("Invalid leave dates.");
+        if(id<=0||skills.Length>500||skills.Any(x=>x<=0)||skills.Distinct().Count()!=skills.Length
+            ||(!string.IsNullOrEmpty(expected)&&(expected.Length!=16||!expected.All(Uri.IsHexDigit))))
+            throw new ArgumentException("Invalid alteration skills.");
         await using var db=new SqlConnection(cs);await db.OpenAsync(ct);
         await using var cmd=new SqlCommand("dbo.AlterationCapacitySave",db){CommandType=CommandType.StoredProcedure};
         Actor(cmd,actor);Param(cmd,"@tailor",SqlDbType.Int,id);Param(cmd,"@expected",SqlDbType.Binary,string.IsNullOrEmpty(expected)?null:Convert.FromHexString(expected),8);
-        Param(cmd,"@daily",SqlDbType.SmallInt,(short)daily);Param(cmd,"@off",SqlDbType.TinyInt,(byte)off.Sum(x=>1<<x));
-        Param(cmd,"@leave",SqlDbType.NVarChar,JsonSerializer.Serialize(dates),-1);
         Param(cmd,"@skills",SqlDbType.NVarChar,JsonSerializer.Serialize(skills),-1);
         try{await cmd.ExecuteNonQueryAsync(ct);}
         catch(SqlException e) when(e.Number==54621){throw new UnauthorizedAccessException();}

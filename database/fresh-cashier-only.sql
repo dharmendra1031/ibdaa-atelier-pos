@@ -175,7 +175,7 @@ BEGIN
  -- Refresh locked calendar/capacity, never interpret an unknown leave schema as available.
  UPDATE t SET cap=u.DailyWorkMinutes,offMask=u.WeeklyOffMask,leave=u.LeaveJson FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id;
  DELETE t FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id WHERE u.IsActive=0 OR u.Role<>5 OR (u.PermissionMask&24576)<>24576 OR t.cap IS NULL OR t.cap<=0 OR (t.leave IS NOT NULL AND (LEFT(LTRIM(t.leave),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(t.leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)));
- DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date,@chosen int,@firstFree int;
+ DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date,@chosen int,@firstFree int,@candidateLoad decimal(19,6),@bestLoad decimal(19,6);
  DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @best TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @schedule TABLE(n int PRIMARY KEY,tailor int NULL,work int NULL,due date NOT NULL);
@@ -185,7 +185,7 @@ BEGIN
  BEGIN
    SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId,@chosen=chosenTailor FROM @lines WHERE n=@n;
    SELECT @category=CategoryId,@type=ProductType,@estimated=ProductionMinutes FROM dbo.Products WHERE ProductId=@product;
-   SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @due=CASE WHEN @type=1 AND @fulfillment=1 THEN @today ELSE @baseline END;
+   SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @bestLoad=NULL;SET @due=CASE WHEN @type=1 AND @fulfillment=1 THEN @today ELSE @baseline END;
    DELETE @best;
    IF @type=2
    BEGIN
@@ -212,10 +212,19 @@ BEGIN
            END;
          END;
          IF @remaining=0 AND @automatic=0 AND @optionsLine=@n INSERT @candidates SELECT @n,@candidate,MIN(day),@firstFree,@work,CASE WHEN @date>@baseline THEN @date ELSE @baseline END FROM @trial;
-         IF @remaining=0 AND (@chosen IS NULL OR @chosen=@candidate) AND (@finish IS NULL OR @date<@finish)
+         IF @remaining=0 AND (@chosen IS NULL OR @chosen=@candidate)
          BEGIN
-           SET @finish=@date;SET @tailor=@candidate;SET @bestWork=@work;
+           -- Same finish day: prefer lower existing load in daily-capacity equivalents.
+           -- Include prior lines in this cart; retain ID order only for a true tie.
+           SELECT @candidateLoad=CONVERT(decimal(19,6),
+             (COALESCE((SELECT SUM(CONVERT(bigint,ReservedMinutes)) FROM dbo.ProductionReservations WHERE TailorId=@candidate AND WorkDate>@today AND WorkDate<=@date AND Status IN(1,2)),0)
+             +COALESCE((SELECT SUM(CONVERT(bigint,minutes)) FROM @planned WHERE tailor=@candidate AND day>@today AND day<=@date),0))
+             /CONVERT(decimal(19,6),@cap));
+           IF @finish IS NULL OR @date<@finish OR (@date=@finish AND @candidateLoad<@bestLoad)
+           BEGIN
+           SET @finish=@date;SET @tailor=@candidate;SET @bestWork=@work;SET @bestLoad=@candidateLoad;
            DELETE @best;INSERT @best SELECT day,minutes FROM @trial;
+           END;
          END;
        END;
        FETCH NEXT FROM eligible INTO @candidate,@cap,@off,@leave,@work;
@@ -770,9 +779,9 @@ BEGIN
    CROSS APPLY(SELECT COALESCE(SUM(CONVERT(int,r.ReservedMinutes)),0) AS used FROM dbo.ProductionReservations r WHERE r.TailorId=u.UserId AND r.WorkDate=@viewDate AND r.Status IN(1,2)) b
    WHERE u.Role=5 AND u.IsActive=1;
    SELECT @viewDate,@open,COALESCE(SUM(capacity),0),COALESCE(SUM(booked),0),COALESCE(SUM(available),0) FROM @pool;
-   SELECT c.CategoryId,c.Name,c.NameAr,COUNT(p.id),COALESCE(SUM(p.capacity),0),COALESCE(SUM(p.booked),0),COALESCE(SUM(p.available),0),
+   SELECT c.CategoryId,c.Name,c.NameAr,COUNT(CASE WHEN p.capacity>0 THEN p.id END),COALESCE(SUM(p.capacity),0),COALESCE(SUM(p.booked),0),COALESCE(SUM(p.available),0),
     COALESCE((SELECT SUM(CONVERT(int,r.ReservedMinutes)) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.CategoryId=c.CategoryId AND r.WorkDate=@viewDate AND r.Status IN(1,2)),0),
-    CASE WHEN COUNT(p.id)=0 OR COUNT(s.MinutesPerPiece)<>COUNT(p.id) THEN NULL ELSE SUM(p.available/NULLIF(CONVERT(int,s.MinutesPerPiece),0)) END
+    CASE WHEN COUNT(CASE WHEN p.capacity>0 THEN p.id END)=0 OR COUNT(CASE WHEN p.capacity>0 THEN s.MinutesPerPiece END)<>COUNT(CASE WHEN p.capacity>0 THEN p.id END) THEN NULL ELSE SUM(CASE WHEN p.capacity>0 THEN p.available/NULLIF(CONVERT(int,s.MinutesPerPiece),0) ELSE 0 END) END
    FROM dbo.Categories c
    LEFT JOIN (dbo.TailorSkills s JOIN @pool p ON p.id=s.TailorId AND s.IsActive=1) ON s.CategoryId=c.CategoryId
    WHERE c.IsActive=1
