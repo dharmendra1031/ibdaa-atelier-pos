@@ -275,6 +275,15 @@ Check(afterAliasProduct.Version!.SequenceEqual(beforeAliasProduct.Version!)&&aft
     "Rejected product alias save rolls back configuration and version");
 var masterMeasurement=await category.CreateMeasurementAsync(actor,"CI shared length","طول مشترك تجريبي",1,ct);
 Check(await category.CreateMeasurementAsync(actor," ci shared length ","طول مشترك تجريبي",1,ct)==masterMeasurement,"Common master duplicate reuses identity");
+Check(await category.CreateMeasurementAsync(actor," chest ","الصدر",1,ct)==uniqueChest[0].MeasurementId,
+    "Master creation reuses canonical imported measurement");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COUNT(*) FROM dbo.ActivityLogs WHERE EntityType=29 AND EventType=207 AND EntityId=@id AND Remarks=N'Catalogue.MeasurementCreated';",db);
+    cmd.Parameters.Add("@id",System.Data.SqlDbType.BigInt).Value=(long)masterMeasurement;
+    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==1,"Master reuse does not create duplicate creation audit");
+}
 var masterReference=(await category.ReferencesAsync(actor,ct)).Measurements.Single(x=>x.MeasurementId==masterMeasurement);
 Check(masterReference.Code.StartsWith("M-")&&masterReference.Name=="CI shared length","Common measurement master generates code automatically");
 await Reject<UnauthorizedAccessException>(()=>category.CreateMeasurementAsync(actor with {Role=FreshRole.Cashier},"Forbidden","ممنوع",1,ct),"Cashier cannot create master measurements");

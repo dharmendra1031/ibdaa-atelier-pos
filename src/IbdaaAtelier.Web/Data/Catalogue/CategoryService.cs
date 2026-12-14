@@ -101,23 +101,9 @@ public sealed class CategoryService
         try
         {
             await CatalogueSql.AuthorizeAsync(conn,tx,actor,ct);
-            // Existing aliases are not rewritten. Reuse an identical active definition.
-            await using(var find=new SqlCommand("""
-                SELECT TOP(1) MeasurementId FROM dbo.Measurements WITH(UPDLOCK,HOLDLOCK)
-                WHERE IsActive=1 AND InputType=@type
-                  AND TRIM(Name) COLLATE Latin1_General_100_CI_AS=@name COLLATE Latin1_General_100_CI_AS
-                  AND TRIM(NameAr) COLLATE Latin1_General_100_CI_AS=@ar COLLATE Latin1_General_100_CI_AS
-                ORDER BY MeasurementId;
-                """,conn,tx))
-            {
-                CatalogueSql.Add(find,"@name",SqlDbType.NVarChar,name,100);
-                CatalogueSql.Add(find,"@ar",SqlDbType.NVarChar,nameAr,100);
-                CatalogueSql.Add(find,"@type",SqlDbType.TinyInt,inputType);
-                if(await find.ExecuteScalarAsync(ct) is int found){await tx.CommitAsync(ct);return found;}
-            }
-            var field=new CatalogueMeasurement(null,"M-"+Guid.NewGuid().ToString("N").ToUpperInvariant(),name,nameAr,inputType,inputType==1?"cm":null,0,null,null,false,null,0,true);
-            var id=await CatalogueSql.ResolveMeasurementAsync(conn,tx,field,ct);
-            await CatalogueSql.AuditAsync(conn,tx,actor,id,207,29,"Catalogue.MeasurementCreated",ct);
+            var code="M-"+Guid.NewGuid().ToString("N").ToUpperInvariant();
+            var (id,created)=await CatalogueSql.CreateOrReuseMeasurementAsync(conn,tx,code,name,nameAr,inputType,ct);
+            if(created)await CatalogueSql.AuditAsync(conn,tx,actor,id,207,29,"Catalogue.MeasurementCreated",ct);
             await tx.CommitAsync(ct);
             return id;
         }
@@ -363,11 +349,18 @@ internal static class CatalogueSql
             if(await existing.ExecuteScalarAsync(ct) is int found)return found;
             throw new ArgumentException("Measurement unavailable or incompatible.");
         }
-        // New entries with identical bilingual labels and type reuse an active master.
-        // Never remap a supplied historical ID or silently reuse a code for a different definition.
-        var code=Required(f.Code,40).ToUpperInvariant();
-        var name=Required(f.Name,100);
-        var nameAr=Required(f.NameAr,100);
+        // Existing internal catalogue import callers may supply a new definition.
+        var (resolvedId,_)=await CreateOrReuseMeasurementAsync(conn,tx,f.Code,f.Name,f.NameAr,f.InputType,ct);
+        return resolvedId;
+    }
+
+    // Single creation and matching implementation. Never rewrite a historical identity.
+    internal static async Task<(int Id,bool Created)> CreateOrReuseMeasurementAsync(SqlConnection conn,SqlTransaction tx,string code,string name,string nameAr,byte inputType,CancellationToken ct)
+    {
+        code=Required(code,40).ToUpperInvariant();
+        name=Required(name,100);
+        nameAr=Required(nameAr,100);
+        if(inputType is <1 or >3)throw new ArgumentException("Invalid measurement type.");
         await using(var match=new SqlCommand("""
             SELECT TOP(1) MeasurementId,IsActive,
                 CONVERT(bit,CASE WHEN TRIM(Name) COLLATE Latin1_General_100_CI_AS=@name COLLATE Latin1_General_100_CI_AS
@@ -382,12 +375,12 @@ internal static class CatalogueSql
             Add(match,"@code",SqlDbType.VarChar,code,40);
             Add(match,"@name",SqlDbType.NVarChar,name,100);
             Add(match,"@ar",SqlDbType.NVarChar,nameAr,100);
-            Add(match,"@type",SqlDbType.TinyInt,f.InputType);
+            Add(match,"@type",SqlDbType.TinyInt,inputType);
             await using var rd=await match.ExecuteReaderAsync(ct);
             if(await rd.ReadAsync(ct))
             {
                 if(!rd.GetBoolean(1)||!rd.GetBoolean(2))throw new CatalogueConflictException("Measurement code already exists or is inactive. Select an existing measurement or use a different code.");
-                return rd.GetInt32(0);
+                return (rd.GetInt32(0),false);
             }
         }
         await using var insert=new SqlCommand("""
@@ -397,8 +390,8 @@ internal static class CatalogueSql
         Add(insert,"@code",SqlDbType.VarChar,code,40);
         Add(insert,"@name",SqlDbType.NVarChar,name,100);
         Add(insert,"@ar",SqlDbType.NVarChar,nameAr,100);
-        Add(insert,"@type",SqlDbType.TinyInt,f.InputType);
-        return (int)(await insert.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Measurement insert failed."));
+        Add(insert,"@type",SqlDbType.TinyInt,inputType);
+        return ((int)(await insert.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Measurement insert failed.")),true);
     }
 
     // Validate stored identities, not labels supplied by the browser. Historical IDs remain intact.
