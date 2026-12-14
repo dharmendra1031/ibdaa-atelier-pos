@@ -105,12 +105,12 @@ public sealed class JobCardsController(FreshJobCardService jobs):Controller
     }
 
     [HttpPost("/production/quality-check"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> QualityCheck(long id,string expected,bool? pass,string? reason,CancellationToken ct)
+    public async Task<IActionResult> QualityCheck(long id,string expected,bool? pass,string? reason,CancellationToken ct,int? reworkMinutes=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshJobCardService.CanQC(actor))return StatusCode(403);
         if(!ModelState.IsValid||pass is null)return BadRequest();
-        try{await jobs.QualityCheckAsync(actor,id,expected,pass.Value,reason,ct);return RedirectToAction(nameof(Card),new{id});}
+        try{await jobs.QualityCheckAsync(actor,id,expected,pass.Value,reason,ct,reworkMinutes);return RedirectToAction(nameof(Card),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(KeyNotFoundException){return NotFound();}
         catch(FreshProductConflictException){return Conflict("Job changed or QC transition not permitted. Reload.");}

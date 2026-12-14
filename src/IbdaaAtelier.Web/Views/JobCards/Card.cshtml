@@ -88,6 +88,9 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
 <label class="form-label" for="qc-reason">@(ar?"ملاحظات الفحص أو سبب التعديل (مطلوب عند الإرجاع)":"QC notes / alteration reason (required for return)")</label>
 <textarea id="qc-reason" name="reason" maxlength="500" class="form-control mb-2" aria-describedby="qc-guidance"></textarea>
+<label class="form-label" for="qc-rework-minutes">@(ar?"دقائق إعادة العمل الإضافية (مطلوبة عند الإرجاع)":"Additional rework minutes (required for return)")</label>
+<input id="qc-rework-minutes" name="reworkMinutes" type="number" min="1" max="1440" step="1" inputmode="numeric" class="form-control mb-2" aria-describedby="qc-guidance"/>
+<p class="small text-secondary">@(ar?"تُحجز الدقائق الإضافية ضمن التقويم الحالي من الغد وحتى موعد التسليم.":"Additional minutes are reserved from tomorrow through the confirmed delivery date.")</p>
 <p id="qc-guidance" role="status" class="small text-secondary mb-2"></p>
 @if(r.Status==4){<button class="btn btn-success mb-2" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
 <button class="btn btn-outline-warning mb-2" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>

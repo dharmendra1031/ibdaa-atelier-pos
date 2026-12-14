@@ -982,6 +982,10 @@ with sync_playwright() as pw:
     print("PASS: Arabic QC reason validation, RTL and English language restoration")
     cashier_tab.locator("#qc-reason").fill("CI browser sleeve correction")
     cashier_tab.locator("form[data-qc] button[value=false]").click()
+    expect(cashier_tab.locator("#qc-guidance")).to_have_text("Enter rework minutes between 1 and 1440.")
+    expect(cashier_tab.locator("#qc-rework-minutes")).to_be_focused()
+    cashier_tab.locator("#qc-rework-minutes").fill("15")
+    cashier_tab.locator("form[data-qc] button[value=false]").click()
     expect(cashier_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", "3")
     assert tailor_tab.goto(BASE + "/dashboard").status == 200
     expect(tailor_tab.locator('[data-kpi="tailor-rework"]')).to_have_text(str(rework_before+1))

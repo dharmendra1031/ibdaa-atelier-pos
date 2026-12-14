@@ -82,11 +82,12 @@ public sealed class FreshJobCardService
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid measurement correction.");}
     }
 
-    public async Task QualityCheckAsync(FreshAuthIdentity actor,long id,string expected,bool pass,string? reason,CancellationToken ct)
+    public async Task QualityCheckAsync(FreshAuthIdentity actor,long id,string expected,bool pass,string? reason,CancellationToken ct,int? reworkMinutes=null)
     {
         if(!CanQC(actor))throw new UnauthorizedAccessException();
         reason=reason?.Trim();
         if(id<=0||expected is null||expected.Length!=16||!expected.All(Uri.IsHexDigit)||(!pass&&string.IsNullOrWhiteSpace(reason))||reason?.Length>500)throw new ArgumentException("Invalid QC decision.");
+        if(!pass&&(reworkMinutes is null or <1 or >1440))throw new ArgumentException(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar"?"أدخل مدة إعادة العمل من ١ إلى ١٤٤٠ دقيقة.":"Enter rework minutes between 1 and 1440.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try
@@ -98,11 +99,13 @@ public sealed class FreshJobCardService
             cmd.Parameters.Add("@expected",SqlDbType.Binary,8).Value=Convert.FromHexString(expected);
             cmd.Parameters.Add("@pass",SqlDbType.Bit).Value=pass;
             cmd.Parameters.Add("@reason",SqlDbType.NVarChar,500).Value=(object?)reason??DBNull.Value;
+            cmd.Parameters.Add("@reworkMinutes",SqlDbType.Int).Value=pass?DBNull.Value:(object?)reworkMinutes??DBNull.Value;
             await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53504){throw new KeyNotFoundException();}
         catch(SqlException ex) when(ex.Number is 53503 or 1205){throw new FreshProductConflictException();}
+        catch(SqlException ex) when(ex.Number==53505){throw new ArgumentException(System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar"?"لا تتوفر طاقة مؤكدة لإعادة العمل قبل التسليم. راجع تقويم الخياط أو عدّل موعد التسليم بتصريح.":"Insufficient or unconfigured rework capacity before delivery. Review the tailor calendar or authorize a revised delivery date.");}
         catch(SqlException ex) when(ex.Number==53501){throw new ArgumentException("Invalid QC decision.");}
     }
 

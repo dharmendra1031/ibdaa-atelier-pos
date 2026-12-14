@@ -554,7 +554,20 @@ foreach(byte stage in new byte[]{2,3,4})
 }
 await Reject<UnauthorizedAccessException>(()=>jobs.QualityCheckAsync(currentTailor,job.Id,job.Version,true,null,ct),"Tailor cannot approve own QC");
 await Reject<ArgumentException>(()=>jobs.QualityCheckAsync(actor,job.Id,job.Version,false,null,ct),"QC rework requires reason");
-await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI fitting correction",ct);
+async Task<int> ReservedForJob(long item)
+{
+    await using var db=new SqlConnection(bootstrap);await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WHERE OrderItemId=@item AND Status IN(1,2)",db);
+    cmd.Parameters.AddWithValue("@item",item);return Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
+}
+var originalReserved=await ReservedForJob(job.Id);
+var originalQcVersion=job.Version;
+await Reject<ArgumentException>(()=>jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI missing minutes",ct),"QC rework requires positive additional minutes");
+Check(await ReservedForJob(job.Id)==originalReserved,"Invalid QC rework leaves reservations unchanged");
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI fitting correction",ct,15);
+Check(await ReservedForJob(job.Id)==originalReserved+15,"QC return reserves additional minutes exactly once");
+await Reject<FreshProductConflictException>(()=>jobs.QualityCheckAsync(actor,job.Id,originalQcVersion,false,"CI stale retry",ct,15),"Stale QC return cannot reserve twice");
+Check(await ReservedForJob(job.Id)==originalReserved+15,"Stale QC retry leaves reservations unchanged");
 job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
 Check(job.Status==3&&job.AlterationReason=="CI fitting correction","V2 QC rejection exposes exact rework instructions to assigned tailor");
 Check((await pos.DashboardAsync(currentTailor,ct)).ReworkJobs==1,"Assigned tailor dashboard counts work returned for alteration");
@@ -563,7 +576,8 @@ await jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct);
 job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
 Check(job.AlterationReason=="CI fitting correction","Rework instructions remain until QC passes");
 Check((await pos.DashboardAsync(currentTailor,ct)).ReworkJobs==0,"Resubmitted alteration is awaiting QC rather than actionable rework");
-await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI sleeve correction",ct);
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI sleeve correction",ct,20);
+Check(await ReservedForJob(job.Id)==originalReserved+35,"Second QC return reserves only its additional minutes");
 job=(await jobs.ReadAsync(currentTailor,job.Id,null,ct)).Rows.Single();
 Check(job.Status==3&&job.AlterationReason=="CI sleeve correction","Latest QC rejection replaces previous rework instructions");
 await jobs.UpdateAsync(currentTailor,job.Id,job.Version,4,ct);

@@ -1919,27 +1919,69 @@ BEGIN
  OUTER APPLY(SELECT SUM(Returned+Wasted) Used FROM dbo.MaterialUsage WHERE IssueId=x.MaterialUsageId) d
  WHERE x.OrderItemId=@item AND x.MovementKind=1 AND x.Closed=0 AND x.Taken>COALESCE(d.Used,0) ORDER BY x.MaterialUsageId;
 END;';
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshQualityCheck @actor int,@version int,@item bigint,@expected binary(8),@pass bit,@reason nvarchar(500)=NULL
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshQualityCheck @actor int,@version int,@item bigint,@expected binary(8),@pass bit,@reason nvarchar(500)=NULL,@reworkMinutes int=NULL
 AS
 BEGIN
- SET NOCOUNT ON; SET XACT_ABORT ON;
+ SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
  SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
- IF @@TRANCOUNT=0 OR @item IS NULL OR @expected IS NULL OR @pass IS NULL OR (@pass=0 AND @reason IS NULL) THROW 53501,''Invalid QC decision'',1;
+ IF @@TRANCOUNT=0 OR @item IS NULL OR @expected IS NULL OR @pass IS NULL OR (@pass=0 AND (@reason IS NULL OR ISNULL(@reworkMinutes,0) NOT BETWEEN 1 AND 1440)) THROW 53501,''Invalid QC decision'',1;
  DECLARE @role tinyint,@mask bigint;
  SELECT @role=Role,@mask=PermissionMask FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
  IF @role IS NULL OR @role NOT IN(1,2,4) OR (@mask&128)<>128 OR (@role IN(1,2) AND (@mask&1)<>1) THROW 53502,''QC permission required'',1;
- DECLARE @order bigint,@old tinyint,@rv binary(8),@next tinyint=CASE WHEN @pass=1 THEN 5 ELSE 3 END;
- SELECT @order=i.OrderId,@old=i.ProductionStatus,@rv=i.RowVersion
+ DECLARE @order bigint,@old tinyint,@rv binary(8),@next tinyint=CASE WHEN @pass=1 THEN 5 ELSE 3 END,@tailor int,@due date;
+ SELECT @order=i.OrderId,@old=i.ProductionStatus,@rv=i.RowVersion,@tailor=i.AssignedTailorId,@due=i.DeliveryDate
  FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.AssignedTailorId IS NOT NULL AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
  AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor);
  IF @order IS NULL THROW 53504,''Job unavailable'',1;
  IF @rv<>@expected OR (@pass=1 AND @old<>4) OR (@pass=0 AND @old NOT IN(4,5)) THROW 53503,''Invalid or stale QC transition'',1;
+ DECLARE @reworkPlan TABLE(day date PRIMARY KEY,minutes smallint);
+ IF @pass=0
+ BEGIN
+   -- Additional rework uses the same calendar, locked tailor row and reservation ledger as booking.
+   -- Never claim elapsed time back, assume same-day remaining hours, or silently change a confirmed due date.
+   DECLARE @settings nvarchar(max),@days int,@holidays nvarchar(max),@cap int,@off int,@leave nvarchar(max),
+     @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@date date,@remaining int=@reworkMinutes,@used int,@take int,@daybit int;
+   SELECT @settings=SettingsJson,@days=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
+   SET @holidays=JSON_QUERY(@settings,''$.holidays'');
+   SELECT @cap=DailyWorkMinutes,@off=WeeklyOffMask,@leave=LeaveJson
+   FROM dbo.Users WITH(UPDLOCK,HOLDLOCK)
+   WHERE UserId=@tailor AND Role=5 AND IsActive=1 AND (PermissionMask&24576)=24576;
+   IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR ISNULL(@days,0) NOT BETWEEN 1 AND 127
+     OR @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''[''
+     OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)
+     OR ISNULL(@cap,0) NOT BETWEEN 1 AND 1440 OR ISNULL(@off,-1) NOT BETWEEN 0 AND 126
+     OR (@leave IS NOT NULL AND (LEFT(LTRIM(@leave),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)))
+       THROW 53505,''Review the assigned tailor and working calendar before rework'',1;
+   SET @date=@today;
+   WHILE @remaining>0 AND @date<@due AND DATEDIFF(day,@today,@date)<180
+   BEGIN
+     SET @date=DATEADD(day,1,@date);
+     SET @daybit=CONVERT(int,POWER(2,DATEDIFF(day,''19000101'',@date)%7));
+     IF (@days&@daybit)<>0 AND (@off&@daybit)=0
+       AND NOT EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE TRY_CONVERT(date,[value],23)=@date)
+       AND NOT EXISTS(SELECT 1 FROM OPENJSON(COALESCE(@leave,N''[]'')) WHERE TRY_CONVERT(date,[value],23)=@date)
+     BEGIN
+       SELECT @used=COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK)
+         WHERE TailorId=@tailor AND WorkDate=@date AND Status IN(1,2);
+       SET @take=CASE WHEN @cap-@used<@remaining THEN @cap-@used ELSE @remaining END;
+       IF @take>0 BEGIN INSERT @reworkPlan VALUES(@date,@take);SET @remaining-=@take;END;
+     END;
+   END;
+   IF @remaining<>0 THROW 53505,''Insufficient rework capacity before confirmed delivery'',1;
+   -- Keep one active reservation per item, tailor and day; audit the incremental minutes separately.
+   UPDATE r SET ReservedMinutes=r.ReservedMinutes+p.minutes
+     FROM dbo.ProductionReservations r JOIN @reworkPlan p ON p.day=r.WorkDate
+     WHERE r.OrderItemId=@item AND r.TailorId=@tailor AND r.Status=1;
+   INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes)
+     SELECT @item,@tailor,p.day,p.minutes FROM @reworkPlan p
+     WHERE NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r WHERE r.OrderItemId=@item AND r.TailorId=@tailor AND r.WorkDate=p.day AND r.Status=1);
+ END;
  IF @pass=1 UPDATE dbo.MaterialUsage SET Closed=1 WHERE OrderItemId=@item AND MovementKind=1 AND Closed=0;
  UPDATE dbo.OrderItems SET ProductionStatus=@next,QcByUserId=CASE WHEN @pass=1 THEN @actor ELSE NULL END,QcAtUtc=CASE WHEN @pass=1 THEN SYSUTCDATETIME() ELSE NULL END WHERE OrderItemId=@item;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks,ChangesJson)
  VALUES(@actor,139,7,@order,@order,@item,@old,@next,CASE WHEN @pass=1 THEN N''Production.QCPassed'' ELSE N''Production.Alteration'' END,
- (SELECT @reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
+ (SELECT @reason AS reason,CASE WHEN @pass=0 THEN @reworkMinutes END AS reworkMinutes,JSON_QUERY((SELECT day AS workDate,minutes FROM @reworkPlan ORDER BY day FOR JSON PATH)) AS reworkPlan FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
 END;';
  GRANT EXECUTE ON dbo.FreshQualityCheck TO ibdaa_runtime_guard;
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.MaterialUsage TO ibdaa_runtime_guard;
