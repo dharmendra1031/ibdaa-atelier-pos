@@ -20,7 +20,7 @@
 <h1 class="h3">@ViewData["Title"]</h1>
 @if(Model.Selected is null){
 <p class="text-secondary">@T("Select a tailor to set working hours and skills.","اختر خياطاً لتحديد ساعات العمل والمهارات.")</p>
-@if(ViewData["CanCreateTailor"] is true){<a asp-controller="Auth" asp-action="Staff" asp-route-tailor="true" class="btn btn-primary align-self-start mb-3" data-add-tailor="true">@T("Add tailor","إضافة خياط")</a>}
+@if(ViewData["CanCreateTailor"] is true){<a asp-controller="Auth" asp-action="Staff" asp-route-tailor="true" asp-route-create="true" class="btn btn-primary align-self-start mb-3" data-add-tailor="true">@T("Add tailor","إضافة خياط")</a>}
 <div class="border rounded p-3 mb-3" data-capacity-dashboard="true">
 <h2 class="h5">@T("Production capacity — daily overview","الطاقة الإنتاجية اليومية")</h2>
 <form method="get" asp-action="Index" class="d-flex flex-wrap gap-2 align-items-end mb-2">

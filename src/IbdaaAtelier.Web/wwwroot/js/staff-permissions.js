@@ -9,7 +9,7 @@
     const clear = form.querySelector("[data-permission-clear]");
     const count = form.querySelector("[data-permission-count]");
     const ar = document.documentElement.lang === "ar";
-    const role=form.querySelector("select[name=role]");
+    const role=form.querySelector("select[name=role],input[data-create-role]");
     const available=()=>inputs.filter(x=>!x.disabled);
     function applyRole(){
         if(!role)return;

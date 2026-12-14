@@ -87,7 +87,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
     }
 
     [HttpPost("/users/save"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveStaff(int? id,int? expectedVersion,string? code,string? userName,string? name,string? nameAr,string? mobile,string? password,FreshRole role,bool active,long[] permissions,long[] grantable,[FromServices] FreshUserService users,CancellationToken ct)
+    public async Task<IActionResult> SaveStaff(int? id,int? expectedVersion,string? code,string? userName,string? name,string? nameAr,string? mobile,string? password,FreshRole role,bool active,long[] permissions,long[] grantable,[FromServices] FreshUserService users,CancellationToken ct,bool fromTailor=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanManageStaff(actor)||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
@@ -95,8 +95,9 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
         if(!ModelState.IsValid||!Bits(permissions)||!Bits(grantable)||id is <=0)return BadRequest("Invalid employee form.");
         try
         {
-            await users.SaveUserAsync(actor,id,expectedVersion,code,userName,name,nameAr,mobile,password,role,active,
+            var savedId=await users.SaveUserAsync(actor,id,expectedVersion,code,userName,name,nameAr,mobile,password,role,active,
                 (FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y),(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y),ct);
+            if(fromTailor&&id is null&&role==FreshRole.Tailor&&active&&FreshProductService.CanManageTailors(actor))return RedirectToAction("Index","Tailors",new{id=savedId});
             return RedirectToAction(nameof(Staff));
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}

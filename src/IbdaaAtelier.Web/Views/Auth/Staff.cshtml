@@ -25,13 +25,16 @@
     var showEditor=commonEditor&&(create||edit is not null);
     var selectedRole=edit?.Role??(tailorMode?FreshRole.Tailor:FreshRole.Cashier);
     var editableMask=ViewData["EditableMask"] is FreshPermission mask?mask:FreshPermission.None;
+    var addingTailor=showEditor&&edit is null&&tailorMode;
+    if(addingTailor)ViewData["Title"]=ar?"إضافة خياط":"Add tailor";
 }
 <section class="staff-workspace">
 <header class="staff-heading">
 <div><h1 class="h3 mb-1">@ViewData["Title"]</h1><p class="text-secondary mb-0">@(ar?"إدارة حسابات الموظفين والوصول إلى النظام":"Manage employee accounts and system access.")</p></div>
 @if(!showEditor&&commonEditor){<a asp-action="Staff" asp-route-create="true" asp-route-tailor="@tailorMode" class="btn btn-primary">@(ar?"إضافة موظف":"+ Add employee")</a>}
 else if(!showEditor&&(canManageAccounts||canCreateCashier)){<a href="#staff-create" class="btn btn-primary">@(ar?"إضافة موظف":"+ Add employee")</a>}
-@if(showEditor){<a asp-action="Staff" class="btn btn-outline-secondary">@(ar?"قائمة الموظفين":"Employee list")</a>}
+@if(addingTailor){<a asp-controller="Tailors" asp-action="Index" class="btn btn-outline-secondary">@(ar?"العودة إلى الخياطين":"Back to tailors")</a>}
+else if(showEditor){<a asp-action="Staff" class="btn btn-outline-secondary">@(ar?"قائمة الموظفين":"Employee list")</a>}
 </header>
 <p class="small text-secondary mb-0">@(ar?"تكاليف المواد والأجور والأرباح للمالك فقط.":"Material costs, wages and profit are owner-only.")</p>
 @if(!commonEditor&&(canManageAccounts||canCreateCashier)){
@@ -52,7 +55,7 @@ else if(!showEditor&&(canManageAccounts||canCreateCashier)){<a href="#staff-crea
 }
 @if(showEditor){
 <section class="card staff-panel">
-<h2 class="h5 mb-3">@(edit is null?(ar?"موظف جديد":"Add employee"):(ar?"تعديل الموظف":"Edit employee"))</h2>
+@if(!addingTailor){<h2 class="h5 mb-3">@(edit is null?(ar?"موظف جديد":"Add employee"):(ar?"تعديل الموظف":"Edit employee"))</h2>}
 <form method="post" asp-action="SaveStaff" asp-antiforgery="true" data-staff="permissions" data-user-editor="true"
       data-admin-mask="@((long)FreshAuthorization.Ceiling(FreshRole.Admin))"
       data-cashier-mask="@((long)FreshAuthorization.CashierCeiling)"
@@ -68,6 +71,7 @@ else if(!showEditor&&(canManageAccounts||canCreateCashier)){<a href="#staff-crea
 <div class="col-12 col-md-6 col-xl-4"><label>@(edit is null?(ar?"كلمة المرور":"Password"):(ar?"كلمة مرور جديدة (اختياري)":"New password (optional)"))<input class="form-control" type="password" name="password" minlength="12" maxlength="256" autocomplete="new-password" required="@(edit is null)"/></label></div>
 <div class="col-12 col-md-6"><label>@(ar?"الدور":"Role")
 @if(edit is not null){<input type="hidden" name="role" value="@((byte)selectedRole)"/><input class="form-control" value="@RoleName(selectedRole)" readonly/>}
+else if(addingTailor){<input type="hidden" name="role" value="5" data-create-role/><input type="hidden" name="fromTailor" value="true"/><input class="form-control" value="@RoleName(FreshRole.Tailor)" readonly/>}
 else{<select class="form-select" name="role">@foreach(var role in new[]{FreshRole.Admin,FreshRole.Cashier,FreshRole.Tailor}){<option value="@((byte)role)" selected="@(role==selectedRole)">@RoleName(role)</option>}</select>}
 </label></div>
 <div class="col-12 col-md-6 align-self-end"><label class="d-flex gap-2 align-items-center"><input class="form-check-input" type="checkbox" name="active" value="true" checked="@(edit?.Active??true)"/> @(ar?"حساب نشط":"Active user")</label></div>
@@ -99,7 +103,7 @@ else{<select class="form-select" name="role">@foreach(var role in new[]{FreshRol
     </fieldset>
 }
 </div>
-<div class="staff-save-bar"><button class="btn btn-primary" type="submit">@(ar?"حفظ الموظف":"Save employee")</button></div>
+<div class="staff-save-bar"><button class="btn btn-primary" type="submit">@(addingTailor?(ar?"حفظ الخياط":"Save tailor"):(ar?"حفظ الموظف":"Save employee"))</button></div>
 
 </form>
 @if(edit is not null&&edit.Role==FreshRole.Tailor&&edit.Active&&ViewData["CanManageTailors"] is true){<p class="mt-3 mb-0"><a asp-controller="Tailors" asp-action="Index" asp-route-id="@edit.Id" class="btn btn-outline-primary">@(ar?"إعداد مهارات وتقويم الخياط":"Configure tailor skills and calendar")</a></p>}
