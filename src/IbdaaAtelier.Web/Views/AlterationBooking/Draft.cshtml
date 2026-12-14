@@ -1,0 +1,28 @@
+@model IbdaaAtelier.Web.Data.Alteration.AlterationDraft
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    string F(decimal? value)=>value?.ToString("0.##",CultureInfo.InvariantCulture)??"—";
+    ViewData["Title"]=T("Alteration draft","مسودة تعديل");
+}
+<section class="card p-3" data-saved-alteration-draft="@Model.Id">
+    <h1 class="h3">@ViewData["Title"] — ALT-D-@Model.Id</h1>
+    <p class="alert alert-warning">@T("Saved draft only. No payment taken, delivery promised or tailor assigned.","مسودة محفوظة فقط. لم يتم تحصيل دفع أو تأكيد تسليم أو إسناد خياط.")</p>
+    <p><strong>@Model.CustomerName</strong> · <span dir="ltr">@Model.Mobile</span></p>
+    @foreach(var line in Model.Lines){
+        <section class="border rounded p-3 mb-2" data-saved-alteration-line>
+            <h2 class="h5">@(ar?line.NameAr:line.Name)</h2>
+            <p dir="ltr">@line.Quantity × @line.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</p>
+            @if(!string.IsNullOrWhiteSpace(line.Garment)){<p>@T("Garment","الثوب"): @line.Garment</p>}
+            @if(!string.IsNullOrWhiteSpace(line.Instructions)){<p>@T("Instructions","التعليمات"): @line.Instructions</p>}
+            @if(line.Measurements.Count>0){
+                <div class="table-responsive"><table class="table table-sm"><thead><tr><th>@T("Measurement","القياس")</th><th>@T("Current","الحالي")</th><th>@T("Required","المطلوب")</th></tr></thead>
+                <tbody>@foreach(var m in line.Measurements){<tr data-saved-measurement><td>@(ar?m.NameAr:m.Name) (@m.Unit)</td><td dir="ltr">@F(m.Current)</td><td dir="ltr">@F(m.Target)</td></tr>}</tbody></table></div>
+            }
+        </section>
+    }
+    <p><strong>@T("Draft total","إجمالي المسودة"): <span dir="ltr" data-saved-total>@Model.Total.ToString("0.000",CultureInfo.InvariantCulture) KWD</span></strong></p>
+    <p>@T("Estimated work minutes (not a scheduled delivery)","دقائق العمل التقديرية (ليست موعد تسليم)"): @Model.WorkMinutes</p>
+    <a asp-action="Index" class="btn btn-primary align-self-start">@T("New draft","مسودة جديدة")</a>
+</section>

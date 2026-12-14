@@ -177,6 +177,7 @@ with sync_playwright() as pw:
     page.get_by_label("English name",exact=True).fill("ci browser cuff")
     page.get_by_label("Arabic name",exact=True).fill("كفة اختبار المتصفح")
     page.get_by_role("button",name="Save measurement",exact=True).click()
+    expect(page).to_have_url(BASE+"/measurement-master")
     goto("/measurement-master?search=CI%20Browser%20cuff")
     expect(page.locator("[data-master-measurement]")).to_have_count(1)
     goto("/categories")

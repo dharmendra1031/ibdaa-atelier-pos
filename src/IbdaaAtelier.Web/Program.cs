@@ -39,6 +39,7 @@ builder.Services.AddSingleton(new FreshPurchaseService(connection));
 builder.Services.AddSingleton(new CategoryService(connection));
 builder.Services.AddSingleton(new ProductService(connection));
 builder.Services.AddSingleton(new IbdaaAtelier.Web.Data.Alteration.AlterationService(connection));
+builder.Services.AddSingleton(new IbdaaAtelier.Web.Data.Alteration.AlterationBookingService(connection));
 builder.Services.AddSingleton(new FreshJobCardService(connection));
 builder.Services.AddAuthentication(FreshHttpSession.Scheme)
     .AddCookie(FreshHttpSession.Scheme, FreshHttpSession.Configure);

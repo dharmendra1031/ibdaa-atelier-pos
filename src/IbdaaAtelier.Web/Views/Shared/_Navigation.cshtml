@@ -22,6 +22,7 @@
 <a class="workspace-nav-link @Active("Auth","Workspace")" data-module="dashboard" asp-controller="Auth" asp-action="Workspace">@T("Dashboard","لوحة التحكم")</a>
 @if(FreshProductService.CanViewOrderFollowup(Model)){<a class="workspace-nav-link @Active("Reports")" data-module="reports" asp-controller="Reports" asp-action="Index">@T("Reports","التقارير")</a>}
 @if(book){<a class="workspace-nav-link @Active("Pos","Booking")" data-module="pos" asp-controller="Pos" asp-action="Booking">@T("New Order","طلب جديد")</a>}
+@if(IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(Model)){<a class="workspace-nav-link @Active("AlterationBooking")" data-module="alteration-booking" asp-controller="AlterationBooking" asp-action="Index">@T("Alteration Booking (Draft)","حجز تعديل (مسودة)")</a>}
 @if(orders||payments||book||(register&&Model.Role!=FreshRole.Cashier)){
 <details class="workspace-nav-group task-nav-group" data-nav-group="orders" open="@(current=="Pos"&&action!="Booking")">
 <summary class="workspace-nav-link">@T("Orders","الطلبات")</summary>

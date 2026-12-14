@@ -1,0 +1,34 @@
+@model IReadOnlyList<IbdaaAtelier.Web.Data.Alteration.AlterationBookingOption>
+@using System.Globalization
+@using System.Text.Json
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    ViewData["Title"]=T("Alteration booking draft","مسودة حجز تعديل");
+    var options=JsonSerializer.Serialize(Model,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+<section class="card p-3" data-independent-booking>
+    <h1 class="h3">@ViewData["Title"]</h1>
+    <p class="alert alert-warning">@T("Draft only — no payment, confirmed delivery or production assignment. Not an invoice.","مسودة فقط — لا دفع أو تسليم مؤكد أو إسناد إنتاج. ليست فاتورة.")</p>
+    <form asp-action="Save" method="post" asp-antiforgery="true" data-alteration-booking data-approve-price="@(ViewData["CanApprovePrice"] is true?"true":"false")">
+        <input type="hidden" name="requestKey" value="@ViewData["RequestKey"]"/>
+        <input type="hidden" name="payload"/>
+        <script type="application/json" data-booking-options>@Html.Raw(options)</script>
+        <div class="row g-3 mb-3">
+            <div class="col-md-6"><label for="alt-customer" class="form-label">@T("Customer name","اسم العميل")</label><input id="alt-customer" name="customer" class="form-control" maxlength="150" required autofocus/></div>
+            <div class="col-md-6"><label for="alt-mobile" class="form-label">@T("Mobile with country code","الهاتف مع رمز الدولة")</label><input id="alt-mobile" name="mobile" class="form-control" dir="ltr" type="tel" placeholder="+965" maxlength="16" pattern="\+[1-9][0-9]{7,14}" required/></div>
+        </div>
+        <div class="row g-2 align-items-end mb-3">
+            <div class="col-md-8"><label for="alt-service" class="form-label">@T("Service","الخدمة")</label><select id="alt-service" class="form-select"><option value="">@T("Select service","اختر الخدمة")</option>
+                @foreach(var s in Model){<option value="@s.Id" disabled="@(s.PriceType==2&&ViewData["CanApprovePrice"] is not true)">@(ar?s.NameAr:s.Name) — @(s.PriceType==2?T("From","من"):"") @s.Price.ToString("0.000",CultureInfo.InvariantCulture) KWD</option>}
+            </select></div>
+            <div class="col-md-4"><button type="button" class="btn btn-primary" data-add-service disabled>+ @T("Add service","إضافة خدمة")</button></div>
+        </div>
+        @if(Model.Count==0){<p>@T("No active alteration services.","لا توجد خدمات تعديل نشطة.")</p>}
+        @if(ViewData["CanApprovePrice"] is not true){<p class="small text-secondary">@T("Starting-price services need authorized staff to confirm the final price.","الخدمات ذات السعر المبدئي تحتاج موظفاً مخولاً لتأكيد السعر النهائي.")</p>}
+        <div data-booking-lines></div>
+        <div class="d-flex flex-wrap justify-content-between gap-2 mt-3"><strong>@T("Draft total","إجمالي المسودة"): <span dir="ltr" data-draft-total>0.000 KWD</span></strong><button type="submit" class="btn btn-success" data-save-draft disabled>@T("Save draft","حفظ المسودة")</button></div>
+        <p role="status" class="text-danger" data-draft-error></p>
+    </form>
+</section>
+@section Scripts {<script src="~/js/alteration-booking.js" asp-append-version="true" defer></script>}

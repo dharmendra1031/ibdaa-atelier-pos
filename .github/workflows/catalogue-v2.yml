@@ -7,6 +7,7 @@ on:
       - 'database/application-v2.sql'
       - 'database/fresh-cashier-only.sql'
       - 'database/alteration-master.sql'
+      - 'database/alteration-booking.sql'
       - 'tests/alteration-master/**'
       - 'tests/catalogue-v2/**'
       - 'src/**'
@@ -77,6 +78,9 @@ jobs:
           docker cp database/alteration-master.sql catalogue-v2-ci:/tmp/alteration-master.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-master.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-master.sql
+          docker cp database/alteration-booking.sql catalogue-v2-ci:/tmp/alteration-booking.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-booking.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-booking.sql
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' catalogue-v2-ci)
           app_password="Aa1!$(openssl rand -hex 20)"
           login_password="Aa1!$(openssl rand -hex 20)"
@@ -120,6 +124,7 @@ jobs:
           done
           curl -kfsS https://127.0.0.1:5443/login >/dev/null
           python tests/alteration-master/browser.py
+          python tests/alteration-master/booking.py
           python tests/catalogue-v2/browser.py
           if [[ -n "$ORIGINAL_RUN_ID" ]]; then python tests/fresh-images/gallery_v2.py; fi
           # Stop writes before taking the paired database/image snapshot. Never use a live database.
