@@ -2,6 +2,14 @@
 
 > 14 Dec 2026 · UX design and client acceptance baseline · source snapshot `69fc993a8a8382a98985de4d20b93f0d78d9d437` (application source unchanged from `3f4be05`). This is a documentation-only proposal, not a live redesign, visual audit score, or UAT pass.
 
+## 0. Recheck findings (14 Dec 2026)
+
+- Repository has 55 Razor files: 48 distinct post-login page views mapped to 49 screen scenarios (Tailors/Index has separate overview and configuration); 1 excluded login; 6 shared/infrastructure views. All 48 mapped source links match the tree. 28 embedded feature-form maps are separate acceptance scenarios, not 28 additional routes. Do not call 77 distinct pages.
+- Actual read-only browser text rechecked: local `/products/create` now defaults to Made-to-measure and has a measurement checklist; live `bmakw.com/products/edit?id=56` still shows legacy Alteration type and many identical Chest options. This is a genuine observed environment mismatch; deployed SHA is not known. Do not assume local or production matches GitHub without build identification. Local `/units` tab returned an error page, cause unverified. No data submitted or changed.
+- Source `_Layout` renders navigation in desktop and mobile containers; duplicated text alone does not prove both are visible. Shared shell, footer and language behaviour need their own UAT. `/orders` Open order currently depends on CanCollect and points to Payment; read-only viewers see View only, so owner drilldown for scoped users needs a permission-safe solution, not a fake existing details route.
+- Previous POS 6 core clicks excluded payment-method selection. Normal explicit-method flow is 7 core actions from open POS: channel → customer result → garment → Add → Payment → method → Confirm. Required typing, focuses, size/colour, measurements, conditional address and tender are extra. An actual baseline is not measured. No blanket click reduction percentage or visual score can be claimed.
+- Section 9 adds a specific wireframe for every mapped screen scenario and embedded form; section 10 adds exact field decisions and shared-shell acceptance. These are proposed designs, not screenshots or implemented changes.
+
 ## 1. Design goal
 
 Owner and staff should understand each screen immediately: what it is for, what must be entered, what is automatic, and what happens after saving. One clear primary action per independent form. Keep existing security, validation, transaction boundaries, and historical data. No generic form engine, new framework, duplicate modules, or architecture rewrite. Login excluded by request.
@@ -173,7 +181,7 @@ Every entry includes source Razor view, current evidence, proposed field order a
 **Route:** `/products/create; /products/edit`  
 **Source:** [Catalogue/ProductForm.cshtml](https://github.com/dharmendra1031/ibdaa-atelier-pos/blob/69fc993a8a8382a98985de4d20b93f0d78d9d437/src/IbdaaAtelier.Web/Views/Catalogue/ProductForm.cshtml)
 
-**Current finding:** Latest JS supports types 1/2; auto code if blank, production minutes for active made-to-measure, inheritance, options/chart/photos. Old local tab had type-3 option; deployed version may differ.
+**Current finding:** Latest JS supports types 1/2; auto code if blank, production minutes for active made-to-measure, inheritance, options/chart/photos. Fresh local tab recheck: type 2 default and only types 1/2, measurement checklist present; live edit tab still offered type 3 and duplicate Chest choices. Build versions must be verified.
 
 **Proposed visual layout and field sequence:** Basic: Category → approved product type → EN/AR names → KWD price → production minutes when applicable → Active. Measurements: inherit category template; edit only exceptions. Sizes/colours: searchable multi-select. Size chart only if relevant. Photos: select/preview/primary. Advanced: code override (create), descriptions, discount, requirement flags. Single Save.
 
@@ -257,7 +265,7 @@ Every entry includes source Razor view, current evidence, proposed field order a
 
 **Behaviour and acceptance:** Keep origin and fulfillment distinct; GCC origin restriction requires approval. Preserve cart on error. No success OK blocking next order.
 
-**Core click target:** Target 6 core clicks for existing customer + one garment: channel, result, product, Add, Payment, Confirm; payment method and garment choices additional.
+**Core click target:** Target 7 core actions for existing customer + one garment: channel, result, product, Add, Payment, payment method, Confirm; search typing, focuses, garment choices, measurements and tender additional.
 
 ### S19 — Order register
 
@@ -956,3 +964,682 @@ Suggested order: first Dashboard, Customer, Product, POS, Orders, Payment, Job c
 - Requirements: [Master SRS & acceptance audit](./IBDAA_Master_SRS_Client_Audit.md), based on SRS 05-12-2026 and client review 8–9 Dec. Prior local Add Product and Materials tab text read in that audit may be older than this source snapshot.
 - Confirm: approved product types, material/inventory scope, GCC origin vs customer country, home visit appointment requirements, Arabic-only name policy, COD exception, alteration scheduling/price/booking finalization, receipt content, report scope. Proposed usability changes require acceptance; do not deploy directly.
 - No application source, SQL, permissions, live data or deployment changed by this document.
+
+## 9. Complete screen and form wireframes (owner-review edition)
+
+Each line is a proposed visible row/section, in order. `[action]` is conceptual; role, scope and server validation from sections 4–5 still apply. Desktop can place related short fields side by side; mobile stacks them. These are text layout maps, not measured pixel designs. Create/edit reuse the same form unless behaviour differs.
+
+### Layout S01 — Owner dashboard
+
+```text
+Dashboard | Today / period
+Orders | Outstanding | Due today | Overdue | Ready
+Needs attention: Invoice · Customer · Due · Stage · Tailor · View
+Recent orders | Daily work shortcuts
+```
+
+### Layout S02 — Employee register
+
+```text
+Employees | Search | Role | Status | + Add
+Name · Code · Role · Active · Edit · Permissions
+More: Reset password / Deactivate
+```
+
+### Layout S03 — Customer register
+
+```text
+Customers | Search name/mobile | + New customer
+Name · Mobile · Country · History · Edit
+```
+
+### Layout S04 — New customer
+
+```text
+New customer
+Country | Mobile with prefix
+Name (approved language rule) | Other-language name (optional)
+Conditional address / Oman ID
+Optional: alternate mobile, notes | Cancel | Save
+```
+
+### Layout S05 — Edit customer
+
+```text
+Edit customer | Customer ID (read-only)
+Country | Mobile | Name | Other-language name
+Existing address / required country fields | Notes
+Cancel | Save changes
+```
+
+### Layout S06 — Customer order history
+
+```text
+Customer history | Name and mobile (if authorized)
+Invoice · Date · Garment summary · Due · Status
+Open order | Measurements
+```
+
+### Layout S07 — Past order details
+
+```text
+Order history detail | Invoice · Date · Status
+Garment · Qty · Size · Colour
+Expand original measurements | Back to history
+```
+
+### Layout S08 — Historical measurements
+
+```text
+Measurements | Garment · Original order/date
+Measurement · Value · Unit · Method
+Back | Reuse only if approved and in POS context
+```
+
+### Layout S09 — Category register
+
+```text
+Categories | Search | + Add category
+Name · Status · Display order · Edit
+```
+
+### Layout S10 — Category form
+
+```text
+Category form
+English name | Arabic name | Sort order | Active
+Measurement search | Selected checklist | Configure when needed
+Cancel | Save category
+```
+
+### Layout S11 — Product register
+
+```text
+Products | Search | Category | Approved type | Active | + Add
+Photo · Code/name · Category · Price · Status · Edit
+```
+
+### Layout S12 — Product create/edit
+
+```text
+Product form
+Category | Approved type
+English name | Arabic name
+Price | Production minutes (conditional) | Active
+Measurements: inherited + editable checklist
+Sizes / colours (conditional) | Photos
+Additional settings (optional) | Cancel | Save
+```
+
+### Layout S13 — Measurement master
+
+```text
+Measurement Master | Search
+English name | Arabic name | Input type | Save measurement
+Name · Type · Usage if supported
+```
+
+### Layout S14 — Tailor capacity overview
+
+```text
+Tailors & Capacity | Date
+Allocated · Reserved · Available
+Category capacity (shared, not additive)
+Tailor · Skills · Available · Manage
+```
+
+### Layout S15 — Tailor configuration
+
+```text
+Tailor configuration | Identity read-only
+Daily hours/minutes | Weekly off
+Leave: date picker + removable dates
+Skill checklist | Minutes per piece if configured
+Cancel | Save
+```
+
+### Layout S16 — Sales catalogue
+
+```text
+Sales catalogue | Search | Category | New order
+[Photo/name/price] [Photo/name/price]
+Select garment → POS
+```
+
+### Layout S17 — Product preview
+
+```text
+Garment preview | Photo · Name · Price
+Size → auto-load measurements | Colour
+Review | Open in POS
+```
+
+### Layout S18 — New order workspace
+
+```text
+New order | Shop / Home Visit / Website
+Customer search | + New customer | Website PDF conditional
+Product search + grid || Cart: item, qty, due, amount, edit
+Fulfillment + address summary (conditional)
+Total · Shipping · Due | Payment
+```
+
+### Layout S19 — Order register
+
+```text
+Orders | Search | Today / Late / Ready / Outstanding | More filters
+Invoice · Customer · Channel · Due · Production · Payment · Balance
+Open details | Invoice | Next action / More
+```
+
+### Layout S20 — Receive payment
+
+```text
+Order payment | Invoice/customer · Total · Paid · Balance
+Amount (prefill balance) | Method | Conditional tender/reference
+Record payment
+Payment history | Refund / Reverse (authorized)
+```
+
+### Layout S21 — Cash register
+
+```text
+Cash register | Cashier · Session status
+Closed: Opening cash | Open register
+Open: Opening · Cash in · Refunds · Expected
+Counted cash | Difference | Close register
+```
+
+### Layout S22 — Production / My Jobs
+
+```text
+Production / My Jobs | Search | Active / Completed | Priority
+Invoice · Garment · Due · Stage · Tailor (role-dependent)
+Open job
+```
+
+### Layout S23 — Job card
+
+```text
+Job card | Invoice · Garment · Due · Stage · Tailor
+Photo | Qty · Colour/fabric · Customer name
+Measurements with unit | Instructions/rework reason
+Stage history | Print | Next allowed action
+More (authorized): reassign, date, correction, cost
+```
+
+### Layout S24 — Shipment
+
+```text
+Shipment | Order · QC · Payment/COD eligibility
+Formatted destination address | Charge vs actual cost
+Reference | Tracking | Weight | Packages | Actual cost
+Record shipment | Status history / Update
+```
+
+### Layout S25 — Invoice / receipt
+
+```text
+Customer invoice | Brand · Channel · Invoice
+Customer | Items · Qty · Size · Colour · Amount
+Totals · Payment method/status · Delivery · Contact
+A4 | 80mm | Download / Print
+```
+
+### Layout S26 — Shop settings
+
+```text
+Shop settings
+Store code | Names EN/AR | Addresses EN/AR | Phone/email | Footer | Save receipt details
+Payment methods checklist | Save methods
+Assignment Auto/Manual | Save assignment
+```
+
+### Layout S27 — Delivery & calendar
+
+```text
+Delivery & Calendar
+Country · Working days · Shipping KWD · Save row
+Working-day chips | Holiday picker/list | Save calendar
+Due alert threshold | Save alerts
+```
+
+### Layout S28 — Reports hub and follow-up
+
+```text
+Reports | Report type (implemented only) | Period | Filters
+Totals | Matching report rows
+PDF | Excel
+```
+
+### Layout S29 — Alteration service register
+
+```text
+Alteration Master | Search | + Add service
+Service · Fixed/from price · Minutes · Measurements · Status · Edit
+```
+
+### Layout S30 — Alteration service form
+
+```text
+Alteration service
+Name EN/AR | Fixed/from | Price | Minutes if known | Active
+Measurement definition rows (only necessary) | Optional description
+Cancel | Save
+```
+
+### Layout S31 — Alteration draft entry
+
+```text
+Alteration booking — DRAFT
+Customer name | International mobile
+Service search → line qty / current-target / price / notes
+Draft cart | Draft total | Save draft
+```
+
+### Layout S32 — Alteration draft details
+
+```text
+Alteration draft | Draft ID · Customer · DRAFT
+Service · Qty · Price · Current / target measurements
+Draft total | New draft
+```
+
+### Layout S33 — Alteration tailor capacity
+
+```text
+Alteration capacity | Select tailor
+Allocated minutes | Weekly off | Leave list
+Service skills checklist | Save
+```
+
+### Layout S34 — Alteration policy
+
+```text
+Alteration settings
+Auto/Manual | Kuwait working days | GCC working days
+Not configured if missing | Save | Capacity
+```
+
+### Layout S35 — Material category register
+
+```text
+Material categories | Search | Status | + New
+Code · Name · Active · Edit
+```
+
+### Layout S36 — Material category form
+
+```text
+Material category | Code · Name · Optional Arabic · Active
+Cancel | Save
+```
+
+### Layout S37 — Material register
+
+```text
+Materials | Search | Category | Status | + New
+Material · Unit · Tracking · Threshold · Status · Edit
+```
+
+### Layout S38 — Material form
+
+```text
+Material form | Auto code
+Category | Name | Base unit | Tracking
+Colour (optional) | Minimum stock alert | Notes | Active
+Cancel | Save
+```
+
+### Layout S39 — Unit register
+
+```text
+Units | Search | Active | + New
+Code · Name · Decimal places · Edit
+```
+
+### Layout S40 — Unit form
+
+```text
+Unit form
+Code | Name | Decimal precision | Arabic (optional) | Active
+Cancel | Save
+```
+
+### Layout S41 — Supplier register
+
+```text
+Suppliers | Search | Country/type/status | + New
+Name · City/country · Mobile · Currency · Status · Edit
+```
+
+### Layout S42 — Supplier form
+
+```text
+Supplier form
+Name | Type | Country | Currency | Mobile | Credit days
+Optional contact, address, email, notes | Active
+Cancel | Save
+```
+
+### Layout S43 — Purchase register
+
+```text
+Purchases | Search/filter where supported | + New draft
+Invoice · Date · Supplier · Status · View
+Supplier outstanding
+```
+
+### Layout S44 — Purchase draft form
+
+```text
+Purchase draft
+Supplier | Date | Invoice ref | Local/import | Currency | FX (conditional)
+Item search · Unit · Variant · Qty · Cost | + Row
+Total | Save draft | Post saved draft (separate)
+```
+
+### Layout S45 — Opening stock
+
+```text
+Opening stock
+Item | Variant (conditional) | Qty/length + unit | Total cost KWD
+Notes | Review | Save final stock
+```
+
+### Layout S46 — Inventory receipts
+
+```text
+Inventory receipts | Item search where supported
+Item · Variant · Received · Available · Historical value
+Receipt ledger | Opening stock
+```
+
+### Layout S47 — Supplier outstanding / payment
+
+```text
+Supplier payments | Supplier balances
+Invoice · Total · Paid · Outstanding → select invoice
+Amount | Method | Reference | Record
+History | Reverse (authorized)
+```
+
+### Layout S48 — Product material requirements (BOM)
+
+```text
+Product material requirements | Product (read-only)
+Material search | Base unit | Quantity per garment | Add/update
+Requirement rows | Remove
+```
+
+### Layout S49 — Job material issue/return/waste
+
+```text
+Job material usage | Job reference
+Take / Return / Waste → source or original issue
+Available/issued balance | Qty/unit | Notes/reason | Save
+Usage history
+```
+
+### Layout F01 — Add / edit employee (S02)
+
+```text
+Role | Name | Username | Employee code | Initial password (create)
+Optional Arabic/mobile | Active | Save employee
+```
+
+### Layout F02 — Permissions (S02)
+
+```text
+Employee identity | Granted ceiling
+Capability group checklist | Delegation when authorized | Save permissions
+```
+
+### Layout F03 — Reset / deactivate (S02)
+
+```text
+Employee identity | Reset password OR status change
+Impact/reason where required | Confirm
+```
+
+### Layout F04 — POS new customer (S18)
+
+```text
+Country | Mobile | Name | Country-specific required fields
+Optional fields | Save → select customer in POS
+```
+
+### Layout F05 — POS item / measurements (S18)
+
+```text
+Garment · Price | Qty | Size/colour if relevant
+Unit/method | Required measurements | Optional instructions
+Tailor/date estimate | Add to cart
+```
+
+### Layout F06 — Home Visit information (S18)
+
+```text
+Home Visit only | Visit area/address | Appointment only if approved
+Separate from delivery address | Return to order
+```
+
+### Layout F07 — Website PDF import (S18)
+
+```text
+Website only | Choose PDF | Processing
+Review extracted fields / unmatched rows | Apply or cancel
+```
+
+### Layout F08 — Fulfillment & delivery address (S18)
+
+```text
+Pickup / Delivery | Saved address summary
+Edit country-specific address only when needed | Delivery notes
+```
+
+### Layout F09 — Checkout / payment (S18)
+
+```text
+Due date · Total · Shipping · Balance
+Payment method | Amount | Conditional tender/ref
+Confirm order and payment
+```
+
+### Layout F10 — Urgent order (S19)
+
+```text
+Current due | Urgent due | Reason | Admin password
+Confirm
+```
+
+### Layout F11 — Cancel order (S19)
+
+```text
+Invoice · Current status · Paid/balance | Reason
+Settlement if necessary | Confirm cancellation
+```
+
+### Layout F12 — Refund / reversal (S20)
+
+```text
+Original payment · Refundable amount | Refund/reverse
+Amount if refund | Reason/reference | Confirm
+```
+
+### Layout F13 — Tailor stage transition (S23)
+
+```text
+Current stage | Next valid stage | Apply
+```
+
+### Layout F14 — Quality check (S23)
+
+```text
+Job summary | Pass QC / Return for rework
+Reason required for return | Apply
+```
+
+### Layout F15 — Reassign tailor (S23)
+
+```text
+Old tailor · Due | Eligible new tailor | Reason
+Confirm change
+```
+
+### Layout F16 — Revise delivery date (S23)
+
+```text
+Old due | New due | Reason | Affected lines
+Approve with required confirmation
+```
+
+### Layout F17 — Measurement correction (S23)
+
+```text
+Measurement · Old value/unit | New value | Reason
+Save correction
+```
+
+### Layout F18 — Labour cost (scope approval) (S23)
+
+```text
+Job identity | Actual cost KWD | Cost basis/reason
+Confirm cost
+```
+
+### Layout F19 — Shipment status (S24)
+
+```text
+Current shipment status | Allowed next status | Reason
+Update status
+```
+
+### Layout F20 — Country rates, calendar, alerts (S27)
+
+```text
+Country days/rate → Save row
+Workdays/holidays → Save calendar
+Alert threshold → Save alerts
+```
+
+### Layout F21 — Payment methods / assignment (S26)
+
+```text
+Payment methods checklist → Save
+Automatic/manual assignment → Save
+```
+
+### Layout F22 — Measurement selection / size chart (S10 / S12 / S13)
+
+```text
+Measurement search/checklist | Required/unit/type/limits/choices
+Chart: size rows × numeric measurement columns
+```
+
+### Layout F23 — Size / colour / photo selection (S12)
+
+```text
+Search existing size/colour → toggle options
+New option if needed | Photo picker | Primary photo
+```
+
+### Layout F24 — Alteration service line (S31)
+
+```text
+Service | Qty | Current/target values | Price authorization if needed
+Notes | Add draft line
+```
+
+### Layout F25 — Post / cancel purchase draft (S44)
+
+```text
+Saved draft · Totals | Post or cancel | Confirm
+```
+
+### Layout F26 — Supplier payment reversal (S47)
+
+```text
+Original supplier payment | Reason | Reverse
+```
+
+### Layout F27 — Alteration measurement definition (S30)
+
+```text
+Measurement name EN/AR | Unit | Required/optional | Add row
+Save parent service
+```
+
+### Layout F28 — Leave and skill editor (S15 / S33)
+
+```text
+Date picker | Leave chips
+Skill checklist | Minutes if applicable | Save parent
+```
+
+## 10. Field-level decisions and shared UI recheck
+
+### Shared shell (not a separate page)
+- Source: Views/Shared/_Layout.cshtml, _Navigation.cshtml, _KeifacCredit.cshtml; shared customer partial is Views/Customers/_CustomerFields.cshtml; _ViewImports and _ViewStart are infrastructure.
+- Desktop: one visible task-group navigation, active screen highlight, persistent business identity, language and sign out. Phone: one accessible collapsible navigation, close after selecting. Verify only one navigation visible and keyboard focusable per breakpoint; retain approved credit footer.
+- Language: preserve current safe screen/context where possible, and never silently discard unsaved forms. Test switching from a partly filled product and POS; preserve values or warn before leaving. Do not claim existing implementation does this.
+- Errors: page-level 403/404 friendly message and safe Back; per-field validation near inputs; no raw exception/JSON; protect sensitive data. Confirm global error handling before assuming controller responses are exposed.
+- Owner: every visible number has clear meaning, period and drilldown within permissions. If a KPI is not available from existing data, do not show placeholder numbers. Do not grant payment rights merely to open an order.
+
+### Exact field disposition for high-frequency forms
+
+Legend: R required by current source or cited SRS where indicated; C conditional; O optional; A automatic/read-only; P proposed pending approval. Never use this matrix to weaken existing backend checks.
+
+| Form | Field / group | Disposition and placement |
+|---|---|---|
+| Customer | Country | R; first, KW default only when eligible |
+| Customer | English name / Arabic name | Current R English, O Arabic; Arabic-only support is P, must align validation |
+| Customer | Mobile / alternate mobile | R main, O alternate; prefix A, normalized duplicate check |
+| Customer | Kuwait area/block/street/house | O at customer creation, C required for shipment |
+| Customer | Saudi city/district/street/building/postal/additional/short | C required for SA; 4/5/4 digits and 4 letters+4 digits respectively as SRS |
+| Customer | UAE/Bahrain/Qatar full address | C required at creation per SRS; confirm local format |
+| Customer | Oman national ID | C protected; never redisplay raw value; full address before shipment |
+| Customer | Apartment/address notes/customer notes | O; separate optional section; source lengths retained |
+| Product | Category and type | R selection; no default that implies unapproved scope; current type 2 local default observed |
+| Product | English and Arabic names | R under current intended catalogue rules; one row |
+| Product | Price | R KWD, positive, three decimals |
+| Product | Production minutes | C for active made-to-measure; no invented 60-minute default |
+| Product | Product code | A when blank on create, O override if permitted, read-only edit |
+| Product | Active | A safe approved default; visible toggle |
+| Product | Measurements | C product type/category; inherited once; explicit selected count; avoid duplicate labels without merging historical IDs |
+| Product | Size/colour required flags and options | C; required controls must not be hidden in optional panel when applicable |
+| Product | Size chart | C only when sizes + numeric measurements are relevant |
+| Product | Descriptions/discount | O; approved discount policy; not visible on customer 80mm receipt |
+| Product | Photos | O unless approved mandatory; preview + primary; validate files, do not claim physical gallery pass |
+| POS | Channel | R explicit Shop/Home/Website SRS; remove silent Shop default only after confirming workflow |
+| POS | Customer and product | R; search/choose once, no duplicate lookup |
+| POS | Qty, size, colour, measurements | Qty default 1; C required by configured garment |
+| POS | Home visit area / address | P separate from delivery; appointment only approved scope |
+| POS | Website reference / PDF | Reference currently required by client JS for Website; SRS SHOULD store reference; reconcile. PDF C website only, review before apply |
+| POS | Fulfillment / address | R fulfillment; C address for delivery; use saved values after visible review |
+| POS | Tailor and due | A calculated, C manual eligible tailor; date confirmation and capacity required |
+| Checkout | Total / shipping / due / balance | A from server quote; display read-only |
+| Checkout | Method / amount | R explicit method or approved unpaid; A amount prefilled after method selection, user can enter permitted partial |
+| Checkout | Tendered / reference / second payment | C method/split; show only relevant fields, do not lose existing split support |
+| Job card | Stage, due, garment, measurements, notes | A/read-only except authorized corrections; next legal action only |
+| QC | Pass / return / reason | R decision; C reason on return |
+| Reassign / urgent | Target/date, reason, approval | R conditional action inputs; retain existing security and confirmation |
+| Payment | Invoice / total / paid / balance | Invoice preselected from order, totals A |
+| Payment | Amount / method / tender / reference | R amount and method; C tender/ref; existing limits |
+| Shipment | Address / QC / payment eligibility | A summary, C required eligibility; no false success |
+| Shipment | Courier ref / tracking / weight / packages / cost | Current manual fields; verify requiredness with service/provider; retain confirmation |
+| Alteration draft | Customer name/mobile/service/quantity | R current independent draft identity and service; no final order claims |
+| Alteration draft | Current/target / price | C required configured measurement pairs; fixed price A, inspected starting price authorized |
+| Settings | Delivery days/rate/holidays | R configured days; C rate, optional holidays; no guessed alteration policy |
+
+### Click and usability recording (same scenario before/after)
+| Scenario | Proposed core clicks | Actual baseline | Result |
+|---|---:|---|---|
+| New product from register | Add + Save = 2, selections/typing extra | NOT MEASURED | NOT RUN |
+| Existing-customer POS, one garment, full payment | 7, conditional fields extra | NOT MEASURED | NOT RUN |
+| Tailor opens assigned job and moves one stage | Open + next action = 2 from list | NOT MEASURED | NOT RUN |
+| QC from open job | Pass = 1; return requires reason | NOT MEASURED | NOT RUN |
+| Payment from order register | Open + method + Record = 3, data entry extra | NOT MEASURED | NOT RUN |
+| Owner opens alert record | KPI + order = 2 only with implemented safe drilldown | NOT MEASURED | NOT RUN |
+
+Acceptance record per S/F ID: user role, starting screen, test data, actual taps, keyboard actions, time, screenshot, field error, expected next screen, actual next screen, English/Arabic and mobile checks. Do not change permission/transaction boundaries for lower counts. Source findings are triaged separately from proposed enhancements. CI and actual runtime acceptance remain independent release gates.
