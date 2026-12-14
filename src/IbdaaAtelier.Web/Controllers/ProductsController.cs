@@ -84,7 +84,11 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             var actor=Actor();
             form=JsonSerializer.Deserialize<CatalogueCategoryForm>(payload,JsonOptions)??throw new ArgumentException("Missing category.");
             if(form.Id.HasValue!=string.Equals(Request.Path.Value,"/categories/edit",StringComparison.OrdinalIgnoreCase))return BadRequest();
-            if(form.Measurements is null||form.Measurements.Any(x=>x.MeasurementId is null))throw new ArgumentException("Create measurements in Measurement Master before adding them.");
+            if(form.Measurements is null)throw new ArgumentException("Invalid measurements.");
+            // New category fields use the existing transactional create-or-reuse resolver.
+            // Generate identities on the server; the editor never asks the user for a code.
+            form=form with { Measurements=form.Measurements.Select(x=>x.MeasurementId.HasValue?x:
+                x with { Code="M-"+Guid.NewGuid().ToString("N").ToUpperInvariant() }).ToArray() };
             await categories.SaveAsync(actor,form,ct);
             return RedirectToAction(nameof(Categories));
         }

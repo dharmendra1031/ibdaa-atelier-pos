@@ -118,7 +118,10 @@
             sec.before(summary);
         }
         if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
-        addPicker(sec,form.measurements,"measurementId",refs.measurements,null,null);
+        addPicker(sec,form.measurements,"measurementId",refs.measurements,
+            product?null:()=>({measurementId:null,code:"",name:"",nameAr:"",inputType:1,unit:"cm",methodPolicy:0,minValue:null,maxValue:null,isRequired:false,choicesJson:null,displayOrder:form.measurements.length,isActive:true}),
+            tr("New measurement","قياس جديد"));
+        if(!product)sec.append(el("p","small text-secondary",tr("New measurements are saved or reused when you save the category.","تُحفظ القياسات الجديدة أو يُعاد استخدامها عند حفظ الفئة.")));
         for(const item of form.measurements){
             const row=el("div","border rounded p-2 mb-2");sec.append(row);
             row.dataset.measurementRow=String(item.measurementId);
@@ -126,6 +129,17 @@
             heading.append(el("strong","",bilingual(item)),
                 el("span","text-secondary small",item.inputType===1?tr("Numeric","رقمي"):item.inputType===2?tr("Text","نص"):tr("Selection","اختيار")));
             row.append(heading);
+            if(!product&&item.measurementId==null){
+                heading.replaceChildren(el("strong","",tr("New measurement","قياس جديد")));
+                const definition=grid(row);
+                input(definition,tr("English measurement name","اسم القياس بالإنجليزية"),item,"name",text(100));
+                input(definition,tr("Arabic measurement name","اسم القياس بالعربية"),item,"nameAr",text(100));
+                select(definition,tr("Input type","نوع الإدخال"),item,"inputType",[[1,tr("Numeric","رقمي")],[2,tr("Text","نص")],[3,tr("Selection","اختيار")]],()=>{
+                    item.unit=item.inputType===1?"cm":null;item.methodPolicy=0;item.minValue=null;item.maxValue=null;
+                    item.choicesJson=item.inputType===3?"[]":null;
+                    refresh();
+                });
+            }
             const flags=grid(row);
             check(flags,tr("Required","إلزامي"),item,"isRequired");
             check(flags,tr("Active","نشط"),item,"isActive",refresh);
