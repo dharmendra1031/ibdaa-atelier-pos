@@ -21,6 +21,7 @@
         <section class="mt-3 border rounded p-3">
             <h2 class="h5">@(ar?"صور المنتج":"Product photos")</h2>
             <label class="form-label" for="newCataloguePhotos">@(ar?"إضافة صور":"Add photos")</label>
+            <input type="hidden" name="newPrimaryPhotoIndex" data-new-primary-photo />
             <input id="newCataloguePhotos" class="form-control" type="file" name="images" multiple accept="image/jpeg,image/png,image/webp"/>
             <small class="text-secondary">JPG / PNG / WebP · @(ar?"٥ صور كحد أقصى لكل حفظ، ٥ ميغابايت لكل صورة":"Up to 5 new photos per save, 5 MB each")</small>
             <div data-new-photo-preview class="d-flex flex-wrap gap-2 mt-2" aria-live="polite"></div>

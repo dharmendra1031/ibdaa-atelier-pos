@@ -138,7 +138,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
     }
 
     [HttpPost("/products/create"),HttpPost("/products/edit"),ValidateAntiForgeryToken,RequestSizeLimit(26*1024*1024)]
-    public async Task<IActionResult> SaveProduct([FromForm]string payload,List<IFormFile>? images,CancellationToken ct)
+    public async Task<IActionResult> SaveProduct([FromForm]string payload,List<IFormFile>? images,[FromForm]int? newPrimaryPhotoIndex,CancellationToken ct)
     {
         CatalogueProductForm? form=null;
         var written=new List<string>();
@@ -155,6 +155,8 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             if(!form.Id.HasValue&&string.IsNullOrWhiteSpace(form.Code))
                 form=form with { Code="P-"+Guid.NewGuid().ToString("N")[..26].ToUpperInvariant() };
             if(images?.Count>5)throw new ArgumentException("Choose at most five new images per save.");
+            if(!ModelState.IsValid||newPrimaryPhotoIndex is int index&&(index<0||index>=(images?.Count??0)))
+                throw new ArgumentException("Invalid primary photo selection.");
             var paths=new List<string>();
             var root=configuration["FreshAuth:ImageDirectory"];
             if(images?.Count>0)
@@ -176,7 +178,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
                 }
             }
             saveStarted=true;
-            await catalogue.SaveAsync(actor,form,paths,ct);
+            await catalogue.SaveAsync(actor,form,paths,ct,newPrimaryPhotoIndex);
             return RedirectToAction(nameof(Index));
         }
         catch(UnauthorizedAccessException){Cleanup(written);return StatusCode(403);}

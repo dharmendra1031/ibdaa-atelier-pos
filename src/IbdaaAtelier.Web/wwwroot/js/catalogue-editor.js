@@ -298,7 +298,8 @@
             n.addEventListener("input",()=>{if(n.value==="")chart.delete(key);else chart.set(key,n.valueAsNumber);});td.append(n);row.append(td);
         }table.append(row);}
     }
-    let tailoringDraft=null;
+    let tailoringDraft=null,newPrimaryPhoto=null;
+    let redrawNewPhotos=()=>{};
     function render(){
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
@@ -351,7 +352,7 @@
         if(product){
             if(!form.images.length)return;
             const sec=section(tr("Existing photos","الصور الحالية"),"photos",form.images.length);
-            for(const image of form.images){const row=grid(sec);const preview=el("img","img-thumbnail");preview.src="/products/gallery-image?id="+encodeURIComponent(form.id)+"&imageId="+encodeURIComponent(image.id);preview.alt=bilingual(form);preview.loading="lazy";preview.style.maxWidth="120px";preview.style.maxHeight="120px";preview.style.objectFit="contain";const previewCell=el("div","col-12");previewCell.append(preview);row.append(previewCell);input(row,tr("Display order","الترتيب"),image,"displayOrder",number);check(row,tr("Active","نشط"),image,"isActive",()=>{if(!image.isActive)image.isPrimary=false;refresh();});check(row,tr("Primary photo","الصورة الرئيسية"),image,"isPrimary",()=>{if(image.isPrimary){image.isActive=true;for(const other of form.images)if(other!==image)other.isPrimary=false;}refresh();});}
+            for(const image of form.images){const row=grid(sec);const preview=el("img","img-thumbnail");preview.src="/products/gallery-image?id="+encodeURIComponent(form.id)+"&imageId="+encodeURIComponent(image.id);preview.alt=bilingual(form);preview.loading="lazy";preview.style.maxWidth="120px";preview.style.maxHeight="120px";preview.style.objectFit="contain";const previewCell=el("div","col-12");previewCell.append(preview);row.append(previewCell);input(row,tr("Display order","الترتيب"),image,"displayOrder",number);check(row,tr("Active","نشط"),image,"isActive",()=>{if(!image.isActive)image.isPrimary=false;refresh();});check(row,tr("Primary photo","الصورة الرئيسية"),image,"isPrimary",()=>{if(image.isPrimary){image.isActive=true;for(const other of form.images)if(other!==image)other.isPrimary=false;newPrimaryPhoto=null;redrawNewPhotos();}refresh();});}
         }
     }
     // Hidden configuration is still validated. Reveal the section before native validation focuses it.
@@ -389,23 +390,30 @@
     });
     if(product&&form.type===2&&!form.id&&form.measurements.length===0&&form.categoryId)applyDefaults();
     if(product){
-        const photos=host.querySelector("#newCataloguePhotos"),previews=host.querySelector("[data-new-photo-preview]");
+        const photos=host.querySelector("#newCataloguePhotos"),previews=host.querySelector("[data-new-photo-preview]"),primaryInput=host.querySelector("[data-new-primary-photo]");
         let urls=[];
         const drawPhotos=()=>{
             urls.forEach(url=>URL.revokeObjectURL(url));urls=[];previews.replaceChildren();
             const files=Array.from(photos.files);
+            if(newPrimaryPhoto!=null&&newPrimaryPhoto>=files.length)newPrimaryPhoto=null;
+            primaryInput.value=newPrimaryPhoto??"";
             const invalid=files.length>5||files.some(f=>f.size>5*1024*1024);
             photos.setCustomValidity(invalid?tr("Choose up to five photos, each no larger than 5 MB.","اختر حتى خمس صور، لا تتجاوز كل صورة ٥ ميغابايت."):"");
             if(invalid){previews.append(el("p","text-danger",photos.validationMessage));return;}
+            if(newPrimaryPhoto!=null)previews.append(el("p","small text-secondary w-100 mb-0",tr("The selected new photo will replace the current primary photo when saved.","ستحل الصورة الجديدة المحددة محل الصورة الرئيسية الحالية عند الحفظ.")));
             for(const [index,file] of files.entries()){
                 const cell=el("div","border rounded p-2");
                 const img=el("img","d-block img-thumbnail");const url=URL.createObjectURL(file);urls.push(url);img.src=url;img.alt=file.name;img.style.width="100px";img.style.height="100px";img.style.objectFit="contain";
                 cell.append(img,el("small","d-block text-break",file.name));
-                button(cell,tr("Remove photo","إزالة الصورة"),()=>{const transfer=new DataTransfer();files.forEach((f,i)=>{if(i!==index)transfer.items.add(f);});photos.files=transfer.files;drawPhotos();});
+                const choose=button(cell,newPrimaryPhoto===index?tr("Primary photo selected","تم اختيار الصورة الرئيسية"):tr("Set as primary","تعيين كرئيسية"),()=>{newPrimaryPhoto=index;drawPhotos();});
+                choose.setAttribute("aria-pressed",String(newPrimaryPhoto===index));
+                choose.dataset.newPhotoPrimary=String(index);
+                button(cell,tr("Remove photo","إزالة الصورة"),()=>{const transfer=new DataTransfer();files.forEach((f,i)=>{if(i!==index)transfer.items.add(f);});if(newPrimaryPhoto===index)newPrimaryPhoto=null;else if(newPrimaryPhoto!=null&&newPrimaryPhoto>index)newPrimaryPhoto--;photos.files=transfer.files;drawPhotos();});
                 previews.append(cell);
             }
         };
-        photos.addEventListener("change",drawPhotos);
+        redrawNewPhotos=drawPhotos;
+        photos.addEventListener("change",()=>{newPrimaryPhoto=null;drawPhotos();});
     }
     render();host.querySelector("[data-editor-save]").disabled=false;
 })();

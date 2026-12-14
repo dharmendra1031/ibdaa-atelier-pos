@@ -132,9 +132,11 @@ public sealed class ProductService
     }
 
     public async Task<int> SaveAsync(FreshAuthIdentity actor,CatalogueProductForm form,
-        IReadOnlyList<string> storedNewPhotoPaths,CancellationToken ct)
+        IReadOnlyList<string> storedNewPhotoPaths,CancellationToken ct,int? newPrimaryPhotoIndex=null)
     {
         Validate(form,storedNewPhotoPaths);
+        if(newPrimaryPhotoIndex is int selected&&(selected<0||selected>=storedNewPhotoPaths.Count))
+            throw new ArgumentException("Invalid primary photo selection.");
         await using var conn=new SqlConnection(connectionString);
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -229,15 +231,16 @@ public sealed class ProductService
                 CatalogueSql.Add(photo,"@id",SqlDbType.Int,id);
                 CatalogueSql.Add(photo,"@image",SqlDbType.Int,image.Id);
                 CatalogueSql.Add(photo,"@order",SqlDbType.Int,image.DisplayOrder);
-                CatalogueSql.Add(photo,"@primary",SqlDbType.Bit,image.IsPrimary);
+                CatalogueSql.Add(photo,"@primary",SqlDbType.Bit,image.IsPrimary&&!newPrimaryPhotoIndex.HasValue);
                 CatalogueSql.Add(photo,"@active",SqlDbType.Bit,image.IsActive);
                 if(await photo.ExecuteNonQueryAsync(ct)!=1)throw new ArgumentException("Image does not belong to this product.");
             }
             int nextOrder=form.Images.Count==0?0:checked(form.Images.Max(x=>x.DisplayOrder)+1);
             bool primary=form.Images.Any(x=>x.IsPrimary);
             bool anyActive=form.Images.Any(x=>x.IsActive);
-            foreach(var path in storedNewPhotoPaths)
+            for(int photoIndex=0;photoIndex<storedNewPhotoPaths.Count;photoIndex++)
             {
+                var path=storedNewPhotoPaths[photoIndex];
                 await using var photo=new SqlCommand("""
                     INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)
                     VALUES(@id,@path,@order,@primary,1);
@@ -245,7 +248,7 @@ public sealed class ProductService
                 CatalogueSql.Add(photo,"@id",SqlDbType.Int,id);
                 CatalogueSql.Add(photo,"@path",SqlDbType.NVarChar,path,500);
                 CatalogueSql.Add(photo,"@order",SqlDbType.Int,nextOrder++);
-                CatalogueSql.Add(photo,"@primary",SqlDbType.Bit,!primary&&!anyActive);
+                CatalogueSql.Add(photo,"@primary",SqlDbType.Bit,newPrimaryPhotoIndex.HasValue?newPrimaryPhotoIndex.Value==photoIndex:!primary&&!anyActive);
                 await photo.ExecuteNonQueryAsync(ct);
                 primary=primary||!anyActive;
                 anyActive=true;
