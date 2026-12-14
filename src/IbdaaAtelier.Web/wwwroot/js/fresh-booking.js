@@ -524,6 +524,8 @@
   customerForm.querySelector('#CountryCode').dispatchEvent(new Event('change'));
   for(const [key,value] of Object.entries({Name:inv.customerName,NameAr:/[\u0600-\u06ff]/.test(inv.customerName)?inv.customerName:'',Mobile:inv.mobile,Area:inv.area,Block:inv.block,Street:inv.street,House:inv.house,Apartment:inv.apartment,AddressNotes:inv.notes}))
    {const input=customerForm.querySelector('#'+key);if(input&&value)input.value=value;}
+  // Reveal imported optional data and address for review before the user saves.
+  customerForm.querySelector('#CountryCode').dispatchEvent(new Event('change'));
   el('pos-customer-error').textContent=t('Review customer details and select Save & select to fill the cart.','راجع بيانات العميل ثم احفظ واختر لتعبئة السلة.');
  };
 
