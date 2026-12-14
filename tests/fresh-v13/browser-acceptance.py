@@ -107,7 +107,9 @@ with sync_playwright() as pw:
     page.locator("#holiday-picker").fill("2028-12-31")
     page.locator("#add-holiday").click()
     assert page.locator("#holidays").input_value().count("2028-12-31")==1
-    page.locator("#holidays").fill(original_holidays) # Do not change the shared test calendar.
+    if "2028-12-31" not in original_holidays.splitlines():
+        page.locator('[data-configured-date="2028-12-31"] button').click()
+    expect(page.locator("#holidays")).to_have_value(original_holidays) # Do not change the shared test calendar.
     capture(page,"30-delivery-settings.png")
     print("SIMPLIFIED SETTINGS BROWSER PASS: no checklist or global confirmation, six countries, working week and unique holiday entry.")
     goto(page,"/tailors")

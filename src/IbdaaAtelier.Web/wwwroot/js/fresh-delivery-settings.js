@@ -1,18 +1,37 @@
 (() => {
- const count=document.getElementById('working-day-count'), holidays=document.getElementById('holidays'), picker=document.getElementById('holiday-picker'), add=document.getElementById('add-holiday');
- if(!count||!holidays||!picker||!add)return;
- const status=document.getElementById('holiday-status'),ar=document.documentElement.lang.startsWith('ar'),t=(en,arabic)=>ar?arabic:en;
- if(!status)return;
- picker.addEventListener('input',()=>status.textContent='');
- const days=Array.from(document.querySelectorAll('input[name="workingDays"]'));
- const refresh=()=>{count.textContent=days.filter(x=>x.checked).length+' '+count.dataset.label;};
- days.forEach(x=>x.addEventListener('change',refresh));refresh();
- add.addEventListener('click',()=>{
-  if(!picker.value){status.textContent=t('Select a holiday date first.','اختر تاريخ العطلة أولاً.');picker.focus();return;}
-  const list=holidays.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
-  if(list.includes(picker.value)){status.textContent=t('This holiday is already listed.','تاريخ العطلة مدرج بالفعل.');return;}
-  if(list.length>=180){status.textContent=t('Maximum 180 holidays. Remove an old date first.','الحد الأقصى ١٨٠ عطلة. احذف تاريخاً قديماً أولاً.');return;}
-  list.push(picker.value);holidays.value=list.sort().join('\n');picker.value='';picker.dispatchEvent(new Event('input',{bubbles:true}));
-  status.textContent=t('Date added. Save calendar to apply.','تمت إضافة التاريخ. احفظ التقويم للتطبيق.');
- });
+ const ar=document.documentElement.lang.startsWith('ar'),t=(en,arabic)=>ar?arabic:en;
+ const count=document.getElementById('working-day-count');
+ if(count){
+  const days=Array.from(document.querySelectorAll('input[name="workingDays"]'));
+  const refresh=()=>{count.textContent=days.filter(x=>x.checked).length+' '+count.dataset.label;};
+  days.forEach(x=>x.addEventListener('change',refresh));refresh();
+ }
+ for(const kind of ['holiday','leave']){
+  const holiday=kind==='holiday',picker=document.getElementById(kind+'-picker'),add=document.getElementById('add-'+kind),status=document.getElementById(kind+'-status'),list=document.getElementById(kind+'-list'),raw=document.getElementById(kind+'-raw'),value=holiday?document.getElementById('holidays'):document.querySelector('textarea[name="leave"]');
+  if(!picker||!add||!status||!list||!raw||!value)continue;
+  const dates=()=>value.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const saved=()=>status.textContent=holiday?t('Date added. Save calendar to apply.','تمت إضافة التاريخ. احفظ التقويم للتطبيق.'):t('Date added. Save tailor configuration to apply.','تمت إضافة التاريخ. احفظ إعدادات الخياط للتطبيق.');
+  const render=()=>{
+   list.replaceChildren();
+   const values=dates();
+   if(!values.length){const empty=document.createElement('p');empty.className='small text-secondary';empty.textContent=holiday?t('No holidays configured.','لا توجد عطلات محددة.'):t('No leave dates configured.','لا توجد إجازات محددة.');list.append(empty);}
+   for(const date of values){
+    const row=document.createElement('div');row.className='d-flex align-items-center gap-2 mb-1';row.dataset.configuredDate=date;
+    const text=document.createElement('span');text.dir='ltr';text.textContent=/^\d{4}-\d{2}-\d{2}$/.test(date)?date.split('-').reverse().join('-'):date;
+    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent=t('Remove','حذف');remove.setAttribute('aria-label',t('Remove ','حذف ')+text.textContent);
+    remove.onclick=()=>{value.value=dates().filter(x=>x!==date).join('\n');render();status.textContent=holiday?t('Date removed. Save calendar to apply.','تم حذف التاريخ. احفظ التقويم للتطبيق.'):t('Date removed. Save tailor configuration to apply.','تم حذف التاريخ. احفظ إعدادات الخياط للتطبيق.');picker.focus();};
+    row.append(text,remove);list.append(row);
+   }
+  };
+  // Keep the existing form payload and non-JavaScript editing fallback.
+  raw.classList.remove('d-block');raw.hidden=true;value.hidden=true;render();
+  picker.addEventListener('input',()=>status.textContent='');
+  add.addEventListener('click',()=>{
+   if(!picker.value){status.textContent=holiday?t('Select a holiday date first.','اختر تاريخ العطلة أولاً.'):t('Select a leave date first.','اختر تاريخ الإجازة أولاً.');picker.focus();return;}
+   const values=dates();
+   if(values.includes(picker.value)){status.textContent=holiday?t('This holiday is already listed.','تاريخ العطلة مدرج بالفعل.'):t('This leave date is already listed.','تاريخ الإجازة مدرج بالفعل.');return;}
+   if(values.length>=180){status.textContent=holiday?t('Maximum 180 holidays. Remove an old date first.','الحد الأقصى ١٨٠ عطلة. احذف تاريخاً قديماً أولاً.'):t('Maximum 180 leave dates. Remove an old date first.','الحد الأقصى ١٨٠ تاريخ إجازة. احذف تاريخاً قديماً أولاً.');return;}
+   values.push(picker.value);value.value=values.sort().join('\n');picker.value='';picker.dispatchEvent(new Event('input',{bubbles:true}));render();saved();
+  });
+ }
 })();

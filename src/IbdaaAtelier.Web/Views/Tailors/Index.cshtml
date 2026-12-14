@@ -75,7 +75,8 @@ var utilization=day.Capacity>0?(int)Math.Round(100m*day.Booked/day.Capacity):0;
 <div class="d-flex flex-wrap gap-3">@for(int d=0;d<7;d++){<label><input type="checkbox" name="weeklyOff" value="@d" checked="@((c.Off&(1<<d))!=0)"/> @days[d]</label>}</div>
 <div class="d-flex gap-2 flex-wrap align-items-end mt-2"><div><label for="leave-picker">@T("Leave date","تاريخ الإجازة")</label><input type="date" id="leave-picker" class="form-control"/></div><button type="button" id="add-leave" class="btn btn-outline-primary">@T("Add leave","إضافة إجازة")</button></div>
 <p id="leave-status" role="status" class="small text-secondary mb-0"></p>
-<label class="d-block mt-2">@(ar?"الإجازات — تاريخ في كل سطر":"Leave — one YYYY-MM-DD per line")<textarea class="form-control" name="leave" rows="4" maxlength="4000">@c.Leave</textarea></label>
+<div id="leave-list" class="mt-2"></div>
+<label id="leave-raw" class="d-block mt-2">@(ar?"الإجازات — تاريخ في كل سطر":"Leave — one YYYY-MM-DD per line")<textarea class="form-control" name="leave" rows="4" maxlength="4000">@c.Leave</textarea></label>
 <h2 class="h5 mt-3">@(ar?"مهارات التفصيل":"Tailoring category skills")</h2>
 <p>@(ar?"اترك دقائق القطعة فارغة لاستخدام وقت المنتج.":"Leave minutes per piece blank to use the product's estimated minutes.")</p>
 @for(int i=0;i<Model.Categories.Count;i++){
@@ -107,4 +108,4 @@ var s=Model.Categories[i];
 <a asp-controller="Auth" asp-action="Workspace">@(ar?"مساحة العمل":"Workspace")</a>
 </section>
 
-<script src="~/js/fresh-tailor-master.js" asp-append-version="true"></script>
+<script src="~/js/fresh-delivery-settings.js" asp-append-version="true"></script>
