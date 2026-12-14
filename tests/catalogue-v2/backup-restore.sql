@@ -9,8 +9,8 @@ BEGIN TRY
  DECLARE @draftItem bigint,@fixtureOrder bigint,@fixtureTailor int,@nativeItem bigint,@fixtureDay date;
  SELECT TOP(1) @draftItem=BookingItemId FROM dbo.AlterationBookingItems
  WHERE WorkMinutes*Quantity BETWEEN 1 AND 1440 ORDER BY BookingItemId;
- SELECT TOP(1) @fixtureOrder=OrderId,@fixtureTailor=AssignedTailorId FROM dbo.OrderItems
- WHERE AssignedTailorId IS NOT NULL ORDER BY OrderItemId;
+ SELECT TOP(1) @fixtureOrder=i.OrderId,@fixtureTailor=i.AssignedTailorId FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
+ WHERE o.OrderStatus<>7 AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&8192)=8192 AND (u.LockedUntilUtc IS NULL OR u.LockedUntilUtc<=SYSUTCDATETIME()) ORDER BY i.OrderItemId;
  IF @draftItem IS NULL OR @fixtureOrder IS NULL OR @fixtureTailor IS NULL THROW 54635,'Native alteration identity fixture missing.',1;
  SET @fixtureDay=DATEADD(day,400,CONVERT(date,SYSUTCDATETIME()));
  INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate,ProductionStatus,AlterationBookingItemId)
@@ -23,6 +23,19 @@ BEGIN TRY
   JOIN dbo.AlterationBookingItems b ON b.BookingItemId=i.AlterationBookingItemId
   WHERE i.OrderItemId=@nativeItem AND i.ProductId IS NULL AND i.CategoryId IS NULL AND r.ReservedMinutes=b.WorkMinutes*b.Quantity)
  THROW 54635,'Native alteration shared reservation identity failed.',1;
+ DECLARE @tailorVersion int=(SELECT AuthVersion FROM dbo.Users WHERE UserId=@fixtureTailor);
+ DECLARE @nativeDetails TABLE(Garment nvarchar(150),Instructions nvarchar(500),MeasurementsJson nvarchar(max));
+ INSERT @nativeDetails EXEC dbo.AlterationJobDetails @fixtureTailor,@tailorVersion,@nativeItem;
+ IF (SELECT COUNT(*) FROM @nativeDetails)<>1 OR EXISTS(
+ SELECT Garment,Instructions,MeasurementsJson FROM dbo.AlterationBookingItems WHERE BookingItemId=@draftItem
+ EXCEPT SELECT Garment,Instructions,MeasurementsJson FROM @nativeDetails)
+ THROW 54635,'Native alteration job snapshot differs.',1;
+ DECLARE @otherTailor int,@otherVersion int;
+ SELECT TOP(1) @otherTailor=UserId,@otherVersion=AuthVersion FROM dbo.Users WHERE UserId<>@fixtureTailor AND Role=5 AND IsActive=1 AND (PermissionMask&8192)=8192 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) ORDER BY UserId;
+ IF @otherTailor IS NULL THROW 54635,'Alternate tailor security fixture missing.',1;
+ DELETE @nativeDetails;
+ INSERT @nativeDetails EXEC dbo.AlterationJobDetails @otherTailor,@otherVersion,@nativeItem;
+ IF EXISTS(SELECT 1 FROM @nativeDetails) THROW 54635,'Unassigned tailor received native job details.',1;
  BEGIN TRY
   UPDATE dbo.OrderItems SET AlterationBookingItemId=NULL WHERE OrderItemId=@nativeItem;
   THROW 54635,'Missing native source was accepted.',1;

@@ -885,10 +885,10 @@ BEGIN
  -- Measurement projections are scoped to the same authorized item.
  IF @item IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7) THROW 53501,''Job card unavailable'',1;
  -- Rank all authorized jobs before paging, keeping the existing item-ID cursor.
- ;WITH scoped(Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason) AS (
+ ;WITH scoped(Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason,ProductType) AS (
  SELECT i.OrderItemId,o.InvoiceNumber,i.ProductCode,i.ProductName,i.ProductNameAr,i.Quantity,i.SizeName,i.SizeNameAr,i.ColorName,i.ColorNameAr,i.DeliveryDate,i.ProductionStatus,i.Notes,u.Name,u.NameAr,o.CustomerName,o.CustomerNameAr,CONVERT(binary(8),i.RowVersion),o.OrderStatus,o.DeliveryDate,
  CONVERT(bit,COALESCE((SELECT TOP(1) CASE WHEN a.Remarks=N''Order.UrgentDeliveryApproved'' THEN 1 ELSE 0 END FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.Remarks IN(N''Order.UrgentDeliveryApproved'',N''Order.DeliveryDateChanged'') ORDER BY a.LogId DESC),0)),
- CASE WHEN qc.Remarks=N''Production.Alteration'' THEN JSON_VALUE(qc.ChangesJson,N''$.reason'') END
+ CASE WHEN qc.Remarks=N''Production.Alteration'' THEN JSON_VALUE(qc.ChangesJson,N''$.reason'') END,i.ProductType
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
  OUTER APPLY(SELECT TOP(1) a.Remarks,a.ChangesJson FROM dbo.ActivityLogs a
  WHERE a.OrderId=i.OrderId AND a.OrderItemId=i.OrderItemId AND a.EventType=139
@@ -908,7 +908,7 @@ BEGIN
  AND (@scope=0 OR (@scope=1 AND OrderStatus IN(1,2,3) AND Status IN(1,2,3,4)) OR (@scope=2 AND (OrderStatus NOT IN(1,2,3) OR Status=5)))
  AND (@priority=0 OR (OrderStatus IN(1,2,3) AND Status IN(1,2,3) AND
  ((@priority=1 AND Due<@today) OR (@priority=2 AND Due=@today) OR (@priority=3 AND Urgent=1) OR (@priority=4 AND Status=3 AND NULLIF(AlterationReason,N'''') IS NOT NULL)))) ))
- SELECT TOP(101) Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason
+ SELECT TOP(101) Id,Invoice,Code,Name,NameAr,Quantity,Size,SizeAr,Colour,ColourAr,Due,Status,Notes,Tailor,TailorAr,Customer,CustomerAr,Version,OrderStatus,OrderDue,Urgent,AlterationReason,ProductType
  FROM ranked
  WHERE @before IS NULL OR (@role<>5 AND Id<@before) OR (@role=5 AND JobRank>(SELECT JobRank FROM ranked WHERE Id=@before))
  ORDER BY JobRank;

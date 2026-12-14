@@ -1,16 +1,18 @@
 using System.Data;
+using IbdaaAtelier.Web.Data.Alteration;
 using Microsoft.Data.SqlClient;
 
 namespace IbdaaAtelier.Web.Data.Fresh;
 
-public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus,DateTime OrderDue,bool Urgent,string? AlterationReason=null);
+public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus,DateTime OrderDue,bool Urgent,string? AlterationReason=null,byte ProductType=2);
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method,int Id=0,byte InputType=0,FreshPosChoice[]? Choices=null);
 public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost);
 public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost);
 public sealed record FreshReassignmentTailor(int Id,string Name,string? NameAr);
 public sealed record FreshJobMaterialQuantity(string Name,string Unit,decimal Taken,decimal Returned,decimal Consumed,decimal Wasted);
 public sealed record FreshJobMaterialRequirement(string Name,string Unit,decimal PlannedQuantity);
-public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null,FreshGalleryImage? ReferencePhoto=null,IReadOnlyList<FreshReassignmentTailor>? ReassignmentTailors=null,IReadOnlyList<FreshJobMaterialQuantity>? MaterialQuantities=null,IReadOnlyList<FreshJobMaterialRequirement>? MaterialRequirements=null);
+public sealed record FreshAlterationJobDetails(string? Garment,string? Instructions,IReadOnlyList<AlterationBookedValue> Measurements);
+public sealed record FreshJobPage(IReadOnlyList<FreshJobRow> Rows,IReadOnlyList<FreshJobMeasurement> Measurements,FreshJobFinancialSummary? ItemFinancials,bool HasMore=false,string? Search=null,byte? Stage=null,byte Scope=0,byte Priority=0,long? Before=null,FreshGalleryImage? ReferencePhoto=null,IReadOnlyList<FreshReassignmentTailor>? ReassignmentTailors=null,IReadOnlyList<FreshJobMaterialQuantity>? MaterialQuantities=null,IReadOnlyList<FreshJobMaterialRequirement>? MaterialRequirements=null,FreshAlterationJobDetails? AlterationDetails=null);
 
 public sealed class FreshJobCardService
 {
@@ -240,7 +242,7 @@ public sealed class FreshJobCardService
             var rows=new List<FreshJobRow>();var measures=new List<FreshJobMeasurement>();var financials=new List<FreshJobFinancialLine>();FreshGalleryImage? referencePhoto=null;var alternates=new List<FreshReassignmentTailor>();var materialQuantities=new List<FreshJobMaterialQuantity>();var materialRequirements=new List<FreshJobMaterialRequirement>();
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
-                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20),Optional(rd,21)));
+                while(await rd.ReadAsync(ct))rows.Add(new(rd.GetInt64(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetInt32(5),Optional(rd,6),Optional(rd,7),Optional(rd,8),Optional(rd,9),rd.GetDateTime(10),rd.GetByte(11),Optional(rd,12),rd.GetString(13),Optional(rd,14),rd.GetString(15),Optional(rd,16),Convert.ToHexString(rd.GetFieldValue<byte[]>(17)),rd.GetByte(18),rd.GetDateTime(19),rd.GetBoolean(20),Optional(rd,21),rd.FieldCount>22?rd.GetByte(22):(byte)2));
                 await rd.NextResultAsync(ct);
                 while(await rd.ReadAsync(ct))measures.Add(new(rd.GetString(0),rd.GetString(1),Optional(rd,2),rd.IsDBNull(3)?null:rd.GetDecimal(3),Optional(rd,4),rd.IsDBNull(5)?null:rd.GetByte(5),
                     rd.FieldCount>=9?rd.GetInt32(6):0,rd.FieldCount>=9?rd.GetByte(7):(byte)0,
@@ -252,10 +254,26 @@ public sealed class FreshJobCardService
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))materialQuantities.Add(new(rd.GetString(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetDecimal(5)));
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))materialRequirements.Add(new(rd.GetString(0),rd.GetString(1),rd.GetDecimal(2)));
             }
+            FreshAlterationJobDetails? alterationDetails=null;
+            if(item.HasValue&&rows.Count==1&&rows[0].ProductType==3)
+            {
+                // The alteration extension is installed after the base production schema.
+                // Older catalogue-backed type-3 jobs keep their existing projection.
+                await using var detail=new SqlCommand("IF OBJECT_ID(N'dbo.AlterationJobDetails',N'P') IS NOT NULL EXEC dbo.AlterationJobDetails @actor,@version,@item;",conn,tx);
+                detail.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+                detail.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+                detail.Parameters.Add("@item",SqlDbType.BigInt).Value=item.Value;
+                await using var rd=await detail.ExecuteReaderAsync(ct);
+                if(await rd.ReadAsync(ct))
+                {
+                    var values=System.Text.Json.JsonSerializer.Deserialize<List<AlterationBookedValue>>(rd.GetString(2),new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))??[];
+                    alterationDetails=new(Optional(rd,0),Optional(rd,1),values);
+                }
+            }
             await tx.CommitAsync(ct);
             var line=financials.SingleOrDefault(x=>x.ItemId==item);
             var hasMore=rows.Count>100;if(hasMore)rows.RemoveAt(100);
-            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before,referencePhoto,alternates,materialQuantities,materialRequirements);
+            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before,referencePhoto,alternates,materialQuantities,materialRequirements,alterationDetails);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

@@ -253,6 +253,23 @@ BEGIN
  END;
 END;
 GO
+-- Read only the immutable service snapshot of the same authorized production job.
+CREATE OR ALTER PROCEDURE dbo.AlterationJobDetails @actor int,@version int,@item bigint
+AS
+BEGIN
+ SET NOCOUNT ON;
+ DECLARE @role tinyint,@mask bigint;
+ SELECT @role=Role,@mask=PermissionMask FROM dbo.Users WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME());
+ IF @role IS NULL OR NOT ((@role=5 AND (@mask&8192)=8192) OR (@role IN(1,2) AND (@mask&1)=1) OR (@role=4 AND (@mask&128)=128))
+  THROW 53502,'Job card permission required',1;
+ SELECT b.Garment,b.Instructions,b.MeasurementsJson
+ FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ JOIN dbo.AlterationBookingItems b ON b.BookingItemId=i.AlterationBookingItemId
+ WHERE i.OrderItemId=@item AND i.ProductType=3 AND i.AssignedTailorId IS NOT NULL AND o.OrderStatus<>7
+ AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor);
+END;
+GO
+GRANT EXECUTE ON dbo.AlterationJobDetails TO ibdaa_runtime_guard;
 GRANT EXECUTE ON dbo.AlterationBookingCatalogue TO ibdaa_runtime_guard;
 GRANT EXECUTE ON dbo.AlterationBookingSave TO ibdaa_runtime_guard;
 GRANT EXECUTE ON dbo.AlterationBookingRead TO ibdaa_runtime_guard;
