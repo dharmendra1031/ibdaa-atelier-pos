@@ -15,6 +15,7 @@ public sealed class FreshMaterialForm
     [Range(1,2)] public byte TrackingType { get; set; }=1;
     public decimal MinimumStock { get; set; }
     [StringLength(300)] public string? Specification { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever] public string? ImageName { get; set; }
     public bool IsActive { get; set; }=true;
     public string? CategoryName { get; set; }
     public string? CategoryNameAr { get; set; }
@@ -52,7 +53,7 @@ public sealed class FreshMaterialService
             await using(var rd=await cmd.ExecuteReaderAsync(ct))
             {
                 string? Text(int i)=>rd.IsDBNull(i)?null:rd.GetString(i);
-                while(await rd.ReadAsync(ct))rows.Add(new(){Id=rd.GetInt32(0),Code=rd.GetString(1),Name=rd.GetString(2),NameAr=Text(3),CategoryId=rd.GetInt32(4),BaseUnitId=rd.GetInt32(5),ColourId=rd.IsDBNull(6)?null:rd.GetInt32(6),TrackingType=rd.GetByte(7),MinimumStock=rd.GetDecimal(8),Specification=Text(9),IsActive=rd.GetBoolean(10),Version=Convert.ToHexString(rd.GetFieldValue<byte[]>(11)),CategoryName=rd.GetString(12),CategoryNameAr=Text(13),UnitCode=rd.GetString(14),ColourName=Text(15),ColourNameAr=Text(16)});
+                while(await rd.ReadAsync(ct))rows.Add(new(){Id=rd.GetInt32(0),Code=rd.GetString(1),Name=rd.GetString(2),NameAr=Text(3),CategoryId=rd.GetInt32(4),BaseUnitId=rd.GetInt32(5),ColourId=rd.IsDBNull(6)?null:rd.GetInt32(6),TrackingType=rd.GetByte(7),MinimumStock=rd.GetDecimal(8),Specification=Text(9),IsActive=rd.GetBoolean(10),Version=Convert.ToHexString(rd.GetFieldValue<byte[]>(11)),CategoryName=rd.GetString(12),CategoryNameAr=Text(13),UnitCode=rd.GetString(14),ColourName=Text(15),ColourNameAr=Text(16),ImageName=Text(17)});
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))cats.Add(new(rd.GetInt32(0),rd.GetString(1),Text(2),rd.GetBoolean(3)));
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))units.Add(new(rd.GetInt32(0),rd.GetString(1),Text(2),rd.GetBoolean(3),rd.GetString(4)));
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))colours.Add(new(rd.GetInt32(0),rd.GetString(1),Text(2),rd.GetBoolean(3)));
@@ -62,9 +63,10 @@ public sealed class FreshMaterialService
         catch(SqlException e) when(e.Number==53951){throw new UnauthorizedAccessException();}
         catch(SqlException e) when(e.Number==53952){throw new ArgumentException("Invalid filter.");}
     }
-    public async Task<int> SaveAsync(FreshAuthIdentity actor,FreshMaterialForm form,CancellationToken ct)
+    public async Task<int> SaveAsync(FreshAuthIdentity actor,FreshMaterialForm form,CancellationToken ct,bool imageChanged=false,string? imageName=null)
     {
-        Guard(actor);form.Name=Clean(form.Name)??"";form.NameAr=Clean(form.NameAr);form.Specification=Clean(form.Specification);
+        Guard(actor);if((!imageChanged&&imageName is not null)||(imageName is not null&&!IbdaaAtelier.Web.Services.ProductImageFiles.ValidStoredName(imageName,"material")))throw new ArgumentException("Invalid material image.");
+        form.Name=Clean(form.Name)??"";form.NameAr=Clean(form.NameAr);form.Specification=Clean(form.Specification);
         Validator.ValidateObject(form,new ValidationContext(form),true);
         if(form.Id is <=0||form.MinimumStock<0||form.MinimumStock>999999999999999.999m||decimal.Round(form.MinimumStock,3)!=form.MinimumStock||(form.Id.HasValue?(form.Version is null||form.Version.Length!=16||!form.Version.All(Uri.IsHexDigit)):!string.IsNullOrEmpty(form.Version)))throw new ArgumentException("Invalid material.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
@@ -73,6 +75,7 @@ public sealed class FreshMaterialService
         Param(cmd,"@name",SqlDbType.NVarChar,form.Name,120);Param(cmd,"@nameAr",SqlDbType.NVarChar,form.NameAr,120);Param(cmd,"@category",SqlDbType.Int,form.CategoryId);Param(cmd,"@unit",SqlDbType.Int,form.BaseUnitId);Param(cmd,"@colour",SqlDbType.Int,form.ColourId);Param(cmd,"@tracking",SqlDbType.TinyInt,form.TrackingType);
         var p=cmd.Parameters.Add("@minimum",SqlDbType.Decimal);p.Precision=28;p.Scale=9;p.Value=form.MinimumStock;
         Param(cmd,"@spec",SqlDbType.NVarChar,form.Specification,300);Param(cmd,"@active",SqlDbType.Bit,form.IsActive);
+        Param(cmd,"@imageChanged",SqlDbType.Bit,imageChanged);Param(cmd,"@imageName",SqlDbType.NVarChar,imageName,80);
         try{var id=(int)(await cmd.ExecuteScalarAsync(ct))!;await tx.CommitAsync(ct);return id;}
         catch(SqlException e) when(e.Number==53951){throw new UnauthorizedAccessException();}
         catch(SqlException e) when(e.Number==53952){throw new ArgumentException("Invalid reference, tracking or precision.");}

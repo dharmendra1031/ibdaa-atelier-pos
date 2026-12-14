@@ -1539,6 +1539,7 @@ END;';
  CONSTRAINT UQ_Materials_Identity UNIQUE(MaterialCategoryId,Name,ColourId),CONSTRAINT CK_Materials_Name CHECK(LEN(TRIM(Name))>0),CONSTRAINT CK_Materials_Tracking CHECK(TrackingType IN(1,2)),CONSTRAINT CK_Materials_Minimum CHECK(MinimumStock>=0));
  CREATE INDEX IX_Materials_Unit ON dbo.Materials(BaseUnitId,IsActive);
  END;
+ IF COL_LENGTH(N'dbo.Materials',N'ImageName') IS NULL ALTER TABLE dbo.Materials ADD ImageName nvarchar(80) NULL;
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshMaterialCategories @actor int,@version int,@id int=NULL,@search nvarchar(100)=NULL,@active bit=NULL AS
 BEGIN
  SET NOCOUNT ON;
@@ -1577,7 +1578,7 @@ BEGIN
  IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
  IF @id<=0 OR @category<=0 OR @before<=0 THROW 53952,''Invalid material filter'',1;
  DECLARE @pattern nvarchar(410)=N''%''+REPLACE(REPLACE(REPLACE(REPLACE(ISNULL(@search,N''''),N''~'',N''~~''),N''%'',N''~%''),N''_'',N''~_''),N''['',N''~['')+N''%'';
- SELECT TOP(26) m.MaterialId,m.MaterialCode,m.Name,m.NameAr,m.MaterialCategoryId,m.BaseUnitId,m.ColourId,m.TrackingType,m.MinimumStock,m.Specification,m.IsActive,CONVERT(binary(8),m.RowVersion),c.Name,c.NameAr,u.UnitCode,cl.Name,cl.NameAr
+ SELECT TOP(26) m.MaterialId,m.MaterialCode,m.Name,m.NameAr,m.MaterialCategoryId,m.BaseUnitId,m.ColourId,m.TrackingType,m.MinimumStock,m.Specification,m.IsActive,CONVERT(binary(8),m.RowVersion),c.Name,c.NameAr,u.UnitCode,cl.Name,cl.NameAr,m.ImageName
  FROM dbo.Materials m JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId
  WHERE (@id IS NULL OR m.MaterialId=@id) AND (@active IS NULL OR m.IsActive=@active) AND (@category IS NULL OR m.MaterialCategoryId=@category) AND (@before IS NULL OR m.MaterialId<@before)
  AND (@search IS NULL OR m.MaterialCode LIKE @pattern ESCAPE N''~'' OR m.Name LIKE @pattern ESCAPE N''~'' OR m.NameAr LIKE @pattern ESCAPE N''~'' OR m.Specification LIKE @pattern ESCAPE N''~'') ORDER BY m.MaterialId DESC;
@@ -1585,12 +1586,13 @@ BEGIN
  SELECT UnitId,Name,NameAr,IsActive,UnitCode FROM dbo.Units ORDER BY UnitCode;
  SELECT ColourId,Name,NameAr,IsActive FROM dbo.Colours ORDER BY Name;
 END;';
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveMaterial @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,@name nvarchar(120),@nameAr nvarchar(120)=NULL,@category int,@unit int,@colour int=NULL,@tracking tinyint,@minimum decimal(28,9),@spec nvarchar(300)=NULL,@active bit AS
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveMaterial @actor int,@version int,@id int=NULL,@expected binary(8)=NULL,@name nvarchar(120),@nameAr nvarchar(120)=NULL,@category int,@unit int,@colour int=NULL,@tracking tinyint,@minimum decimal(28,9),@spec nvarchar(300)=NULL,@active bit,@imageChanged bit=0,@imageName nvarchar(80)=NULL AS
 BEGIN
  SET NOCOUNT ON;SET XACT_ABORT ON;
  IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND IsActive=1 AND Role IN(1,2) AND (PermissionMask&262144)=262144 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53951,''Material permission required'',1;
  SET @name=NULLIF(TRIM(@name),N'''');SET @nameAr=NULLIF(TRIM(@nameAr),N'''');SET @spec=NULLIF(TRIM(@spec),N'''');
  IF @name IS NULL OR @category IS NULL OR @category<=0 OR @unit IS NULL OR @unit<=0 OR @colour<=0 OR @tracking IS NULL OR @tracking NOT IN(1,2) OR @minimum IS NULL OR @minimum<0 OR @minimum>999999999999999.999 OR @active IS NULL OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL)) THROW 53952,''Invalid material'',1;
+ IF @imageChanged IS NULL OR (@imageChanged=0 AND @imageName IS NOT NULL) OR (@imageName IS NOT NULL AND (LEFT(@imageName,9)<>N''material-'' OR SUBSTRING(@imageName,10,32) COLLATE Latin1_General_100_BIN2 LIKE N''%[^0-9a-f]%'' OR SUBSTRING(@imageName,42,80) COLLATE Latin1_General_100_BIN2 NOT IN(N''.jpg'',N''.png'',N''.webp''))) THROW 53952,''Invalid material image'',1;
  DECLARE @categoryActive bit,@unitActive bit,@colourActive bit=1,@places tinyint,@unitCode varchar(12);
  SELECT @categoryActive=IsActive FROM dbo.MaterialCategories WITH(UPDLOCK,HOLDLOCK) WHERE MaterialCategoryId=@category;
  SELECT @unitActive=IsActive,@places=DecimalPlaces,@unitCode=UnitCode FROM dbo.Units WITH(UPDLOCK,HOLDLOCK) WHERE UnitId=@unit;
@@ -1602,13 +1604,13 @@ BEGIN
  SELECT @oldActive=IsActive,@oldUnit=BaseUnitId,@oldTracking=TrackingType,@oldCategory=MaterialCategoryId,@oldColour=ColourId FROM dbo.Materials WITH(UPDLOCK,HOLDLOCK) WHERE MaterialId=@id AND RowVersion=@expected;
  IF @oldUnit IS NULL THROW 53953,''Material changed'',1;
  IF @unit<>@oldUnit OR @tracking<>@oldTracking THROW 53955,''Base unit and tracking immutable'',1;
- SELECT @previous=(SELECT Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive FROM dbo.Materials WHERE MaterialId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ SELECT @previous=(SELECT Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive,ImageName FROM dbo.Materials WHERE MaterialId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
  END;
  IF ((@id IS NULL OR @active=1 OR @category<>@oldCategory) AND @categoryActive=0) OR ((@id IS NULL OR @active=1) AND @unitActive=0) OR ((@id IS NULL OR @active=1 OR ISNULL(@colour,0)<>ISNULL(@oldColour,0)) AND @colourActive=0) THROW 53956,''Inactive reference'',1;
  IF EXISTS(SELECT 1 FROM dbo.Materials WITH(UPDLOCK,HOLDLOCK) WHERE MaterialCategoryId=@category AND Name=@name AND ISNULL(ColourId,0)=ISNULL(@colour,0) AND (@id IS NULL OR MaterialId<>@id)) THROW 53954,''Duplicate material'',1;
- IF @id IS NULL BEGIN INSERT dbo.Materials(Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive) VALUES(@name,@nameAr,@category,@unit,@colour,@tracking,@minimum,@spec,@active);SET @id=CONVERT(int,SCOPE_IDENTITY());END
- ELSE UPDATE dbo.Materials SET Name=@name,NameAr=@nameAr,MaterialCategoryId=@category,ColourId=@colour,MinimumStock=@minimum,Specification=@spec,IsActive=@active WHERE MaterialId=@id;
- SELECT @new=(SELECT Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive FROM dbo.Materials WHERE MaterialId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
+ IF @id IS NULL BEGIN INSERT dbo.Materials(Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive,ImageName) VALUES(@name,@nameAr,@category,@unit,@colour,@tracking,@minimum,@spec,@active,@imageName);SET @id=CONVERT(int,SCOPE_IDENTITY());END
+ ELSE UPDATE dbo.Materials SET Name=@name,NameAr=@nameAr,MaterialCategoryId=@category,ColourId=@colour,MinimumStock=@minimum,Specification=@spec,IsActive=@active,ImageName=CASE WHEN @imageChanged=1 THEN @imageName ELSE ImageName END WHERE MaterialId=@id;
+ SELECT @new=(SELECT Name,NameAr,MaterialCategoryId,BaseUnitId,ColourId,TrackingType,MinimumStock,Specification,IsActive,ImageName FROM dbo.Materials WHERE MaterialId=@id FOR JSON PATH,WITHOUT_ARRAY_WRAPPER,INCLUDE_NULL_VALUES);
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OldStatus,NewStatus,Remarks,ChangesJson) VALUES(@actor,CASE WHEN @oldUnit IS NULL THEN 197 ELSE 198 END,23,@id,@oldActive,@active,N''Material.Save'',(SELECT JSON_QUERY(@previous) AS oldValues,JSON_QUERY(@new) AS newValues FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  SELECT @id;
 END;';
