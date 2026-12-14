@@ -1189,7 +1189,7 @@ BEGIN
  IF ISNULL(@work,0)<=0 OR EXISTS(SELECT 1 FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND (Status=2 OR (Status=1 AND TailorId<>@old)))
  OR (SELECT COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND TailorId=@old AND Status=1)<>@work THROW 53903,''Existing reservations require review'',1;
  DECLARE @cap int,@off int,@leave nvarchar(max),@newWork int;
- -- For tailoring, a new assignment uses the target tailor's category time or the current product standard.
+ -- For tailoring, a new assignment uses the category time of the target tailor or the current product standard.
  -- Keep the booked previous minutes in audit history. Legacy alteration items retain their existing estimate.
  IF @productType=2 SELECT @standardMinutes=ProductionMinutes FROM dbo.Products WITH(HOLDLOCK) WHERE ProductId=@product AND ProductType=2;
  SELECT @cap=u.DailyWorkMinutes,@off=u.WeeklyOffMask,@leave=u.LeaveJson,
