@@ -1,7 +1,14 @@
 -- Independent alteration booking drafts. Apply after alteration-master.sql.
--- No confirmed order, payment, invoice, scheduling or production side effects.
+-- Drafts remain nonposting. Prepare native order-line identity for future atomic confirmation.
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_PADDING ON;
+SET ANSI_WARNINGS ON;
+SET CONCAT_NULL_YIELDS_NULL ON;
+SET ARITHABORT ON;
+SET NUMERIC_ROUNDABORT OFF;
 IF DB_ID()<=4 OR OBJECT_ID(N'dbo.AlterationServices',N'U') IS NULL
  OR DATABASE_PRINCIPAL_ID(N'ibdaa_runtime_guard') IS NULL THROW 54610,'Install the alteration master first.',1;
 BEGIN TRANSACTION;
@@ -26,6 +33,26 @@ BEGIN
   CONSTRAINT UQ_AlterationBookingLine UNIQUE(BookingId,[LineNo])
  );
 END;
+-- Keep existing catalogue-backed order lines valid, including historical type-3 records.
+-- Native alteration lines reference a saved service snapshot, not a synthetic catalogue product.
+IF COL_LENGTH(N'dbo.OrderItems',N'AlterationBookingItemId') IS NULL
+ ALTER TABLE dbo.OrderItems ADD AlterationBookingItemId bigint NULL;
+IF EXISTS(SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.OrderItems') AND name=N'ProductId' AND is_nullable=0)
+ ALTER TABLE dbo.OrderItems ALTER COLUMN ProductId int NULL;
+IF EXISTS(SELECT 1 FROM sys.columns WHERE object_id=OBJECT_ID(N'dbo.OrderItems') AND name=N'CategoryId' AND is_nullable=0)
+ ALTER TABLE dbo.OrderItems ALTER COLUMN CategoryId int NULL;
+GO
+IF OBJECT_ID(N'dbo.FK_OrderItems_AlterationBookingItem',N'F') IS NULL
+ ALTER TABLE dbo.OrderItems WITH CHECK ADD CONSTRAINT FK_OrderItems_AlterationBookingItem
+ FOREIGN KEY(AlterationBookingItemId) REFERENCES dbo.AlterationBookingItems(BookingItemId);
+IF OBJECT_ID(N'dbo.CK_OrderItems_Source',N'C') IS NULL
+ ALTER TABLE dbo.OrderItems WITH CHECK ADD CONSTRAINT CK_OrderItems_Source CHECK(
+  (AlterationBookingItemId IS NULL AND ProductId IS NOT NULL AND CategoryId IS NOT NULL)
+  OR (AlterationBookingItemId IS NOT NULL AND ProductType=3 AND ProductId IS NULL AND CategoryId IS NULL
+      AND SizeOptionId IS NULL AND ColorOptionId IS NULL));
+IF NOT EXISTS(SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.OrderItems') AND name=N'UX_OrderItems_AlterationBookingItem')
+ CREATE UNIQUE INDEX UX_OrderItems_AlterationBookingItem ON dbo.OrderItems(AlterationBookingItemId)
+ WHERE AlterationBookingItemId IS NOT NULL;
 GO
 CREATE OR ALTER PROCEDURE dbo.AlterationBookingCatalogue @actor int,@version int
 AS

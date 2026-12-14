@@ -1,6 +1,51 @@
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 IF DB_NAME() COLLATE Latin1_General_100_BIN2 <> N'IbdaaCatalogueV2_CI' THROW 53900,'Wrong source database',1;
+-- Structural acceptance only. Do not create a confirmed business order in this fixture.
+-- Use an isolated rolled-back transaction to prove the native source FK and shared ledger.
+SET XACT_ABORT OFF;
+BEGIN TRY
+ BEGIN TRANSACTION;
+ DECLARE @draftItem bigint,@fixtureOrder bigint,@fixtureTailor int,@nativeItem bigint,@fixtureDay date;
+ SELECT TOP(1) @draftItem=BookingItemId FROM dbo.AlterationBookingItems
+ WHERE WorkMinutes*Quantity BETWEEN 1 AND 1440 ORDER BY BookingItemId;
+ SELECT TOP(1) @fixtureOrder=OrderId,@fixtureTailor=AssignedTailorId FROM dbo.OrderItems
+ WHERE AssignedTailorId IS NOT NULL ORDER BY OrderItemId;
+ IF @draftItem IS NULL OR @fixtureOrder IS NULL OR @fixtureTailor IS NULL THROW 54635,'Native alteration identity fixture missing.',1;
+ SET @fixtureDay=DATEADD(day,400,CONVERT(date,SYSUTCDATETIME()));
+ INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate,ProductionStatus,AlterationBookingItemId)
+ SELECT @fixtureOrder,NULL,NULL,CONCAT('ALT-S-',AlterationServiceId),ServiceName,ServiceNameAr,3,Quantity,UnitPrice,UnitPrice*Quantity,@fixtureTailor,WorkMinutes*Quantity,@fixtureDay,1,BookingItemId
+ FROM dbo.AlterationBookingItems WHERE BookingItemId=@draftItem;
+ SET @nativeItem=CONVERT(bigint,SCOPE_IDENTITY());
+ INSERT dbo.ProductionReservations(OrderItemId,TailorId,WorkDate,ReservedMinutes)
+ SELECT @nativeItem,@fixtureTailor,@fixtureDay,CONVERT(smallint,RequiredWorkMinutes) FROM dbo.OrderItems WHERE OrderItemId=@nativeItem;
+ IF NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId
+  JOIN dbo.AlterationBookingItems b ON b.BookingItemId=i.AlterationBookingItemId
+  WHERE i.OrderItemId=@nativeItem AND i.ProductId IS NULL AND i.CategoryId IS NULL AND r.ReservedMinutes=b.WorkMinutes*b.Quantity)
+ THROW 54635,'Native alteration shared reservation identity failed.',1;
+ BEGIN TRY
+  UPDATE dbo.OrderItems SET AlterationBookingItemId=NULL WHERE OrderItemId=@nativeItem;
+  THROW 54635,'Missing native source was accepted.',1;
+ END TRY BEGIN CATCH IF ERROR_NUMBER()<>547 THROW; END CATCH;
+ BEGIN TRY
+  UPDATE dbo.OrderItems SET ProductType=2 WHERE OrderItemId=@nativeItem;
+  THROW 54635,'Native alteration source accepted on tailoring line.',1;
+ END TRY BEGIN CATCH IF ERROR_NUMBER()<>547 THROW; END CATCH;
+ BEGIN TRY
+  INSERT dbo.OrderItems(OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate,ProductionStatus,AlterationBookingItemId)
+  SELECT OrderId,ProductId,CategoryId,ProductCode,ProductName,ProductNameAr,ProductType,Quantity,UnitPrice,LineTotal,AssignedTailorId,RequiredWorkMinutes,DeliveryDate,ProductionStatus,AlterationBookingItemId
+  FROM dbo.OrderItems WHERE OrderItemId=@nativeItem;
+  THROW 54635,'Duplicate native source was accepted.',1;
+ END TRY BEGIN CATCH IF ERROR_NUMBER() NOT IN(2601,2627) THROW; END CATCH;
+ ROLLBACK TRANSACTION;
+ PRINT 'PASS: native alteration order identity, shared ledger FK, invalid source and duplicate prevention (rolled back)';
+END TRY
+BEGIN CATCH
+ IF XACT_STATE()<>0 ROLLBACK TRANSACTION;
+ THROW;
+END CATCH;
+SET XACT_ABORT ON;
+GO
 IF DB_ID(N'IbdaaCatalogueV2_Restore') IS NOT NULL THROW 53901,'Restore target already exists',1;
 IF (SELECT COUNT(*) FROM sys.database_files)<>2 THROW 53902,'Unexpected source file layout',1;
 DECLARE @data sysname=(SELECT name FROM sys.database_files WHERE type=0),@log sysname=(SELECT name FROM sys.database_files WHERE type=1);
@@ -41,6 +86,9 @@ IF EXISTS(SELECT TransactionId,OrderId,TransactionType,PaymentMethod,Amount FROM
 IF EXISTS(SELECT OrderId,InvoiceNumber,OrderStatus,GrandTotal,DeliveryDate FROM dbo.Orders
  EXCEPT SELECT OrderId,InvoiceNumber,OrderStatus,GrandTotal,DeliveryDate FROM IbdaaCatalogueV2_Restore.dbo.Orders)
  THROW 53908,'Restored order state differs',1;
+IF EXISTS(SELECT OrderItemId,ProductId,CategoryId,AlterationBookingItemId FROM dbo.OrderItems
+ EXCEPT SELECT OrderItemId,ProductId,CategoryId,AlterationBookingItemId FROM IbdaaCatalogueV2_Restore.dbo.OrderItems)
+ THROW 54635,'Restored native order source identity differs.',1;
 IF EXISTS(SELECT OrderItemId,TailorId,WorkDate,ReservedMinutes,Status FROM dbo.ProductionReservations
  EXCEPT SELECT OrderItemId,TailorId,WorkDate,ReservedMinutes,Status FROM IbdaaCatalogueV2_Restore.dbo.ProductionReservations)
  THROW 53910,'Restored production reservations differ',1;
