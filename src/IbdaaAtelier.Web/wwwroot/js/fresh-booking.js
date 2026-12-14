@@ -432,7 +432,9 @@
  }
  products.onchange=openItem;
  el('item-fields').addEventListener('input',e=>{if(e.target.id?.startsWith('measurement-'))e.target.dataset.edited='true';if(alteration)updateLineTotal();queueItemSchedule();});
- el('item-fields').addEventListener('change',queueItemSchedule);
+ // Alteration inputs already schedule on input. A delayed change on blur can
+ // otherwise disable Add to cart between pointer-down and the submit click.
+ el('item-fields').addEventListener('change',()=>{if(!alteration)queueItemSchedule();});
  el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading||(!autoTailor&&!manualReady)||((alteration||item.product.type===1)&&!itemEstimate))return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value);
  if(!Number.isInteger(qty)||qty<1||qty>20){message(t('Enter a quantity from 1 to 20.','أدخل كمية من ١ إلى ٢٠'));return;}
