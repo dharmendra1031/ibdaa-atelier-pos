@@ -332,10 +332,17 @@ with sync_playwright() as pw:
         tab.on("pageerror", lambda e: errors.append(str(e)))
         assert tab.goto(BASE + "/login").status == 200
         token = tab.locator("#loginForm input[name=__RequestVerificationToken]").input_value()
-        result = session.request.post(BASE + "/login", form={
-            "UserName": username, "Password": os.environ["IBDAA_CATALOGUE_CI_LOGIN"],
-            "__RequestVerificationToken": token}, max_redirects=0)
-        assert result.status == 302, "Authentication failed: " + username
+        credentials = {"UserName": username, "Password": os.environ["IBDAA_CATALOGUE_CI_LOGIN"],
+            "__RequestVerificationToken": token}
+        result = session.request.post(BASE + "/login", form=credentials, max_redirects=0, timeout=15000)
+        # All disposable CI browsers share one IP; the actual app permits ten logins per minute.
+        # Retry once ONLY on HTTP 429 after a full window. Do not relax authentication.
+        if result.status == 429:
+            print("CI login rate limit reached; allow one fixed window to renew: " + username, flush=True)
+            import time
+            time.sleep(61)
+            result = session.request.post(BASE + "/login", form=credentials, max_redirects=0, timeout=15000)
+        assert result.status == 302, f"Authentication failed: {username}, HTTP {result.status}"
         return session, tab
 
     owner_ctx = ctx
