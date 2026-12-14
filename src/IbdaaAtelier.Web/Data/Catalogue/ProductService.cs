@@ -200,6 +200,7 @@ public sealed class ProductService
                 CatalogueSql.BindMeasurement(field,mid,f);
                 await field.ExecuteNonQueryAsync(ct);
             }
+            await CatalogueSql.EnsureUniqueActiveMeasurementsAsync(conn,tx,id,true,ct);
             foreach(var cell in form.Chart)
             {
                 await using var chart=new SqlCommand("INSERT dbo.SizeChartValues(ProductId,SizeId,MeasurementId,Value) VALUES(@id,@size,@measurement,@value);",conn,tx);

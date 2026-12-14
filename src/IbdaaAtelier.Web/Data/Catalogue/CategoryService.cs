@@ -248,6 +248,7 @@ public sealed class CategoryService
                 CatalogueSql.BindMeasurement(insert,measurementId,field);
                 await insert.ExecuteNonQueryAsync(ct);
             }
+            await CatalogueSql.EnsureUniqueActiveMeasurementsAsync(conn,tx,id,false,ct);
             await CatalogueSql.AuditAsync(conn,tx,actor,id,form.Id.HasValue?(short)110:(short)111,5,form.Id.HasValue?"Category.Update":"Category.Create",ct);
             await tx.CommitAsync(ct);
             return id;
@@ -398,6 +399,24 @@ internal static class CatalogueSql
         Add(insert,"@ar",SqlDbType.NVarChar,nameAr,100);
         Add(insert,"@type",SqlDbType.TinyInt,f.InputType);
         return (int)(await insert.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Measurement insert failed."));
+    }
+
+    // Validate stored identities, not labels supplied by the browser. Historical IDs remain intact.
+    internal static async Task EnsureUniqueActiveMeasurementsAsync(SqlConnection conn,SqlTransaction tx,int id,bool product,CancellationToken ct)
+    {
+        var table=product?"ProductMeasurements":"CategoryMeasurements";
+        var key=product?"ProductId":"CategoryId";
+        await using var cmd=new SqlCommand($"""
+            SELECT TOP(1) 1
+            FROM dbo.{table} AS mapping JOIN dbo.Measurements AS m ON m.MeasurementId=mapping.MeasurementId
+            WHERE mapping.{key}=@id AND mapping.IsActive=1 AND m.IsActive=1
+            GROUP BY TRIM(m.Name) COLLATE Latin1_General_100_CI_AS,
+                     TRIM(m.NameAr) COLLATE Latin1_General_100_CI_AS,m.InputType
+            HAVING COUNT(*)>1;
+            """,conn,tx);
+        Add(cmd,"@id",SqlDbType.Int,id);
+        if(await cmd.ExecuteScalarAsync(ct) is not null)
+            throw new ArgumentException("Duplicate equivalent measurements. Keep one active field in this configuration.");
     }
 
     internal static void BindMeasurement(SqlCommand cmd,int id,CatalogueMeasurement f)

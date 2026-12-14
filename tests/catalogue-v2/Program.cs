@@ -259,6 +259,20 @@ var aliasCategory=await category.SaveAsync(actor,new(null,null,"CI historical al
 Check((await category.GetAsync(actor,aliasCategory,ct))!.Measurements.Single().MeasurementId==historicalChest,"Historical measurement identity preserved");
 await Reject<CatalogueConflictException>(()=>category.SaveAsync(actor,new(null,null,"CI conflicting code","رمز متعارض",101,true,[numeric with {Name="Different field"}]),ct),"Existing measurement code cannot be reused for another definition");
 Check((await product.GetAsync(actor,id,ct))!.Measurements.Single(x=>x.InputType==1).MeasurementId==cat.Measurements[0].MeasurementId,"Existing product measurement identity remains unchanged");
+// Equivalent active fields with different historical IDs must not coexist in a new configuration.
+var aliasForm=(await category.GetAsync(actor,aliasCategory,ct))!;
+var canonicalField=(await category.GetAsync(actor,reuseCategory,ct))!.Measurements.Single();
+await Reject<ArgumentException>(()=>category.SaveAsync(actor,aliasForm with {Measurements=[aliasForm.Measurements.Single(),canonicalField]},ct),
+    "Category rejects equivalent active measurement aliases");
+var unchangedAlias=(await category.GetAsync(actor,aliasCategory,ct))!;
+Check(unchangedAlias.Version!.SequenceEqual(aliasForm.Version!)&&unchangedAlias.Measurements.Single().MeasurementId==historicalChest,
+    "Rejected category alias save preserves original configuration");
+var beforeAliasProduct=(await product.GetAsync(actor,id,ct))!;
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,beforeAliasProduct with {Measurements=[..beforeAliasProduct.Measurements,aliasForm.Measurements.Single()]},[],ct),
+    "Product rejects equivalent active measurement aliases");
+var afterAliasProduct=(await product.GetAsync(actor,id,ct))!;
+Check(afterAliasProduct.Version!.SequenceEqual(beforeAliasProduct.Version!)&&afterAliasProduct.Measurements.Count==beforeAliasProduct.Measurements.Count,
+    "Rejected product alias save rolls back configuration and version");
 var masterMeasurement=await category.CreateMeasurementAsync(actor,"CI shared length","طول مشترك تجريبي",1,ct);
 Check(await category.CreateMeasurementAsync(actor," ci shared length ","طول مشترك تجريبي",1,ct)==masterMeasurement,"Common master duplicate reuses identity");
 var masterReference=(await category.ReferencesAsync(actor,ct)).Measurements.Single(x=>x.MeasurementId==masterMeasurement);

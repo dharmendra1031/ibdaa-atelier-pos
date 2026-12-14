@@ -58,13 +58,12 @@
     };
     const number={type:"number",min:0,step:"1",required:true};
     const text=(maxLength,required=true)=>({maxLength,required});
-    const newField=()=>({measurementId:null,code:"",name:"",nameAr:"",inputType:1,unit:"cm",methodPolicy:0,minValue:null,maxValue:null,isRequired:true,choicesJson:null,displayOrder:form.measurements.length,isActive:true});
+    const normalize=v=>String(v??"").trim().toLowerCase();
+    const sameMeasurement=(a,b)=>a.inputType===b.inputType&&normalize(a.name)===normalize(b.name)&&normalize(a.nameAr)===normalize(b.nameAr);
     function addPicker(parent,items,idKey,available,make,label){
         const row=el("div","d-flex gap-2 align-items-center flex-wrap mb-2");
         const n=el("select","form-select w-auto");
         n.append(new Option(tr("Select existing","اختر موجوداً"),""));
-        const normalize=v=>String(v??"").trim().toLowerCase();
-        const sameMeasurement=(a,b)=>a.inputType===b.inputType&&normalize(a.name)===normalize(b.name)&&normalize(a.nameAr)===normalize(b.nameAr);
         const isMeasurement=idKey==="measurementId";
         const choices=available.filter(x=>x.isActive!==false&&!items.some(y=>y[idKey]===x[idKey]||(isMeasurement&&sameMeasurement(x,y))));
         if(isMeasurement)n.dataset.measurementPicker="true";
@@ -106,7 +105,7 @@
         const defaults=refs.categoryDefaults?.[form.categoryId]||[];
         for(const item of defaults){
             if(form.measurements.some(x=>x.measurementId===item.measurementId||
-                (x.code||"").toUpperCase()===item.code.toUpperCase()))continue;
+                (x.code||"").toUpperCase()===item.code.toUpperCase()||sameMeasurement(x,item)))continue;
             const copy={...item,displayOrder:form.measurements.length,_templateCategory:form.categoryId};keyFor(copy);form.measurements.push(copy);
         }
     }
