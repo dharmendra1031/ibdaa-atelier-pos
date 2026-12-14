@@ -45,6 +45,46 @@ public sealed class ProductImageFiles(IWebHostEnvironment environment)
         return (bytes, jpeg ? ".jpg" : extension);
     }
 
+
+    // Catalogue uploads share the configured storage root; the prefix is selected by the caller,
+    // never by an uploaded filename or request parameter.
+    public async Task<(string PublicPath, string FullPath)> StoreAsync(
+        string? root, string prefix, IFormFile file, CancellationToken ct)
+    {
+        if (prefix is not ("product" or "material" or "alteration"))
+            throw new ArgumentException("Invalid image owner.");
+        if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root) || !Directory.Exists(root))
+            throw new IOException("Image storage unavailable.");
+
+        var (content, extension) = await ReadAsync(file, ct);
+        var filename = prefix + "-" + Guid.NewGuid().ToString("N") + extension;
+        var full = Path.Combine(root, filename);
+        bool created = false;
+        try
+        {
+            await using var stream = new FileStream(full, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 81920, useAsync: true);
+            created = true;
+            await stream.WriteAsync(content, ct);
+            await stream.FlushAsync(ct);
+        }
+        catch
+        {
+            if (created) Cleanup([full]);
+            throw;
+        }
+        return ("uploads/ibdaa-manual/" + filename, full);
+    }
+
+    // Use only for new files when the database operation is known not to have committed.
+    public static void Cleanup(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+            try { File.Delete(path); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+    }
+
     private static void ValidateWebP(byte[] bytes)
     {
         if(!bytes.AsSpan(0,4).SequenceEqual("RIFF"u8)||!bytes.AsSpan(8,4).SequenceEqual("WEBP"u8)||

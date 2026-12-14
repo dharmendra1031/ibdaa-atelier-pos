@@ -165,35 +165,22 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
                     throw new IOException("Product image storage unavailable.");
                 foreach(var image in images)
                 {
-                    var (content,extension)=await files.ReadAsync(image,ct);
-                    var filename="product-"+Guid.NewGuid().ToString("N")+extension;
-                    var full=Path.Combine(root,filename);
-                    await using(var stream=new FileStream(full,FileMode.CreateNew,FileAccess.Write,FileShare.None,81920,true))
-                    {
-                        written.Add(full);
-                        await stream.WriteAsync(content,ct);
-                        await stream.FlushAsync(ct);
-                    }
-                    paths.Add("uploads/ibdaa-manual/"+filename);
+                    var stored=await files.StoreAsync(root,"product",image,ct);
+                    written.Add(stored.FullPath);
+                    paths.Add(stored.PublicPath);
                 }
             }
             saveStarted=true;
             await catalogue.SaveAsync(actor,form,paths,ct,newPrimaryPhotoIndex);
             return RedirectToAction(nameof(Index));
         }
-        catch(UnauthorizedAccessException){Cleanup(written);return StatusCode(403);}
-        catch(JsonException){Cleanup(written);return BadRequest("Invalid product form.");}
-        catch(ArgumentException ex){Cleanup(written);ModelState.AddModelError("",ex.Message);}
-        catch(CatalogueConflictException ex){Cleanup(written);Response.StatusCode=409;ModelState.AddModelError("",ex.Message);}
-        catch(IOException){if(!saveStarted)Cleanup(written);ModelState.AddModelError("","Product image storage unavailable.");}
-        catch{if(!saveStarted)Cleanup(written);throw;}
+        catch(UnauthorizedAccessException){ProductImageFiles.Cleanup(written);return StatusCode(403);}
+        catch(JsonException){ProductImageFiles.Cleanup(written);return BadRequest("Invalid product form.");}
+        catch(ArgumentException ex){ProductImageFiles.Cleanup(written);ModelState.AddModelError("",ex.Message);}
+        catch(CatalogueConflictException ex){ProductImageFiles.Cleanup(written);Response.StatusCode=409;ModelState.AddModelError("",ex.Message);}
+        catch(IOException){if(!saveStarted)ProductImageFiles.Cleanup(written);ModelState.AddModelError("","Product image storage unavailable.");}
+        catch{if(!saveStarted)ProductImageFiles.Cleanup(written);throw;}
         return form is null?BadRequest():await ProductEditor(Actor(),form,ct);
-    }
-
-    private static void Cleanup(IEnumerable<string> paths)
-    {
-        foreach(var path in paths)
-            try{System.IO.File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}
     }
 
     private async Task<IActionResult> ProductEditor(FreshAuthIdentity actor,CatalogueProductForm form,CancellationToken ct)
