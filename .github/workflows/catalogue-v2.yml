@@ -9,6 +9,7 @@ on:
       - 'database/alteration-master.sql'
       - 'database/alteration-booking.sql'
       - 'database/alteration-capacity.sql'
+      - 'database/alteration-settings.sql'
       - 'tests/alteration-master/**'
       - 'tests/catalogue-v2/**'
       - 'src/**'
@@ -85,6 +86,9 @@ jobs:
           docker cp database/alteration-capacity.sql catalogue-v2-ci:/tmp/alteration-capacity.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-capacity.sql
           docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-capacity.sql
+          docker cp database/alteration-settings.sql catalogue-v2-ci:/tmp/alteration-settings.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-settings.sql
+          docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -i /tmp/alteration-settings.sql
           ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' catalogue-v2-ci)
           app_password="Aa1!$(openssl rand -hex 20)"
           login_password="Aa1!$(openssl rand -hex 20)"

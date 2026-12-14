@@ -11,6 +11,8 @@
     var tailors=FreshProductService.CanManageTailors(Model);
     var customers=FreshCustomerService.CanRead(Model);
     var settings=FreshProductService.CanManageSettings(Model);
+    var altSettings=IbdaaAtelier.Web.Data.Alteration.AlterationSettingsService.CanManage(Model);
+    var altCapacity=IbdaaAtelier.Web.Data.Alteration.AlterationCapacityService.CanManage(Model);
     var staff=FreshUserService.CanOpenStaff(Model);
     var book=FreshProductService.CanBook(Model);
     var orders=FreshProductService.CanViewOrderRegister(Model);
@@ -49,7 +51,6 @@
 @if(FreshSupplierService.CanManage(Model)){<a class="workspace-nav-link @Active("Suppliers")" data-module="suppliers" asp-controller="Suppliers" asp-action="Index">@T("Suppliers","الموردون")</a>}
 @if(FreshPurchaseService.CanManage(Model)){<a class="workspace-nav-link @Active("Purchases")" data-module="purchases" asp-controller="Purchases" asp-action="Index">@T("Purchases","المشتريات")</a><a class="workspace-nav-link @Active("Purchases","Stock")" data-module="inventory" asp-controller="Purchases" asp-action="Stock">@T("Inventory","المخزون")</a>}
 @if(IbdaaAtelier.Web.Data.Alteration.AlterationService.CanManage(Model)){<a class="workspace-nav-link @Active("Alteration")" data-module="alteration-master" asp-controller="Alteration" asp-action="Index">@T("Alteration Master","دليل خدمات التعديل")</a>}
-@if(IbdaaAtelier.Web.Data.Alteration.AlterationCapacityService.CanManage(Model)){<a class="workspace-nav-link @Active("AlterationCapacity")" data-module="alteration-capacity" asp-controller="AlterationCapacity" asp-action="Index">@T("Alteration Tailors","خياطو التعديل")</a>}
 @if(catalogue){
 <a class="workspace-nav-link @Active("MaterialCategories")" data-module="material-categories" asp-controller="MaterialCategories" asp-action="Index">@T("Material Categories","فئات المواد")</a>
 <a class="workspace-nav-link @Active("Materials")" data-module="materials" asp-controller="Materials" asp-action="Index">@T("Materials","المواد")</a>
@@ -58,11 +59,13 @@
 <a class="workspace-nav-link @Active("Products","Categories","CreateCategory","EditCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>
 <a class="workspace-nav-link @Active("Products","Measurements")" data-module="measurement-master" asp-controller="Products" asp-action="Measurements">@T("Measurement Master","دليل القياسات")</a>
 }
-@if(staff||settings){
-<details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@(current=="Products"||(current=="Auth"&&action=="Staff"))">
+@if(staff||settings||altSettings||altCapacity){
+<details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@(current=="Products"||current=="AlterationSettings"||current=="AlterationCapacity"||(current=="Auth"&&action=="Staff"))">
 <summary class="workspace-nav-link">@T("Settings","الإعدادات")</summary>
 <div class="task-nav-children">
 @if(staff){<a class="workspace-nav-link @Active("Auth","Staff")" data-module="staff" asp-controller="Auth" asp-action="Staff">@T("Users & Permissions","المستخدمون والصلاحيات")</a>}
+@if(altSettings){<a class="workspace-nav-link @Active("AlterationSettings")" data-module="alteration-settings" asp-controller="AlterationSettings" asp-action="Index">@T("Alteration Settings","إعدادات التعديل")</a>}
+@if(altCapacity){<a class="workspace-nav-link @Active("AlterationCapacity")" data-module="alteration-capacity" asp-controller="AlterationCapacity" asp-action="Index">@T("Alteration Tailors","خياطو التعديل")</a>}
 @if(settings){<a class="workspace-nav-link @Active("Products","ShopProfile")" data-module="shop" asp-controller="Products" asp-action="ShopProfile">@T("Shop Details","بيانات المتجر")</a><a class="workspace-nav-link @Active("Products","DeliverySettings")" data-module="delivery-settings" asp-controller="Products" asp-action="DeliverySettings">@T("Delivery & Calendar","التوصيل والتقويم")</a>}
 </div>
 </details>

@@ -35,6 +35,31 @@ with sync_playwright() as pw:
     expect(skill).to_be_checked()
     stale=ctx.request.post(BASE+"/alteration-capacity",form=dict(__RequestVerificationToken=token,id=id,daily=120,skills=service_id),max_redirects=0)
     assert stale.status==409,stale.status
+    # Preserve the ordinary tailoring configuration while editing only alteration policy.
+    assert page.goto(BASE+"/settings").status==200
+    original_mode=page.locator("#automatic-tailor-assignment").is_checked()
+    assert page.goto(BASE+"/settings/alteration").status==200
+    policy=page.locator("[data-alteration-policy]")
+    expect(page.locator("#alt-assignment")).to_have_value("")
+    expect(page.locator("#alt-kuwait-days")).to_have_value("")
+    expect(page.locator("#alt-gcc-days")).to_have_value("")
+    policy_token=policy.locator('input[name="__RequestVerificationToken"]').input_value()
+    expected=policy.locator('input[name="expected"]').input_value()
+    invalid=dict(__RequestVerificationToken=policy_token,expected=expected,automatic="false",kuwaitDays=0,gccDays=5)
+    assert ctx.request.post(BASE+"/settings/alteration",form=invalid,max_redirects=0).status==400
+    page.locator("#alt-assignment").select_option("false")
+    page.locator("#alt-kuwait-days").fill("3")
+    page.locator("#alt-gcc-days").fill("5")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        policy.get_by_role("button",name="Save settings").click()
+    expect(page.locator("#alt-assignment")).to_have_value("false")
+    expect(page.locator("#alt-kuwait-days")).to_have_value("3")
+    expect(page.locator("#alt-gcc-days")).to_have_value("5")
+    stale_policy=dict(invalid,kuwaitDays=4)
+    assert ctx.request.post(BASE+"/settings/alteration",form=stale_policy,max_redirects=0).status==409
+    assert page.goto(BASE+"/settings").status==200
+    assert page.locator("#automatic-tailor-assignment").is_checked()==original_mode
+    print("PASS: independent admin alteration policy, no default dates, invalid/stale writes, tailoring assignment unchanged",flush=True)
     cashier=browser.new_context(ignore_https_errors=True)
     cp=cashier.new_page()
     cp.goto(BASE+"/login")
@@ -43,6 +68,7 @@ with sync_playwright() as pw:
     cp.locator("#loginForm button[type=submit]").click()
     expect(cp).to_have_url(BASE+"/dashboard")
     assert cp.goto(BASE+"/alteration-capacity").status==403
+    assert cp.goto(BASE+"/settings/alteration").status==403
     cashier.close()
     ctx.close()
     browser.close()
