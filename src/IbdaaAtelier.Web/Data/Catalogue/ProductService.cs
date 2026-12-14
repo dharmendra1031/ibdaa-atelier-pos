@@ -317,20 +317,38 @@ public sealed class ProductService
 
     private static void Validate(CatalogueProductForm f,IReadOnlyList<string> newPhotos)
     {
-        CatalogueSql.Required(f.Code,30);CatalogueSql.Required(f.Name,200);CatalogueSql.Required(f.NameAr,200);
-        if(f.Code.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-'&&c!='_')||
-            f.Id is <=0||(f.Id.HasValue?f.Version?.Length!=8:f.Version is not null)||
-            f.CategoryId<=0||f.Type is <1 or >2||!ValidMoney(f.Price)||
-            (f.Discount is decimal discount&&(!ValidMoney(discount)||discount>=f.Price))||
-            f.Description?.Length>20000||f.DescriptionAr?.Length>20000||
-            (f.Type==1?f.ProductionMinutes.HasValue:(f.ProductionMinutes is <=0||(f.IsActive&&!f.ProductionMinutes.HasValue)))||
-            f.Sizes is null||f.Colours is null||f.Measurements is null||f.Chart is null||f.Images is null||newPhotos is null||
+        // Keep server-side rules authoritative; name the failing field instead of returning one generic error.
+        string T(string en,string ar)=>System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar"?ar:en;
+        if(string.IsNullOrWhiteSpace(f.Code)||f.Code.Trim().Length>30||
+            f.Code.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c!='-'&&c!='_'))
+            throw new ArgumentException(T("Product code: use up to 30 letters, digits, hyphens or underscores.","رمز المنتج: استخدم حتى ٣٠ حرفاً لاتينياً أو رقماً أو شرطة أو شرطة سفلية."));
+        if(string.IsNullOrWhiteSpace(f.Name)||f.Name.Trim().Length>200)
+            throw new ArgumentException(T("English name: enter a name of up to 200 characters.","الاسم الإنجليزي: أدخل اسماً لا يتجاوز ٢٠٠ حرف."));
+        if(string.IsNullOrWhiteSpace(f.NameAr)||f.NameAr.Trim().Length>200)
+            throw new ArgumentException(T("Arabic name: enter a name of up to 200 characters.","الاسم العربي: أدخل اسماً لا يتجاوز ٢٠٠ حرف."));
+        if(f.Id is <=0||(f.Id.HasValue?f.Version?.Length!=8:f.Version is not null))
+            throw new ArgumentException(T("Invalid product record. Reopen the product and try again.","سجل المنتج غير صالح. أعد فتح المنتج وحاول مجدداً."));
+        if(f.CategoryId<=0)
+            throw new ArgumentException(T("Category: select a category.","الفئة: اختر فئة."));
+        if(f.Type is <1 or >2)
+            throw new ArgumentException(T("Product type: select a supported product type.","نوع المنتج: اختر نوعاً مدعوماً."));
+        if(!ValidMoney(f.Price))
+            throw new ArgumentException(T("Price: enter a positive KWD amount with up to three decimal places within the supported range.","السعر: أدخل مبلغاً موجباً بالدينار الكويتي ضمن النطاق المسموح وبحد أقصى ثلاث منازل عشرية."));
+        if(f.Discount is decimal discount&&(!ValidMoney(discount)||discount>=f.Price))
+            throw new ArgumentException(T("Discount price: enter a positive amount lower than the regular price, with up to three decimal places.","سعر الخصم: أدخل مبلغاً موجباً أقل من السعر العادي وبحد أقصى ثلاث منازل عشرية."));
+        if(f.Description?.Length>20000||f.DescriptionAr?.Length>20000)
+            throw new ArgumentException(T("Description: each description must not exceed 20,000 characters.","الوصف: يجب ألا يتجاوز كل وصف ٢٠٠٠٠ حرف."));
+        if(f.Type==1?f.ProductionMinutes.HasValue:(f.ProductionMinutes is <=0||(f.IsActive&&!f.ProductionMinutes.HasValue)))
+            throw new ArgumentException(T("Production minutes: enter a positive duration for active tailoring products; leave it empty for ready-made products.","مدة الإنتاج: أدخل مدة موجبة لمنتجات التفصيل النشطة واتركها فارغة للمنتجات الجاهزة."));
+        if(f.Sizes is null||f.Colours is null||f.Measurements is null||f.Chart is null||f.Images is null||newPhotos is null||
             f.Sizes.Count>200||f.Colours.Count>200||f.Measurements.Count>200||f.Chart.Count>40000||f.Images.Count+newPhotos.Count>100)
-            throw new ArgumentException("Invalid product configuration.");
+            throw new ArgumentException(T("Product configuration: missing or too many sizes, colours, measurements, chart cells or photos.","إعداد المنتج: المقاسات أو الألوان أو القياسات أو خلايا الجدول أو الصور مفقودة أو تتجاوز الحد المسموح."));
         if(f.Type==1&&(f.Measurements.Any(x=>x.IsActive)||f.Chart.Count!=0))
-            throw new ArgumentException("Ready-made products do not require tailoring measurements or a production size chart.");
-        if(f.IsActive&&((f.RequireSize&&!f.Sizes.Any(x=>x.IsActive))||(f.RequireColour&&!f.Colours.Any(x=>x.IsActive))))
-            throw new ArgumentException("Required option is unavailable.");
+            throw new ArgumentException(T("Ready-made products do not require tailoring measurements or a production size chart.","المنتجات الجاهزة لا تتطلب قياسات التفصيل أو جدول مقاسات الإنتاج."));
+        if(f.IsActive&&f.RequireSize&&!f.Sizes.Any(x=>x.IsActive))
+            throw new ArgumentException(T("Sizes: select at least one active size.","المقاسات: اختر مقاساً نشطاً واحداً على الأقل."));
+        if(f.IsActive&&f.RequireColour&&!f.Colours.Any(x=>x.IsActive))
+            throw new ArgumentException(T("Colours: select at least one active colour.","الألوان: اختر لوناً نشطاً واحداً على الأقل."));
         foreach(var (items,colour) in new[]{(f.Sizes,false),(f.Colours,true)})
             foreach(var o in items)
             {

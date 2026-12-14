@@ -15,10 +15,15 @@ static void Check(bool result,string message)
     if(!result)throw new Exception(message);
     Console.WriteLine("PASS: "+message);
 }
-static async Task Reject<T>(Func<Task> operation,string message) where T:Exception
+static async Task Reject<T>(Func<Task> operation,string message,string? expectedPrefix=null) where T:Exception
 {
     try{await operation();}
-    catch(T){Console.WriteLine("PASS: "+message);return;}
+    catch(T ex)
+    {
+        if(expectedPrefix is not null&&!ex.Message.StartsWith(expectedPrefix,StringComparison.Ordinal))
+            throw new Exception("Unexpected validation message for "+message+": "+ex.Message);
+        Console.WriteLine("PASS: "+message);return;
+    }
     throw new Exception("Expected rejection: "+message);
 }
 
@@ -148,6 +153,11 @@ var edited=await product.GetAsync(actor,id,ct)??throw new Exception("Missing edi
 Check(edited.Name=="Djellaba revised"&&edited.Price==21m&&edited.Chart[0].Value==101m,"Active product edit");
 await Reject<CatalogueConflictException>(()=>product.SaveAsync(actor,saved,[],ct),"Stale product edit rejected");
 await Reject<CatalogueConflictException>(()=>product.SaveAsync(actor,draft with {Name="Duplicate",NameAr="مكرر"},[],ct),"Duplicate code rejected");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {Price=0m},[],ct),"Invalid price identifies field","Price:");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {Discount=edited.Price},[],ct),"Invalid discount identifies field","Discount price:");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {ProductionMinutes=null},[],ct),"Missing production duration identifies field","Production minutes:");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {RequireSize=true,Sizes=[],Chart=[]},[],ct),"Missing required size identifies section","Sizes:");
+await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {RequireColour=true,Colours=[]},[],ct),"Missing required colour identifies section","Colours:");
 await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {Chart=[new(0,0,999m)]},[],ct),"Out-of-range chart rejected");
 await Reject<ArgumentException>(()=>product.SaveAsync(actor,edited with {Measurements=[edited.Measurements[0],edited.Measurements[0]],Chart=[]},[],ct),"Duplicate mapping rollback");
 var after=await product.GetAsync(actor,id,ct)??throw new Exception("Missing product after rollback");
