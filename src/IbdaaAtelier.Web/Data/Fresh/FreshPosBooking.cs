@@ -18,6 +18,7 @@ public static class FreshMeasurementMethod
     };
 }
 public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,[property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? TailorId=null);
+public sealed record FreshMixedBookingLine(string Kind,JsonElement Line);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
 public sealed record FreshTailorCandidate(int LineIndex,int TailorId,string TailorName,string? TailorNameAr,DateOnly FirstWorkDate,int AvailableMinutes,int RequiredMinutes,DateOnly DeliveryDate);
 public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null,bool AutomaticTailorAssignment=true,FreshTailorCandidate[]? TailorCandidates=null);
@@ -26,7 +27,7 @@ public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
 {
     private static readonly JsonSerializerOptions BookingJson=new(JsonSerializerDefaults.Web){UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow};
-    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false,bool walkIn=false,string? walkInName=null,string? walkInMobile=null)
+    public async Task<FreshBookedOrder> BookWalkInAsync(FreshAuthIdentity actor,Guid key,long customer,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,FreshCheckoutPayment? payment=null,FreshCheckoutPayment? secondPayment=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false,bool walkIn=false,string? walkInName=null,string? walkInMobile=null,bool mixed=false)
     {
         if(!CanBook(actor)||!FreshCustomerService.CanRead(actor))throw new UnauthorizedAccessException();
         if(key==Guid.Empty||customer<0||(customer==0)!=walkIn||string.IsNullOrWhiteSpace(payload)||payload.Length>65536)
@@ -68,23 +69,32 @@ public sealed partial class FreshProductService
             address=JsonSerializer.Serialize(new{area=area!.Trim(),block=block!.Trim(),street=street!.Trim(),house=house!.Trim()},BookingJson);
             if(address.Length>4000)throw new ArgumentException("Address too long.");
         }
+        if(mixed&&alteration)throw new ArgumentException("Invalid cart.");
         string canonical;
         if(alteration)
         {
             if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
             canonical=IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(payload);
         }
-        else
+        else if(mixed)
         {
-        FreshBookingLine[] lines;
-        try{lines=JsonSerializer.Deserialize<FreshBookingLine[]>(payload,BookingJson)??[];}
-        catch(JsonException){throw new ArgumentException("Invalid cart.");}
-        if(lines.Length is <1 or >20||lines.Any(l=>l is null||l.ProductId<=0||l.Quantity is <1 or >20||l.SizeId is <=0||l.ColourId is <=0||l.TailorId is <=0||
-            l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
-            l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
-            throw new ArgumentException("Invalid cart.");
-        canonical=JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
+            if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
+            FreshMixedBookingLine[] lines;
+            try{lines=JsonSerializer.Deserialize<FreshMixedBookingLine[]>(payload,BookingJson)??[];}
+            catch(JsonException){throw new ArgumentException("Invalid cart.");}
+            if(lines.Length is <2 or >20||lines.Any(l=>l is null||l.Kind is not ("product" or "alteration")||l.Line.ValueKind!=JsonValueKind.Object)
+                ||!lines.Any(l=>l.Kind=="product")||!lines.Any(l=>l.Kind=="alteration"))throw new ArgumentException("Invalid cart.");
+            var normalized=new List<FreshMixedBookingLine>();
+            foreach(var line in lines)
+            {
+                var one="["+line.Line.GetRawText()+"]";
+                var valid=line.Kind=="product"?ValidateProductLines(one):IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(one);
+                using var doc=JsonDocument.Parse(valid);
+                normalized.Add(new(line.Kind,doc.RootElement[0].Clone()));
+            }
+            canonical=JsonSerializer.Serialize(normalized,BookingJson);
         }
+        else canonical=ValidateProductLines(payload);
         if(canonical.Length>65536)throw new ArgumentException("Cart exceeds size limit.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -105,6 +115,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@preview",SqlDbType.Bit).Value=preview;
             cmd.Parameters.Add("@scheduleOnly",SqlDbType.Bit).Value=scheduleOnly;
             cmd.Parameters.Add("@alteration",SqlDbType.Bit).Value=alteration;
+            cmd.Parameters.Add("@mixed",SqlDbType.Bit).Value=mixed;
             cmd.Parameters.Add("@walkIn",SqlDbType.Bit).Value=walkIn;
             cmd.Parameters.Add("@walkInName",SqlDbType.NVarChar,120).Value=(object?)walkInName??DBNull.Value;
             cmd.Parameters.Add("@walkInMobile",SqlDbType.VarChar,16).Value=(object?)walkInMobile??DBNull.Value;
@@ -173,4 +184,16 @@ public sealed partial class FreshProductService
             throw new ArgumentException(detail);
         }
     }
+    private static string ValidateProductLines(string payload)
+    {
+        FreshBookingLine[] lines;
+        try{lines=JsonSerializer.Deserialize<FreshBookingLine[]>(payload,BookingJson)??[];}
+        catch(JsonException){throw new ArgumentException("Invalid cart.");}
+        if(lines.Length is <1 or >20||lines.Any(l=>l is null||l.ProductId<=0||l.Quantity is <1 or >20||l.SizeId is <=0||l.ColourId is <=0||l.TailorId is <=0||
+            l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
+            l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
+            throw new ArgumentException("Invalid cart.");
+        return JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
+        }
+
 }

@@ -1504,6 +1504,39 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#fresh-booking")).to_have_attribute("data-walk-in","false")
     print("PASS: default-off admin walk-in switch, order-only contact, full payment, disabled again")
 
+    # Mixed HTTP acceptance, while the existing POS UI remains single-mode.
+    import json, uuid
+    goto("/pos")
+    token=page.locator('#book-form input[name="__RequestVerificationToken"]').input_value()
+    customer=next(x for x in ctx.request.get(BASE+"/pos/booking-customers",params={"search":"55501235","channel":1}).json() if x["countryCode"]=="KW")
+    product=next(x for x in ctx.request.get(BASE+"/pos/booking-products",params={"search":"CI-TAILOR-SIMPLE"}).json() if x["code"]=="CI-TAILOR-SIMPLE")
+    service=next(x for x in ctx.request.get(BASE+"/pos/booking-alterations").json() if x["name"]=="Dishdasha Sleeve Shortening")
+    tailoring=dict(productId=product["id"],quantity=1,sizeId=None,colourId=None,quotedPrice=product["price"],measurements=[])
+    alteration=dict(serviceId=service["id"],version=service["version"],quantity=1,price=service["price"],garment="CI mixed garment",instructions="CI mixed order",measurements=[dict(index=0,current=60,target=57)])
+    body=dict(__RequestVerificationToken=token,requestKey=str(uuid.uuid4()),customerId=customer["id"],channel=1,fulfillment=1,mixed="true")
+    mixed_lines=[dict(kind="product",line=tailoring),dict(kind="alteration",line=alteration)]
+    body["payload"]=json.dumps(mixed_lines)
+    choices=ctx.request.post(BASE+"/pos/book",form=dict(body,preview="true",scheduleOnly="true",optionsLine=1))
+    assert choices.status==200,(choices.status,choices.text())
+    if not choices.json()["automaticTailorAssignment"]:
+        alteration["tailorId"]=choices.json()["tailorCandidates"][0]["tailorId"]
+    body["payload"]=json.dumps(mixed_lines)
+    quote=ctx.request.post(BASE+"/pos/book",form=dict(body,preview="true"))
+    assert quote.status==200,(quote.status,quote.text())
+    q=quote.json()
+    assert len(q["lineDates"])==2 and q["grandTotal"]==product["price"]+service["price"],q
+    assert q["deliveryDate"]==max(x["deliveryDate"] for x in q["lineDates"]),q
+    assert all(x["tailorId"] for x in q["lineDates"]),q
+    posted=ctx.request.post(BASE+"/pos/book",form=dict(body,confirmedQuote=q["quote"],paymentMethod=0))
+    assert posted.status==200,(posted.status,posted.text())
+    mixed_order=posted.json()
+    assert mixed_order["grandTotal"]==q["grandTotal"] and mixed_order["id"]>0
+    replay=ctx.request.post(BASE+"/pos/book",form=dict(body,confirmedQuote=q["quote"],paymentMethod=0))
+    assert replay.status==200 and replay.json()["id"]==mixed_order["id"] and replay.json()["replayed"],replay.text()
+    goto("/orders?search="+mixed_order["invoiceNumber"])
+    page.locator(f'tr[data-register-invoice="{mixed_order["invoiceNumber"]}"]').get_by_role("link",name="Tailor jobs",exact=True).click()
+    expect(page.locator(f'tr[data-job-invoice="{mixed_order["invoiceNumber"]}"]')).to_have_count(2)
+    print("PASS: mixed booking API, line dates, two native job cards, one order and idempotent replay")
     assert not errors, errors
     admin_ctx.close()
     tailor_ctx.close()

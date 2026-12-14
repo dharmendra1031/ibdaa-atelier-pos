@@ -83,11 +83,11 @@ BEGIN TRY
    RETURN CASE WHEN @cap>@used THEN @cap-@used ELSE 0 END;
  END;';
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshBookWalkIn
- @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL,@alteration bit=0,@walkIn bit=0,@walkInName nvarchar(120)=NULL,@walkInMobile varchar(16)=NULL,@walkInPaid decimal(18,3)=NULL
+ @actor int,@version int,@key uniqueidentifier,@customer bigint,@payload nvarchar(max),@channel tinyint=1,@fulfillment tinyint=1,@webRef varchar(100)=NULL,@address nvarchar(4000)=NULL,@notes nvarchar(500)=NULL,@savedAddress bit=0,@preview bit=0,@confirmedQuote varchar(64)=NULL,@checkoutHash binary(32)=NULL,@scheduleOnly bit=0,@optionsLine int=NULL,@alteration bit=0,@walkIn bit=0,@walkInName nvarchar(120)=NULL,@walkInMobile varchar(16)=NULL,@walkInPaid decimal(18,3)=NULL,@mixed bit=0
 AS
 BEGIN
  SET NOCOUNT ON; SET XACT_ABORT ON; SET ANSI_PADDING ON; SET ANSI_WARNINGS ON; SET CONCAT_NULL_YIELDS_NULL ON; SET ARITHABORT ON; SET NUMERIC_ROUNDABORT OFF;
- IF @@TRANCOUNT=0 OR @alteration IS NULL OR @key IS NULL OR @customer IS NULL OR @customer<0 OR @walkIn IS NULL OR (@customer=0 AND @walkIn<>1) OR (@customer>0 AND @walkIn<>0) OR @payload IS NULL OR DATALENGTH(@payload)>131072 OR ISJSON(@payload)<>1 OR LEFT(@payload,1)<>''[''
+ IF @@TRANCOUNT=0 OR @alteration IS NULL OR @mixed IS NULL OR (@mixed=1 AND @alteration=1) OR @key IS NULL OR @customer IS NULL OR @customer<0 OR @walkIn IS NULL OR (@customer=0 AND @walkIn<>1) OR (@customer>0 AND @walkIn<>0) OR @payload IS NULL OR DATALENGTH(@payload)>131072 OR ISJSON(@payload)<>1 OR LEFT(@payload,1)<>''[''
  THROW 52501,''Invalid booking'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&14)=14)
  THROW 52502,''Permission required'',1;
@@ -104,6 +104,7 @@ BEGIN
  OR @savedAddress IS NULL OR (@fulfillment=1 AND (@address IS NOT NULL OR @savedAddress=1)) OR (@fulfillment=2 AND ((@savedAddress=0 AND (@address IS NULL OR ISJSON(@address)<>1 OR LEFT(@address,1)<>''{'')) OR (@savedAddress=1 AND @address IS NOT NULL))))) THROW 52501,''Invalid order channel or fulfillment'',1;
  DECLARE @fingerprint binary(32)=HASHBYTES(''SHA2_256'',CONCAT(@customer,N''|'',@actor,N''|'',@payload,CASE WHEN @channel=1 AND @fulfillment=1 AND @notes IS NULL THEN N'''' ELSE CONCAT(N''|'',@channel,N''|'',@fulfillment,N''|'',(SELECT @webRef AS webRef,@address AS address,@notes AS notes,CASE WHEN @savedAddress=1 THEN 1 END AS savedAddress FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)) END)),@request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),@order bigint;
  IF @alteration=1 SET @fingerprint=HASHBYTES(''SHA2_256'',@fingerprint+0x03);
+ IF @mixed=1 SET @fingerprint=HASHBYTES(''SHA2_256'',@fingerprint+0x04);
  IF @walkIn=1 SET @fingerprint=HASHBYTES(''SHA2_256'',@fingerprint+HASHBYTES(''SHA2_256'',(SELECT @walkInName AS [name],@walkInMobile AS mobile FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER)));
  DECLARE @requestFingerprint binary(32)=CASE WHEN @checkoutHash IS NULL THEN @fingerprint ELSE HASHBYTES(''SHA2_256'',@fingerprint+@checkoutHash) END;
  SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
@@ -133,12 +134,13 @@ BEGIN
  SELECT @country=c.CountryId,@name=c.Name,@ar=c.NameAr,@mobile=c.Mobile,@days=k.DeliveryDays,@countryCode=k.CountryCode,@shipping=k.ShippingCharge,@customerAddress=c.AddressJson,@hasNationalId=CASE WHEN c.ProtectedNationalId IS NULL THEN 0 ELSE 1 END
  FROM dbo.Customers c JOIN dbo.Countries k WITH(HOLDLOCK) ON k.CountryId=c.CountryId WHERE c.CustomerId=@customer AND k.IsActive=1 AND DATALENGTH(c.Mobile)>0;
  IF @country IS NULL THROW 52504,''Customer or active country unavailable'',1;
- IF @alteration=1
+ DECLARE @productAutomatic bit=@automatic,@altAutomatic bit,@altDays int;
+ IF @alteration=1 OR @mixed=1
  BEGIN
-   SET @automatic=NULL;SET @days=NULL;
-   SELECT @automatic=AutomaticTailorAssignment,@days=CASE WHEN @countryCode=''KW'' THEN KuwaitWorkingDays ELSE GccWorkingDays END
+   SELECT @altAutomatic=AutomaticTailorAssignment,@altDays=CASE WHEN @countryCode=''KW'' THEN KuwaitWorkingDays ELSE GccWorkingDays END
    FROM dbo.AlterationSettings WITH(HOLDLOCK) WHERE SettingsId=1;
-   IF @automatic IS NULL OR @days IS NULL THROW 52504,''Alteration delivery policy not configured'',1;
+   IF @altAutomatic IS NULL OR @altDays IS NULL OR @altDays NOT BETWEEN 1 AND 180 THROW 52504,''Alteration delivery policy not configured'',1;
+   IF @alteration=1 BEGIN SET @automatic=@altAutomatic;SET @days=@altDays;END;
  END;
  IF @days IS NULL OR @days NOT BETWEEN 1 AND 180 THROW 52504,''Country delivery days not configured'',1;
  IF @fulfillment=1 AND @countryCode<>''KW'' THROW 52504,''GCC customer requires delivery shipping'',1;
@@ -157,32 +159,50 @@ BEGIN
  DECLARE @today date=CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())),@date date,@daybit int,@baseline date;
  SET @baseline=dbo.FreshPolicyDeliveryDate(@today,@days,@mask,@holidays);
  IF @baseline IS NULL THROW 52504,''Calendar horizon exceeded'',1;
- DECLARE @lines TABLE(n int PRIMARY KEY,product int,qty int,sizeId int NULL,colourId int NULL,quoted decimal(18,3),measurements nvarchar(max),chosenTailor int NULL);
- DECLARE @altValidated nvarchar(max),@altBooking bigint;
- DECLARE @altWork TABLE(n int PRIMARY KEY,service int,workMinutes int);
- IF @alteration=1
+ -- Keep the original single-type payload contract, and explicitly wrap mixed lines.
+ DECLARE @input TABLE(n int PRIMARY KEY,isAlt bit NOT NULL,body nvarchar(max) NOT NULL);
+ IF @mixed=1
  BEGIN
-   EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@payload,@commonPos=1,@validateOnly=1,@validated=@altValidated OUTPUT,@walkIn=@walkIn;
-   INSERT @altWork SELECT n,serviceId,workMinutes FROM OPENJSON(@altValidated) WITH(n int,serviceId int,workMinutes int);
-   INSERT @lines SELECT CONVERT(int,j.[key]),x.serviceId,x.quantity,NULL,NULL,x.price,N''[]'',x.tailorId FROM OPENJSON(@payload) j
-   CROSS APPLY OPENJSON(j.[value]) WITH(serviceId int,quantity int,price decimal(18,3),tailorId int) x;
+   IF EXISTS(SELECT 1 FROM OPENJSON(@payload) j WHERE j.[type]<>5 OR ISNULL(JSON_VALUE(j.value,''$.kind''),'''') NOT IN(''product'',''alteration'') OR JSON_QUERY(j.value,''$.line'') IS NULL OR LEFT(JSON_QUERY(j.value,''$.line''),1)<>''{'') THROW 52501,''Invalid cart'',1;
+   INSERT @input SELECT CONVERT(int,j.[key]),CASE JSON_VALUE(j.value,''$.kind'') WHEN ''alteration'' THEN 1 ELSE 0 END,JSON_QUERY(j.value,''$.line'') FROM OPENJSON(@payload) j;
+   IF NOT EXISTS(SELECT 1 FROM @input WHERE isAlt=0) OR NOT EXISTS(SELECT 1 FROM @input WHERE isAlt=1) THROW 52501,''Invalid cart'',1;
  END
  ELSE
  BEGIN
- INSERT @lines SELECT CONVERT(int,j.[key]),x.productId,x.quantity,x.sizeId,x.colourId,x.quotedPrice,x.measurements,x.tailorId FROM OPENJSON(@payload) j
- CROSS APPLY OPENJSON(j.[value]) WITH(productId int,quantity int,sizeId int,colourId int,quotedPrice decimal(18,3),measurements nvarchar(max) AS JSON,tailorId int) x;
+   IF EXISTS(SELECT 1 FROM OPENJSON(@payload) WHERE [type]<>5) THROW 52501,''Invalid cart'',1;
+   INSERT @input SELECT CONVERT(int,[key]),@alteration,value FROM OPENJSON(@payload);
  END;
- IF (SELECT COUNT(*) FROM @lines) NOT BETWEEN 1 AND 20 OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
+ IF (SELECT COUNT(*) FROM @input) NOT BETWEEN 1 AND 20 THROW 52501,''Invalid cart'',1;
+ DECLARE @lines TABLE(n int PRIMARY KEY,product int,qty int,sizeId int NULL,colourId int NULL,quoted decimal(18,3),measurements nvarchar(max),chosenTailor int NULL,altIndex int NULL);
+ DECLARE @altValidated nvarchar(max),@altBooking bigint,@altPayload nvarchar(max);
+ DECLARE @altWork TABLE(n int PRIMARY KEY,service int,workMinutes int);
+ DECLARE @altMap TABLE(n int PRIMARY KEY,altIndex int UNIQUE);
+ IF @alteration=1 OR @mixed=1
+ BEGIN
+   INSERT @altMap SELECT n,ROW_NUMBER() OVER(ORDER BY n)-1 FROM @input WHERE isAlt=1;
+   IF @mixed=1 SELECT @altPayload=N''[''+STRING_AGG(CONVERT(nvarchar(max),body),N'','') WITHIN GROUP(ORDER BY n)+N'']'' FROM @input WHERE isAlt=1;
+   ELSE SET @altPayload=@payload;
+   EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@altPayload,@commonPos=1,@validateOnly=1,@validated=@altValidated OUTPUT,@walkIn=@walkIn;
+   INSERT @altWork SELECT m.n,x.serviceId,x.workMinutes FROM OPENJSON(@altValidated) WITH(n int,serviceId int,workMinutes int) x JOIN @altMap m ON m.altIndex=x.n;
+   INSERT @lines SELECT j.n,x.serviceId,x.quantity,NULL,NULL,x.price,N''[]'',x.tailorId,m.altIndex FROM @input j JOIN @altMap m ON m.n=j.n
+   CROSS APPLY OPENJSON(j.body) WITH(serviceId int,quantity int,price decimal(18,3),tailorId int) x;
+ END;
+ INSERT @lines SELECT j.n,x.productId,x.quantity,x.sizeId,x.colourId,x.quotedPrice,x.measurements,x.tailorId,NULL FROM @input j
+ CROSS APPLY OPENJSON(j.body) WITH(productId int,quantity int,sizeId int,colourId int,quotedPrice decimal(18,3),measurements nvarchar(max) AS JSON,tailorId int) x WHERE j.isAlt=0;
+ DECLARE @productLines TABLE(n int PRIMARY KEY,product int,qty int,sizeId int NULL,colourId int NULL,quoted decimal(18,3),measurements nvarchar(max),chosenTailor int NULL);
+ INSERT @productLines SELECT n,product,qty,sizeId,colourId,quoted,measurements,chosenTailor FROM @lines WHERE altIndex IS NULL;
+ IF (SELECT COUNT(*) FROM @lines)<>(SELECT COUNT(*) FROM @input) OR EXISTS(SELECT 1 FROM @lines WHERE product IS NULL OR qty IS NULL OR qty NOT BETWEEN 1 AND 20 OR quoted IS NULL OR quoted<=0 OR measurements IS NULL OR LEFT(measurements,1)<>''['')
  THROW 52501,''Invalid cart'',1;
- IF @automatic=1 AND EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NOT NULL) THROW 52501,''Automatic assignment enabled'',1;
- IF @automatic=0 AND (@alteration=1 OR EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=2)) AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
- IF @automatic=0 AND EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product WHERE (@alteration=1 OR p.ProductType=2) AND l.chosenTailor IS NULL AND (@optionsLine IS NULL OR l.n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
+ IF EXISTS(SELECT 1 FROM @lines WHERE chosenTailor IS NOT NULL AND CASE WHEN altIndex IS NULL THEN @productAutomatic ELSE @altAutomatic END=1) THROW 52501,''Automatic assignment enabled'',1;
+ IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product AND l.altIndex IS NULL WHERE (l.altIndex IS NOT NULL OR p.ProductType=2) AND CASE WHEN l.altIndex IS NULL THEN @productAutomatic ELSE @altAutomatic END=0)
+ AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
+ IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product AND l.altIndex IS NULL WHERE (l.altIndex IS NOT NULL OR p.ProductType=2) AND CASE WHEN l.altIndex IS NULL THEN @productAutomatic ELSE @altAutomatic END=0 AND l.chosenTailor IS NULL AND (@optionsLine IS NULL OR l.n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
  DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
- IF @alteration=0
+ IF EXISTS(SELECT 1 FROM @productLines)
  BEGIN
  -- Serialize sales and purchases by the existing ready-made product row. All variants of one product share this lock.
  DECLARE @stockProduct int,@stockLock int;
- DECLARE stock_lock CURSOR LOCAL FAST_FORWARD FOR SELECT DISTINCT product FROM @lines ORDER BY product;
+ DECLARE stock_lock CURSOR LOCAL FAST_FORWARD FOR SELECT DISTINCT product FROM @productLines ORDER BY product;
  OPEN stock_lock;FETCH NEXT FROM stock_lock INTO @stockProduct;
  WHILE @@FETCH_STATUS=0
  BEGIN
@@ -190,8 +210,7 @@ BEGIN
  FETCH NEXT FROM stock_lock INTO @stockProduct;
  END;
  CLOSE stock_lock;DEALLOCATE stock_lock;
- IF @optionsLine IS NOT NULL AND NOT EXISTS(SELECT 1 FROM @lines WHERE n=@optionsLine) THROW 52501,''Invalid tailor options request'',1;
- IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
+ IF EXISTS(SELECT 1 FROM @productLines l LEFT JOIN dbo.Products p ON p.ProductId=l.product LEFT JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
  WHERE p.ProductId IS NULL OR p.ProductType NOT IN(1,2) OR p.IsActive=0 OR c.IsActive=0 OR c.CategoryId IS NULL OR COALESCE(p.DiscountPrice,p.RegularPrice)<>l.quoted OR COALESCE(p.DiscountPrice,p.RegularPrice)<=0
  OR (p.ProductType=1 AND (l.chosenTailor IS NOT NULL OR EXISTS(SELECT 1 FROM OPENJSON(l.measurements))
  OR (l.sizeId IS NULL AND EXISTS(SELECT 1 FROM dbo.ProductSizes ps WHERE ps.ProductId=p.ProductId AND ps.IsActive=1))
@@ -201,19 +220,19 @@ BEGIN
   OR (l.sizeId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId WHERE ps.ProductId=l.product AND ps.SizeId=l.sizeId AND ps.IsActive=1 AND s.IsActive=1))
  OR (l.colourId IS NOT NULL AND NOT EXISTS(SELECT 1 FROM dbo.ProductColours pc JOIN dbo.Colours c ON c.ColourId=pc.ColourId WHERE pc.ProductId=l.product AND pc.ColourId=l.colourId AND pc.IsActive=1 AND c.IsActive=1)))
  THROW 52501,''Product or price changed; reload cart'',1;
- IF EXISTS(SELECT 1 FROM (SELECT l.product,l.sizeId,l.colourId,SUM(l.qty) AS RequiredQuantity FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=1 GROUP BY l.product,l.sizeId,l.colourId) requested
+ IF EXISTS(SELECT 1 FROM (SELECT l.product,l.sizeId,l.colourId,SUM(l.qty) AS RequiredQuantity FROM @productLines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType=1 GROUP BY l.product,l.sizeId,l.colourId) requested
  LEFT JOIN dbo.FreshReadyMadeStock stock ON stock.ProductId=requested.product AND ISNULL(stock.SizeId,0)=ISNULL(requested.sizeId,0) AND ISNULL(stock.ColourId,0)=ISNULL(requested.colourId,0)
  WHERE ISNULL(stock.AvailableQuantity,0)<requested.RequiredQuantity)
  THROW 52501,''Insufficient ready-made stock'',1;
- IF @fulfillment=1 AND NOT EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType<>1) SET @baseline=@today;
- IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],''$.id'')) IS NULL OR JSON_VALUE(j.[value],''$.value'') IS NULL OR LEN(JSON_VALUE(j.[value],''$.value''))>500)
+ IF @mixed=0 AND @fulfillment=1 AND NOT EXISTS(SELECT 1 FROM @productLines l JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType<>1) SET @baseline=@today;
+ IF EXISTS(SELECT 1 FROM @productLines l CROSS APPLY OPENJSON(l.measurements) j WHERE TRY_CONVERT(int,JSON_VALUE(j.[value],''$.id'')) IS NULL OR JSON_VALUE(j.[value],''$.value'') IS NULL OR LEN(JSON_VALUE(j.[value],''$.value''))>500)
  THROW 52501,''Invalid measurement input'',1;
- IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j GROUP BY l.n,JSON_VALUE(j.[value],''$.id'') HAVING COUNT(*)>1) THROW 52501,''Duplicate measurement'',1;
- IF EXISTS(SELECT 1 FROM @lines l CROSS APPLY OPENJSON(l.measurements) j CROSS APPLY OPENJSON(j.[value]) m
+ IF EXISTS(SELECT 1 FROM @productLines l CROSS APPLY OPENJSON(l.measurements) j GROUP BY l.n,JSON_VALUE(j.[value],''$.id'') HAVING COUNT(*)>1) THROW 52501,''Duplicate measurement'',1;
+ IF EXISTS(SELECT 1 FROM @productLines l CROSS APPLY OPENJSON(l.measurements) j CROSS APPLY OPENJSON(j.[value]) m
  WHERE m.[key] COLLATE Latin1_General_100_BIN2=N''method'' AND m.[type]<>0 AND (m.[type]<>2 OR m.[value] NOT IN(N''1'',N''2'')))
  THROW 52501,''Invalid measurement method'',1;
- INSERT @values SELECT l.n,CONVERT(int,JSON_VALUE(j.[value],''$.id'')),LTRIM(RTRIM(JSON_VALUE(j.[value],''$.value''))),TRY_CONVERT(tinyint,JSON_VALUE(j.[value],''$.method'')) FROM @lines l CROSS APPLY OPENJSON(l.measurements) j;
- IF EXISTS(SELECT 1 FROM @values v JOIN @lines l ON l.n=v.n JOIN dbo.Products p ON p.ProductId=l.product
+ INSERT @values SELECT l.n,CONVERT(int,JSON_VALUE(j.[value],''$.id'')),LTRIM(RTRIM(JSON_VALUE(j.[value],''$.value''))),TRY_CONVERT(tinyint,JSON_VALUE(j.[value],''$.method'')) FROM @productLines l CROSS APPLY OPENJSON(l.measurements) j;
+ IF EXISTS(SELECT 1 FROM @values v JOIN @productLines l ON l.n=v.n JOIN dbo.Products p ON p.ProductId=l.product
  LEFT JOIN dbo.ProductMeasurements m ON m.MeasurementId=v.id AND m.ProductId=p.ProductId AND m.IsActive=1
   LEFT JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId AND md.IsActive=1
  WHERE md.MeasurementId IS NULL OR v.val=N'''' OR (v.method IS NOT NULL AND (m.InputType<>1 OR v.method NOT IN(1,2))) OR
@@ -221,7 +240,7 @@ BEGIN
  (m.InputType=1 AND (TRY_CONVERT(decimal(9,2),v.val) IS NULL OR TRY_CONVERT(decimal(38,10),v.val) IS NULL OR TRY_CONVERT(decimal(38,10),v.val)<>TRY_CONVERT(decimal(9,2),v.val) OR TRY_CONVERT(decimal(9,2),v.val)<0 OR TRY_CONVERT(decimal(9,2),v.val)<m.MinValue OR TRY_CONVERT(decimal(9,2),v.val)>m.MaxValue))
  OR (m.InputType=3 AND NOT EXISTS(SELECT 1 FROM OPENJSON(m.ChoicesJson) WITH(code nvarchar(40) ''$.code'') AS choice WHERE choice.code COLLATE Latin1_General_100_BIN2=v.val COLLATE Latin1_General_100_BIN2)))
  THROW 52501,''Invalid or foreign measurement'',1;
- IF EXISTS(SELECT 1 FROM @lines l JOIN dbo.Products p ON p.ProductId=l.product JOIN dbo.ProductMeasurements m ON m.IsActive=1 AND m.IsRequired=1 AND m.ProductId=p.ProductId JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId AND md.IsActive=1
+ IF EXISTS(SELECT 1 FROM @productLines l JOIN dbo.Products p ON p.ProductId=l.product JOIN dbo.ProductMeasurements m ON m.IsActive=1 AND m.IsRequired=1 AND m.ProductId=p.ProductId JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId AND md.IsActive=1
  WHERE p.ProductType<>1 AND NOT EXISTS(SELECT 1 FROM @values v WHERE v.n=l.n AND v.id=m.MeasurementId))
  THROW 52501,''Required measurement missing'',1;
  END;
@@ -230,14 +249,14 @@ BEGIN
  SET @total=@subtotal+@shipping;
  -- All candidate tailor rows locked in ascending ID order, shared by capacity writers.
  DECLARE @tailors TABLE(id int PRIMARY KEY,cap int,offMask int,leave nvarchar(max));
- IF @alteration=1
+ IF @alteration=1 OR @mixed=1
  INSERT @tailors SELECT DISTINCT u.UserId,u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson
  FROM dbo.Users u JOIN dbo.AlterationTailorCapacity c ON c.TailorId=u.UserId
  WHERE u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0
  AND EXISTS(SELECT 1 FROM @altWork w CROSS APPLY OPENJSON(c.ServiceIdsJson) j WHERE TRY_CONVERT(int,j.value)=w.service);
- ELSE
+ IF @alteration=0
  INSERT @tailors SELECT DISTINCT u.UserId,u.DailyWorkMinutes,u.WeeklyOffMask,u.LeaveJson FROM dbo.Users u JOIN dbo.TailorSkills s ON s.TailorId=u.UserId AND s.IsActive=1
- JOIN dbo.Products p ON p.CategoryId=s.CategoryId JOIN @lines l ON l.product=p.ProductId WHERE p.ProductType=2 AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0;
+ JOIN dbo.Products p ON p.CategoryId=s.CategoryId JOIN @productLines l ON l.product=p.ProductId WHERE p.ProductType=2 AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576 AND u.DailyWorkMinutes>0 AND NOT EXISTS(SELECT 1 FROM @tailors t WHERE t.id=u.UserId);
  IF (SELECT COUNT(*) FROM @tailors)>100 THROW 52504,''Too many eligible tailors'',1;
  DECLARE @lockId int,@dummy int;
  DECLARE lock_tailor CURSOR LOCAL FAST_FORWARD FOR SELECT id FROM @tailors ORDER BY id;
@@ -251,7 +270,13 @@ BEGIN
  -- Refresh locked calendar/capacity, never interpret an unknown leave schema as available.
  UPDATE t SET cap=u.DailyWorkMinutes,offMask=u.WeeklyOffMask,leave=u.LeaveJson FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id;
  DELETE t FROM @tailors t JOIN dbo.Users u ON u.UserId=t.id WHERE u.IsActive=0 OR u.Role<>5 OR (u.PermissionMask&24576)<>24576 OR t.cap IS NULL OR t.cap<=0 OR (t.leave IS NOT NULL AND (LEFT(LTRIM(t.leave),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(t.leave) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10)));
- DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=@baseline,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date,@chosen int,@firstFree int,@candidateLoad decimal(19,6),@bestLoad decimal(19,6);
+ DECLARE @productBaseline date=@baseline,@altBaseline date=@baseline,@lineAlt bit,@altIndex int;
+ IF @mixed=1
+ BEGIN
+   SET @altBaseline=dbo.FreshPolicyDeliveryDate(@today,@altDays,@mask,@holidays);
+   IF @altBaseline IS NULL THROW 52504,''Calendar horizon exceeded'',1;
+ END;
+ DECLARE @n int=0,@product int,@qty int,@size int,@colour int,@category int,@type tinyint,@estimated int,@item bigint,@due date,@orderDue date=CASE WHEN @mixed=1 THEN @today ELSE @baseline END,@tailor int,@candidate int,@cap int,@off int,@leave nvarchar(max),@remaining int,@work int,@bestWork int,@used int,@take int,@finish date,@chosen int,@firstFree int,@candidateLoad decimal(19,6),@bestLoad decimal(19,6);
  DECLARE @trial TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @best TABLE(day date PRIMARY KEY,minutes smallint);
  DECLARE @schedule TABLE(n int PRIMARY KEY,tailor int NULL,work int NULL,due date NOT NULL);
@@ -259,8 +284,11 @@ BEGIN
  DECLARE @planned TABLE(n int,tailor int,day date,minutes smallint,PRIMARY KEY(n,day));
  WHILE @n<(SELECT COUNT(*) FROM @lines)
  BEGIN
-   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId,@chosen=chosenTailor FROM @lines WHERE n=@n;
-   IF @alteration=1 BEGIN SET @type=3;SET @category=NULL;SELECT @estimated=workMinutes FROM @altWork WHERE n=@n;END
+   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId,@chosen=chosenTailor,@altIndex=altIndex FROM @lines WHERE n=@n;
+   SET @lineAlt=CASE WHEN @altIndex IS NULL THEN 0 ELSE 1 END;
+   SET @automatic=CASE WHEN @lineAlt=1 THEN @altAutomatic ELSE @productAutomatic END;
+   SET @baseline=CASE WHEN @lineAlt=1 THEN @altBaseline ELSE @productBaseline END;
+   IF @lineAlt=1 BEGIN SET @type=3;SET @category=NULL;SELECT @estimated=workMinutes FROM @altWork WHERE n=@n;END
    ELSE SELECT @category=CategoryId,@type=ProductType,@estimated=ProductionMinutes FROM dbo.Products WHERE ProductId=@product;
    SET @tailor=NULL;SET @bestWork=NULL;SET @finish=NULL;SET @bestLoad=NULL;SET @due=CASE WHEN @type=1 AND @fulfillment=1 THEN @today ELSE @baseline END;
    DELETE @best;
@@ -269,11 +297,11 @@ BEGIN
      DECLARE eligible CURSOR LOCAL FAST_FORWARD FOR
        SELECT t.id,t.cap,t.offMask,t.leave,COALESCE(s.MinutesPerPiece,@estimated)*@qty
        FROM @tailors t JOIN dbo.TailorSkills s ON s.TailorId=t.id AND s.CategoryId=@category AND s.IsActive=1
-       WHERE @alteration=0 AND (@chosen IS NULL OR t.id=@chosen OR (@automatic=0 AND @optionsLine=@n))
+       WHERE @lineAlt=0 AND (@chosen IS NULL OR t.id=@chosen OR (@automatic=0 AND @optionsLine=@n))
        UNION ALL
        SELECT t.id,t.cap,t.offMask,t.leave,@estimated*@qty
        FROM @tailors t JOIN dbo.AlterationTailorCapacity c ON c.TailorId=t.id
-       WHERE @alteration=1 AND EXISTS(SELECT 1 FROM OPENJSON(c.ServiceIdsJson) j WHERE TRY_CONVERT(int,j.value)=@product)
+       WHERE @lineAlt=1 AND EXISTS(SELECT 1 FROM OPENJSON(c.ServiceIdsJson) j WHERE TRY_CONVERT(int,j.value)=@product)
        AND (@chosen IS NULL OR t.id=@chosen OR (@automatic=0 AND @optionsLine=@n)) ORDER BY id;
      OPEN eligible;FETCH NEXT FROM eligible INTO @candidate,@cap,@off,@leave,@work;
      WHILE @@FETCH_STATUS=0
@@ -322,6 +350,11 @@ BEGIN
  DECLARE @quote varchar(64)=CONVERT(varchar(64),HASHBYTES(''SHA2_256'',CONCAT(CONVERT(varchar(64),@fingerprint,2),N''|'',@actor,N''|'',@key,N''|'',@countryCode,N''|'',@total,N''|'',CONVERT(char(10),@orderDue,23),N''|'',@lineDates,N''|'',@address)),2);
  IF @preview=1
  BEGIN
+   IF @mixed=1
+   BEGIN
+     SET @automatic=@productAutomatic;
+     IF @optionsLine IS NOT NULL AND EXISTS(SELECT 1 FROM @altMap WHERE n=@optionsLine) SET @automatic=@altAutomatic;
+   END;
    SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,COALESCE(@candidateJson,N''[]'');
    RETURN;
  END;
@@ -336,22 +369,22 @@ BEGIN
    SET @customer=SCOPE_IDENTITY();
   END;
  END;
- IF @alteration=1 EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@payload,@commonPos=1,@bookingOut=@altBooking OUTPUT,@walkIn=@walkIn;
+ IF @alteration=1 OR @mixed=1 EXEC dbo.AlterationBookingSave @actor,@version,@key,@name,@mobile,@altPayload,@commonPos=1,@bookingOut=@altBooking OUTPUT,@walkIn=@walkIn;
  INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint) VALUES(@key,1,@actor,@requestFingerprint);
  SET @request=SCOPE_IDENTITY();
  DECLARE @serial bigint=NEXT VALUE FOR dbo.InvoiceSerialSequence,@invoice varchar(30);
  SET @invoice=CONCAT(''IBD-'',CASE @channel WHEN 1 THEN ''S'' WHEN 2 THEN ''H'' ELSE ''W'' END,''-'',CASE WHEN @serial<100000 THEN RIGHT(''00000''+CONVERT(varchar(20),@serial),5) ELSE CONVERT(varchar(20),@serial) END);
  INSERT dbo.Orders(InvoiceSerial,InvoiceNumber,CreationRequestId,CustomerId,CountryId,CustomerName,CustomerNameAr,CustomerMobile,SalesChannel,CashierId,DeliveryDate,FulfillmentType,Subtotal,GrandTotal,InvoiceSnapshotJson,WebsiteOrderRef,DeliveryAddressJson,DeliveryNotes,ShippingCharge)
- VALUES(@serial,@invoice,@request,@customer,@country,@name,@ar,@mobile,@channel,@actor,@baseline,@fulfillment,@subtotal,@total,N''{}'',@webRef,@address,@notes,@shipping);
+ VALUES(@serial,@invoice,@request,@customer,@country,@name,@ar,@mobile,@channel,@actor,@orderDue,@fulfillment,@subtotal,@total,N''{}'',@webRef,@address,@notes,@shipping);
  SET @order=SCOPE_IDENTITY();
  SET @n=0;
  WHILE @n<(SELECT COUNT(*) FROM @lines)
  BEGIN
-   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId FROM @lines WHERE n=@n;
+   SELECT @product=product,@qty=qty,@size=sizeId,@colour=colourId,@altIndex=altIndex FROM @lines WHERE n=@n;
    SELECT @tailor=tailor,@bestWork=work,@due=due FROM @schedule WHERE n=@n;
-   IF @alteration=1
+   IF @altIndex IS NOT NULL
    BEGIN
-     EXEC dbo.AlterationPostOrderItem @altBooking,@n,@order,@tailor,@bestWork,@due,@item OUTPUT;
+     EXEC dbo.AlterationPostOrderItem @altBooking,@altIndex,@order,@tailor,@bestWork,@due,@item OUTPUT;
    END
    ELSE
    BEGIN
