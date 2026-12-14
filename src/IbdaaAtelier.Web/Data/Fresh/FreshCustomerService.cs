@@ -80,6 +80,9 @@ public sealed class FreshCustomerService
         for(var n=0;n<phones.Length;n++)
             try{phones[n]=NormalizeMobile(FreshGccCustomerPolicy.Countries[n],search);}catch(ArgumentException){}
         var pattern=search.Replace("~","~~").Replace("%","~%").Replace("_","~_").Replace("[","~[")+"%";
+        // Partial local phone search is intentionally limited to 4–7 digits; full numbers still use exact normalization.
+        var part=new string(FreshGccCustomerPolicy.Digits(search).Where(c=>c is not (' ' or '-' or '(' or ')')).ToArray());
+        var mobilePart=part.Length is >=4 and <=7 && part.All(c=>c is >= '0' and <= '9')?"%"+part+"%":null;
         await using var conn=new SqlConnection(cs);
         await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(ct);
@@ -93,7 +96,7 @@ public sealed class FreshCustomerService
             FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId
             WHERE (@before IS NULL OR c.CustomerId<@before)
               AND (@countryCode IS NULL OR k.CountryCode=@countryCode)
-              AND (@search=N'' OR c.Mobile IN (@phone0,@phone1,@phone2,@phone3,@phone4,@phone5) OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~')
+              AND (@search=N'' OR c.Mobile IN (@phone0,@phone1,@phone2,@phone3,@phone4,@phone5) OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~' OR (@mobilePart IS NOT NULL AND c.Mobile LIKE @mobilePart))
             ORDER BY c.CustomerId DESC;
             """,conn,tx);
         cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
@@ -102,6 +105,7 @@ public sealed class FreshCustomerService
         cmd.Parameters.Add("@includeKuwaitAddress",SqlDbType.Bit).Value=includeKuwaitAddress;
         for(var n=0;n<phones.Length;n++) Param(cmd,"@phone"+n,SqlDbType.VarChar,16,phones[n]);
         Param(cmd,"@pattern",SqlDbType.NVarChar,201,pattern);
+        Param(cmd,"@mobilePart",SqlDbType.VarChar,16,mobilePart);
         var rows=new List<FreshCustomerRow>();
         await using(var r=await cmd.ExecuteReaderAsync(ct))
             while(await r.ReadAsync(ct))

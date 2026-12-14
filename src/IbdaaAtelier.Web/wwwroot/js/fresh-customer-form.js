@@ -22,7 +22,15 @@
  function refresh(){
  const code=country.value, [prefix,len]=dial[code]||dial.KW;
  const addressSection=root.querySelector('[data-address-section]');
- if(addressSection&&root.closest('#pos-customer-form'))addressSection.open=code!=='KW';
+ const addressRequired=['SA','AE','BH','QA'].includes(code);
+ if(addressSection){
+  const hasAddress=Array.from(addressSection.querySelectorAll('input,textarea')).some(input=>input.value.trim());
+  const hasError=Array.from(addressSection.querySelectorAll('.text-danger')).some(node=>node.textContent.trim());
+  addressSection.open=addressRequired||hasAddress||hasError;
+  addressSection.querySelector('summary').setAttribute('aria-disabled',String(addressRequired));
+ }
+ const optional=root.querySelector('[data-customer-optional]');
+ if(optional&&Array.from(optional.querySelectorAll('input,textarea')).some(input=>input.value.trim()))optional.open=true;
  root.querySelectorAll('[data-dial-prefix]').forEach(x=>x.textContent=prefix);
  for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.placeholder=t(len+' digits or full international number','رقم محلي أو دولي');input.maxLength=40;input.dataset.localDigits=String(len);input.inputMode='tel';input.setCustomValidity('');}
  for(const block of root.querySelectorAll('[data-country-only],[data-required-for]')){
@@ -41,6 +49,12 @@
  }
  for(const id of ['Mobile','AlternateMobile']){const input=field(id);input.addEventListener('input',()=>{input.setCustomValidity('');const v=digits(input.value);if(v!==input.value)input.value=v;});input.addEventListener('blur',()=>phone(input));}
  for(const id of ['House','PostalCode','AdditionalNumber','ShortAddress'])field(id).addEventListener('input',e=>{if(country.value==='SA'){e.target.value=digits(e.target.value);if(id==='ShortAddress')e.target.value=e.target.value.toUpperCase();}});
+ const addressSection=root.querySelector('[data-address-section]');
+ addressSection.querySelector('summary').addEventListener('click',e=>{
+  if(['SA','AE','BH','QA'].includes(country.value))e.preventDefault();
+ });
+ // Reveal any invalid input inside an optional section before native validation focuses it.
+ root.addEventListener('invalid',e=>{const section=e.target.closest('details');if(section)section.open=true;},true);
  country.addEventListener('change',()=>{
   if(root.dataset.originalCountry){
    for(const id of ['Area','Block','Street','House','Apartment','AddressNotes','City','District','PostalCode','AdditionalNumber','ShortAddress'])field(id).value='';

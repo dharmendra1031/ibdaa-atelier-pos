@@ -142,11 +142,11 @@
  el('delivery-quote-dialog').addEventListener('cancel',e=>{if(busy||uncertain)e.preventDefault();});
  const customerDialog=el('pos-customer-dialog'),customerForm=el('pos-customer-form');let creatingCustomer=false,pendingPdf=null;
  el('new-pos-customer').onclick=()=>{if(!customerLocked()&&canChangeCustomer()){
-  closeCustomerResults();
+  closeCustomerResults();el('pos-customer-error').textContent='';
   const country=customerForm.querySelector('#CountryCode'),local=channel.value!=='3';
   if(local&&country.value!=='KW'){customerForm.reset();country.value='KW';}
   for(const opt of country.options){opt.disabled=opt.hidden=local&&opt.value!=='KW';}
-  country.dispatchEvent(new Event('change'));customerDialog.showModal();customerForm.querySelector('#Name').focus();
+  country.dispatchEvent(new Event('change'));customerDialog.showModal();customerForm.querySelector('#Mobile').focus();
  }};
  el('pos-customer-cancel').onclick=()=>{if(!creatingCustomer){pendingPdf=null;customerDialog.close();}};
  customerDialog.addEventListener('cancel',e=>{if(creatingCustomer)e.preventDefault();else pendingPdf=null;});
@@ -161,7 +161,7 @@
    const data=await response.json();
    if(!response.ok){err.textContent=Array.isArray(data.errors)?data.errors.join('\n'):t('Customer could not be saved.','تعذر حفظ العميل.');return;}
    if(!data.id||!data.mobile||!data.countryCode)throw Error(t('Customer response unavailable. Search before retrying.','الاستجابة غير متاحة. ابحث قبل إعادة المحاولة.'));
-   selectCustomer(data,true);customerForm.reset();customerForm.querySelector('#CountryCode').dispatchEvent(new Event('change'));customerDialog.close();if(pendingPdf){const imported=pendingPdf;pendingPdf=null;applyWebsitePdf(imported);}else message(t('New customer selected.','تم اختيار العميل الجديد.'));err.textContent='';
+   selectCustomer(data,true);customerForm.reset();customerForm.querySelector('[data-customer-optional]').open=false;customerForm.querySelector('#CountryCode').dispatchEvent(new Event('change'));customerDialog.close();if(pendingPdf){const imported=pendingPdf;pendingPdf=null;applyWebsitePdf(imported);}else message(t('New customer selected.','تم اختيار العميل الجديد.'));err.textContent='';
   }catch(ex){err.textContent=ex.message;}
   finally{customerForm.querySelector('#NationalId').value='';creatingCustomer=false;el('pos-customer-save').disabled=false;el('pos-customer-cancel').disabled=false;}
  });
