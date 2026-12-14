@@ -29,6 +29,18 @@ with sync_playwright() as pw:
     photo=ctx.request.get(BASE+"/pos/product-photo"+args)
     assert photo.status==200 and photo.headers["content-type"].startswith("image/png")
     data={"product":product,"photoSha256":hashlib.sha256(photo.body()).hexdigest()}
+    assert page.goto(BASE+"/alteration-master").status==200
+    service=page.locator("[data-alteration-id]").filter(has_text="CI independent repair")
+    service_id=service.get_attribute("data-alteration-id")
+    alteration_photo=ctx.request.get(BASE+"/pos/alteration-photo",params={"id":service_id})
+    assert alteration_photo.status==200
+    data["alteration"]={"id":service_id,"sha256":hashlib.sha256(alteration_photo.body()).hexdigest()}
+    assert page.goto(BASE+"/materials?search=CI%20image%20material").status==200
+    material=page.locator("[data-material-id]").filter(has_text="CI image material")
+    material_id=material.get_attribute("data-material-id")
+    material_photo=ctx.request.get(BASE+"/materials/image",params={"id":material_id})
+    assert material_photo.status==200
+    data["material"]={"id":material_id,"sha256":hashlib.sha256(material_photo.body()).hexdigest()}
     assert page.goto(BASE+"/orders").status==200
     assert page.goto(BASE+"/cash-register").status==200
     if mode=="capture":

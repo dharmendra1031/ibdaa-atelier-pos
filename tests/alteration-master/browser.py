@@ -45,6 +45,10 @@ with sync_playwright() as pw:
     thumb=service.locator("[data-service-thumbnail]")
     expect(thumb).to_be_visible()
     assert ctx.request.get(BASE+thumb.get_attribute("src")).status==200
+    service_id=service.get_attribute("data-alteration-id")
+    photo_url=BASE+"/pos/alteration-photo?id="+service_id
+    assert ctx.request.get(photo_url).status==200
+    assert next(x for x in ctx.request.get(BASE+"/pos/booking-alterations").json() if str(x["id"])==service_id)["hasImage"]
     service.get_by_role("link",name="Edit").click()
     expect(page.locator("[data-alteration-measurement]")).to_have_count(2)
     expect(page.locator('[data-field="Unit"]').last).to_have_value("inch")
@@ -56,10 +60,35 @@ with sync_playwright() as pw:
     service.get_by_role("link",name="Edit").click()
     expect(page.locator("[data-alteration-measurement]")).to_have_count(0)
     expect(page.locator("[data-single-image-preview]")).to_be_visible()
+    old=ctx.request.get(photo_url).body()
+    page.locator('input[name="image"]').set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"not an image"})
+    page.locator("[data-alteration-save]").click()
+    expect(page.locator("[data-form-feedback]")).to_contain_text("image")
+    assert ctx.request.get(photo_url).body()==old
+    page.evaluate("""async () => {
+        const canvas=document.createElement('canvas');canvas.width=2200;canvas.height=1400;
+        const c=canvas.getContext('2d');const gradient=c.createLinearGradient(0,0,2200,1400);
+        gradient.addColorStop(0,'red');gradient.addColorStop(1,'blue');c.fillStyle=gradient;c.fillRect(0,0,2200,1400);
+        const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',1));
+        const input=document.querySelector('input[name=image]');const data=new DataTransfer();
+        data.items.add(new File([blob],'replacement.jpg',{type:'image/jpeg'}));input.files=data.files;
+        input.dispatchEvent(new Event('change',{bubbles:true}));
+    }""")
+    page.locator("[data-alteration-save]").click()
+    expect(page).to_have_url(BASE+"/alteration-master")
+    assert ctx.request.get(photo_url).headers["content-type"].startswith("image/jpeg")
+    assert page.evaluate("""async url=>{const image=await createImageBitmap(await (await fetch(url)).blob());const width=image.width;image.close();return width;}""",photo_url)==1600
+    service.get_by_role("link",name="Edit").click()
     page.locator("[data-remove-image]").check()
     page.locator("[data-alteration-save]").click()
     expect(page).to_have_url(BASE+"/alteration-master")
     expect(service.locator("[data-service-thumbnail]")).to_have_count(0)
+    assert ctx.request.get(photo_url).status==404
+    service.get_by_role("link",name="Edit").click()
+    page.locator('input[name="image"]').set_input_files({"name":"service.png","mimeType":"image/png","buffer":png})
+    page.locator("[data-alteration-save]").click()
+    expect(page).to_have_url(BASE+"/alteration-master")
+    assert ctx.request.get(photo_url).status==200
     assert page.goto(BASE+"/materials/edit").status==200
     page.locator("#Name").fill("CI image material")
     page.locator("#NameAr").fill("مادة اختبار الصورة")
@@ -80,6 +109,11 @@ with sync_playwright() as pw:
     page.get_by_role("button",name="Save material").click()
     expect(page).to_have_url(re.compile(BASE+r"/materials\?search="))
     expect(material.locator("[data-material-thumbnail]")).to_have_count(0)
+    material.get_by_role("link",name="Edit").click()
+    page.locator('input[name="image"]').set_input_files({"name":"material.png","mimeType":"image/png","buffer":png})
+    page.get_by_role("button",name="Save material").click()
+    expect(page).to_have_url(re.compile(BASE+r"/materials\?search="))
+    expect(material.locator("[data-material-thumbnail]")).to_be_visible()
     ctx.close()
     browser.close()
 print("PASS: standalone Alteration Master, 14 drafts, independent multi-measurement create/edit/remove, variable price and mobile form")

@@ -32,6 +32,40 @@
         if (type.includes("text/plain")) return (await response.text()).slice(0, 1800);
         return "";
     }
+    // Browser optimization only: the server still validates every uploaded file.
+    async function compressCatalogueImages(payload) {
+        if(typeof createImageBitmap!=="function")return;
+        const maxBytes=5*1024*1024, maxSide=1600;
+        for(const key of ["image","images"]){
+            const entries=payload.getAll(key);
+            if(!entries.length)continue;
+            const result=[];
+            for(const file of entries){
+                if(!(file instanceof File)||!file.size||file.size>maxBytes||!["image/jpeg","image/png","image/webp"].includes(file.type)){
+                    result.push(file);continue;
+                }
+                let bitmap;
+                try{
+                    bitmap=await createImageBitmap(file);
+                    const ratio=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+                    if(ratio===1&&(file.size<512*1024||file.type==="image/png")){result.push(file);continue;}
+                    const canvas=document.createElement("canvas");
+                    canvas.width=Math.max(1,Math.round(bitmap.width*ratio));
+                    canvas.height=Math.max(1,Math.round(bitmap.height*ratio));
+                    const context=canvas.getContext("2d");
+                    if(!context){result.push(file);continue;}
+                    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+                    const blob=await new Promise(resolve=>canvas.toBlob(resolve,file.type,0.82));
+                    result.push(blob&&blob.type===file.type&&blob.size>0&&blob.size<file.size?
+                        new File([blob],file.name,{type:file.type,lastModified:file.lastModified}):file);
+                    canvas.width=canvas.height=1;
+                }catch{result.push(file);}
+                finally{bitmap?.close();}
+            }
+            payload.delete(key);
+            for(const entry of result)payload.append(key,entry);
+        }
+    }
     // Run after individual form handlers, so existing validation, payload creation and POS handlers take precedence.
     window.addEventListener("submit", async event => {
         const form = event.target, submitter = event.submitter;
@@ -51,6 +85,8 @@
             const payload = new FormData(form, submitter || undefined);
             controls.forEach(x => x.disabled = true);
             feedback(form, t("Saving…", "جار الحفظ…"));
+            if(/^\/(?:products\/(?:create|edit)|materials\/edit|alteration-master\/edit)\/?$/.test(url.pathname))
+                await compressCatalogueImages(payload);
             const response = await fetch(url, {method:"POST", body:payload, credentials:"same-origin", headers:{"X-Atelier-Form":"1"}});
             const type = response.headers.get("content-type") || "";
             if (response.ok && !response.redirected && type.includes("application/json")) {
