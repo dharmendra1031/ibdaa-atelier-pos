@@ -169,7 +169,8 @@
   }catch(ex){err.textContent=ex.message;}
   finally{customerForm.querySelector('#NationalId').value='';creatingCustomer=false;el('pos-customer-save').disabled=false;el('pos-customer-cancel').disabled=false;}
  });
- let catalogueVersion=0, nextBefore=null, cursors=[null], appliedSearch='', appliedCategory='', catalogueAbort=null, catalogueTimer=null, catalogueRows=[];
+ let catalogueVersion=0, nextBefore=null, cursors=[null], appliedSearch='', appliedCategory='', catalogueAbort=null, catalogueTimer=null, catalogueRows=[], firstProductPage=null;
+ const catalogueTimeoutMs=12000;
  const productGrid=el('product-grid'),category=el('pos-category');
  async function switchMode(next){
   if(next===alteration||busy||completed||uncertain||cart.length)return;
@@ -185,7 +186,7 @@
   el('item-dialog-title').textContent=next?t('Alteration details','تفاصيل التعديل'):t('Product details & measurements','تفاصيل المنتج والقياسات');
   products.replaceChildren();productGrid.replaceChildren();nextBefore=null;cursors=[null];el('previous-products').hidden=true;el('more-products').hidden=true;
   if(!next)drawCategories();
-  deliveryFields();invalidateQuote();message('');await searchProducts();
+  deliveryFields();invalidateQuote();message('');await searchProducts(0,!next);
   if(customer.value)el('product-search').focus();
  }
  if(el('pos-tailoring')){el('pos-tailoring').onclick=()=>switchMode(false);el('pos-alteration').onclick=()=>switchMode(true);}
@@ -221,14 +222,15 @@
   btn.onclick=()=>{if(busy||completed||uncertain)return;products.value=String(x.id);for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===btn));openItem();};
   productGrid.append(btn);
  }
- async function searchProducts(direction=0){
+ async function searchProducts(direction=0,reuseFirstPage=false){
   if(busy||completed||uncertain)return;
   if(alteration){
    clearTimeout(catalogueTimer);catalogueAbort?.abort();const controller=new AbortController();catalogueAbort=controller;const v=++catalogueVersion;
    productGrid.setAttribute('aria-busy','true');el('catalogue-page').textContent=t('Loading services…','جار تحميل الخدمات…');
+   let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},catalogueTimeoutMs);
    try{
     const response=await fetch(root.dataset.alterations+'?includePolicy=true',{credentials:'same-origin',signal:controller.signal});
-    if(!response.ok)throw Error(t('Services could not load. Use Search to retry.','تعذر تحميل الخدمات. أعد البحث.'));
+    if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Services could not load. Use Search to retry.','تعذر تحميل الخدمات. أعد البحث.'));
     const data=await response.json();if(v!==catalogueVersion||!alteration)return;
     if(cart.length&&data.automatic!==autoTailor){message(t('Assignment setting changed. Remove cart items and reload POS.','تغير إعداد الإسناد. أزل بنود السلة وأعد التحميل.'));return;}
     autoTailor=data.automatic??null;
@@ -237,16 +239,29 @@
     for(const x of rows){option(products,x.id,name(x));tile(x);}
     el('catalogue-page').textContent=autoTailor===null?t('Configure alteration delivery and assignment in Admin Settings.','حدد إعدادات تسليم وإسناد التعديل.'):!rows.length?t('No active matching services. Review Alteration Master.','لا توجد خدمات نشطة مطابقة. راجع بيانات التعديل.'):rows.length+' '+t('services','خدمات');
     if(rows.some(x=>x.priceType===2)&&!approveAltPrice)el('catalogue-page').textContent+=' · '+t('Starting-price services require authorized pricing.','تتطلب الخدمات ذات السعر المبدئي صلاحية تحديد السعر.');
-   }catch(e){if(v===catalogueVersion&&!controller.signal.aborted){productGrid.replaceChildren();el('catalogue-page').textContent=e.message;}}finally{if(v===catalogueVersion)productGrid.setAttribute('aria-busy','false');}
+   }catch(e){if(v===catalogueVersion&&(timedOut||!controller.signal.aborted)){productGrid.replaceChildren();el('catalogue-page').textContent=timedOut?t('Services timed out. Use Search to retry.','انتهت مهلة تحميل الخدمات. أعد البحث.'):e.message;}}finally{clearTimeout(timeout);if(v===catalogueVersion)productGrid.setAttribute('aria-busy','false');}
    return;
   }
   if(direction===1&&!nextBefore||direction===-1&&cursors.length===1)return;
   clearTimeout(catalogueTimer);catalogueAbort?.abort();const controller=new AbortController();catalogueAbort=controller;const v=++catalogueVersion;el('more-products').disabled=true;el('previous-products').disabled=true;productGrid.setAttribute('aria-busy','true');el('catalogue-page').textContent=t('Loading products…','جار تحميل المنتجات…');
   const pages=direction===1?[...cursors,nextBefore]:direction===-1?cursors.slice(0,-1):[null];
   const search=direction===0?el('product-search').value.trim():appliedSearch, selected=direction===0?category.value:appliedCategory;
+  let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},catalogueTimeoutMs);
   try{
    const args={search};if(selected)args.categoryId=selected;if(pages.at(-1))args.before=pages.at(-1);
-   const response=await fetch(root.dataset.products+'?'+new URLSearchParams(args),{credentials:'same-origin',signal:controller.signal});if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Catalogue could not load. Use Search to retry.','تعذر تحميل الكتالوج. أعد البحث.'));const rows=await response.json();if(v!==catalogueVersion||busy||completed||uncertain)return;
+   let rows;
+   const firstPage=direction===0&&!search&&!selected;
+   // Reuse only a recently loaded, unfiltered first page when returning from Alteration.
+   // Explicit Search always reloads; item details and checkout still validate on the server.
+   if(reuseFirstPage&&firstPage&&firstProductPage&&Date.now()-firstProductPage.at<15000){rows=firstProductPage.rows;}
+   else{
+    const response=await fetch(root.dataset.products+'?'+new URLSearchParams(args),{credentials:'same-origin',signal:controller.signal});
+    if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Catalogue could not load. Use Search to retry.','تعذر تحميل الكتالوج. أعد البحث.'));
+    rows=await response.json();
+    if(v!==catalogueVersion||alteration)return;
+    if(firstPage)firstProductPage={at:Date.now(),rows};
+   }
+   if(v!==catalogueVersion||alteration||busy||completed||uncertain)return;
    if(!rows.length&&direction===1){nextBefore=null;el('more-products').hidden=true;el('catalogue-page').textContent=t('Page ','صفحة ')+cursors.length+t(' · End of catalogue',' · نهاية الكتالوج');return;}
    cursors=pages;appliedSearch=search;appliedCategory=selected;category.value=selected;
    productGrid.replaceChildren();const currentId=products.value;const currentLabel=products.selectedOptions[0]?.textContent;products.replaceChildren();option(products,'',t('Select product','اختر المنتج'));
@@ -256,7 +271,7 @@
    nextBefore=rows.length===36?rows[rows.length-1].id:null;el('more-products').hidden=!nextBefore;el('previous-products').hidden=cursors.length===1;
    el('catalogue-page').textContent=t('Page ','صفحة ')+cursors.length+' · '+rows.length+t(' of up to 36 products',' منتجاً من ٣٦');
    if(!rows.length){const empty=document.createElement('p');empty.textContent=t('No active matching products. Check the search or review the catalogue in Product Master.','لا توجد منتجات نشطة مطابقة. راجع البحث أو الكتالوج.');productGrid.append(empty);}
-  }catch(e){if(!controller.signal.aborted&&v===catalogueVersion){el('catalogue-page').textContent=e.message;el('more-products').hidden=true;el('previous-products').hidden=true;}}finally{if(v===catalogueVersion){productGrid.setAttribute('aria-busy','false');el('more-products').disabled=false;el('previous-products').disabled=false;}}
+  }catch(e){if((timedOut||!controller.signal.aborted)&&v===catalogueVersion){firstProductPage=null;el('catalogue-page').textContent=timedOut?t('Products timed out. Use Search to retry.','انتهت مهلة تحميل المنتجات. أعد البحث.'):e.message;el('more-products').hidden=true;el('previous-products').hidden=true;}}finally{clearTimeout(timeout);if(v===catalogueVersion){productGrid.setAttribute('aria-busy','false');el('more-products').disabled=false;el('previous-products').disabled=false;}}
  }
  el('find-product').onclick=()=>searchProducts();category.onchange=()=>searchProducts();el('more-products').onclick=()=>searchProducts(1);el('previous-products').onclick=()=>searchProducts(-1);
  el('product-search').addEventListener('input',()=>{clearTimeout(catalogueTimer);catalogueAbort?.abort();catalogueVersion++;productGrid.setAttribute('aria-busy','true');catalogueTimer=setTimeout(()=>searchProducts(),250);});
@@ -265,7 +280,7 @@
   for(const cat of catalogueRows)option(category,cat.id,name(cat));
   category.value=Array.from(category.options).some(o=>o.value===previous)?previous:'';}
  async function initialiseCatalogue(){
-   try{catalogueRows=await get(root.dataset.categories,{});if(alteration)return;drawCategories();await searchProducts();if(alteration)return;
+   try{const initialVersion=catalogueVersion;catalogueRows=await get(root.dataset.categories,{});if(alteration)return;drawCategories();if(initialVersion!==catalogueVersion)return;await searchProducts();if(alteration)return;
     const initial=root.dataset.initialProduct;if(initial&&!busy&&!completed&&!uncertain&&!item){const b=Array.from(productGrid.querySelectorAll('button')).find(x=>x.dataset.productId===initial);if(b)b.click();else{option(products,initial,initial);products.value=initial;await openItem();}}
    }catch(e){message(e.message);}
  }
