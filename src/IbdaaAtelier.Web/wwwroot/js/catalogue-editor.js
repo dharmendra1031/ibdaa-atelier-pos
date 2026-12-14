@@ -111,17 +111,26 @@
     }
     function renderMeasurements(){
         const sec=section(tr(product?"Product measurements":"Default measurements",product?"قياسات المنتج":"القياسات الافتراضية"),product?"measurements":null,form.measurements.filter(x=>x.isActive).length);
+        if(product){
+            const names=form.measurements.filter(x=>x.isActive).map(bilingual);
+            const summary=el("p","small text-secondary mb-2",names.length?names.join(" · "):tr("No measurements selected","لم يتم اختيار قياسات"));
+            summary.dataset.measurementSummary="true";
+            sec.before(summary);
+        }
         if(product&&form.categoryId)button(sec,tr("Add category defaults","إضافة قياسات الفئة"),()=>{applyDefaults();refresh();});
         addPicker(sec,form.measurements,"measurementId",refs.measurements,null,null);
         for(const item of form.measurements){
-            const row=el("div","border rounded p-2 mb-2");sec.append(row);const g=grid(row);
-            input(g,tr("Code","الرمز"),item,"code",{...text(40),readOnly:!!item.measurementId});
-            input(g,tr("English label","الاسم الإنجليزي"),item,"name",{...text(100),readOnly:!!item.measurementId});
-            input(g,tr("Arabic label","الاسم العربي"),item,"nameAr",{...text(100),readOnly:!!item.measurementId});
-            const t=select(g,tr("Input type","نوع الإدخال"),item,"inputType",[[1,tr("Numeric","رقمي")],[2,tr("Text","نص")],[3,tr("Selection","اختيار")]],()=>{
-                item.unit=item.inputType===1?"cm":null;item.methodPolicy=0;item.minValue=null;item.maxValue=null;
-                item.choicesJson=item.inputType===3?"[]":null;refresh();
-            });t.disabled=!!item.measurementId;
+            const row=el("div","border rounded p-2 mb-2");sec.append(row);
+            row.dataset.measurementRow=String(item.measurementId);
+            const heading=el("div","d-flex flex-wrap align-items-center gap-2 mb-2");
+            heading.append(el("strong","",bilingual(item)),
+                el("span","text-secondary small",item.inputType===1?tr("Numeric","رقمي"):item.inputType===2?tr("Text","نص"):tr("Selection","اختيار")));
+            row.append(heading);
+            const flags=grid(row);
+            check(flags,tr("Required","إلزامي"),item,"isRequired");
+            check(flags,tr("Active","نشط"),item,"isActive",refresh);
+            const advanced=panel(row,"measurement-"+keyFor(item),tr("Measurement settings","إعدادات القياس"));
+            const g=grid(advanced);
             if(item.inputType===1){
                 input(g,tr("Unit","الوحدة"),item,"unit",text(10));
                 select(g,tr("Measurement method","طريقة القياس"),item,"methodPolicy",[[0,tr("None","بدون")],[1,tr("Body","الجسم")],[2,tr("Flat garment","الثوب مسطح")],[3,tr("Choose at POS","اختيار عند البيع")]]);
@@ -145,8 +154,6 @@
                 };draw();
             }
             input(g,tr("Display order","الترتيب"),item,"displayOrder",number);
-            check(g,tr("Required","إلزامي"),item,"isRequired");
-            check(g,tr("Active","نشط"),item,"isActive",refresh);
             remove(row,form.measurements,item);
         }
     }
