@@ -788,7 +788,9 @@ BEGIN
    GROUP BY c.CategoryId,c.Name,c.NameAr ORDER BY c.CategoryId;
    -- Detail and totals use the same in-memory daily pool. No second scheduling calculation.
    SELECT u.UserId,u.EmployeeCode,u.Name,u.NameAr,p.capacity,p.booked,p.available,p.dayStatus,
-    (SELECT COUNT(*) FROM dbo.TailorSkills s JOIN dbo.Categories c ON c.CategoryId=s.CategoryId AND c.IsActive=1 WHERE s.TailorId=u.UserId AND s.IsActive=1)
+    (SELECT COUNT(*) FROM dbo.TailorSkills s JOIN dbo.Categories c ON c.CategoryId=s.CategoryId AND c.IsActive=1 WHERE s.TailorId=u.UserId AND s.IsActive=1),
+    (SELECT COUNT(DISTINCT i.OrderItemId) FROM dbo.ProductionReservations r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE r.TailorId=u.UserId AND i.AssignedTailorId=u.UserId AND r.WorkDate<CONVERT(date,DATEADD(hour,3,SYSUTCDATETIME())) AND r.Status IN(1,2) AND i.ProductionStatus IN(1,2,3) AND o.OrderStatus IN(1,2,3)),
+    (SELECT COUNT(*) FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId WHERE i.AssignedTailorId=u.UserId AND i.ProductionStatus=3 AND o.OrderStatus IN(1,2,3) AND (SELECT TOP(1) a.Remarks FROM dbo.ActivityLogs a WHERE a.OrderItemId=i.OrderItemId AND a.EventType=139 AND a.Remarks IN(N''Production.Alteration'',N''Production.QCPassed'') ORDER BY a.LogId DESC)=N''Production.Alteration'')
    FROM @pool p JOIN dbo.Users u ON u.UserId=p.id ORDER BY u.Name,u.UserId;
    RETURN;
  END;
@@ -1166,8 +1168,8 @@ BEGIN
  SELECT @settings=SettingsJson,@mask=WorkingDaysMask FROM dbo.ShopSettings WITH(HOLDLOCK) WHERE SettingsId=1;
  SET @holidays=JSON_QUERY(@settings,''$.holidays'');
  IF ISNULL(JSON_VALUE(@settings,''$.calendarConfirmed''),''false'')<>''true'' OR @mask IS NULL OR @mask NOT BETWEEN 1 AND 127 OR @holidays IS NULL OR LEFT(LTRIM(@holidays),1)<>''['' OR EXISTS(SELECT 1 FROM OPENJSON(@holidays) WHERE [type]<>1 OR TRY_CONVERT(date,[value],23) IS NULL OR LEN([value])<>10) THROW 53901,''Configure working calendar'',1;
- DECLARE @order bigint,@old int,@category int,@qty int,@work int,@stage tinyint,@due date,@rv binary(8);
- SELECT @order=i.OrderId,@old=i.AssignedTailorId,@category=i.CategoryId,@qty=i.Quantity,@work=i.RequiredWorkMinutes,@stage=i.ProductionStatus,@due=i.DeliveryDate,@rv=i.RowVersion
+ DECLARE @order bigint,@old int,@category int,@qty int,@work int,@stage tinyint,@due date,@rv binary(8),@product int,@productType tinyint,@standardMinutes int;
+ SELECT @order=i.OrderId,@old=i.AssignedTailorId,@category=i.CategoryId,@qty=i.Quantity,@work=i.RequiredWorkMinutes,@stage=i.ProductionStatus,@due=i.DeliveryDate,@rv=i.RowVersion,@product=i.ProductId,@productType=i.ProductType
  FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(UPDLOCK,HOLDLOCK) ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND o.OrderStatus IN(1,2,3)
  AND EXISTS(SELECT 1 FROM dbo.ActivityLogs a WHERE a.OrderId=o.OrderId AND a.EventType=118 AND a.Remarks IN(N''Order.WalkInBooked'',N''Order.HomeBooked'',N''Order.WebsiteBooked''));
@@ -1187,7 +1189,11 @@ BEGIN
  IF ISNULL(@work,0)<=0 OR EXISTS(SELECT 1 FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND (Status=2 OR (Status=1 AND TailorId<>@old)))
  OR (SELECT COALESCE(SUM(CONVERT(int,ReservedMinutes)),0) FROM dbo.ProductionReservations WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item AND TailorId=@old AND Status=1)<>@work THROW 53903,''Existing reservations require review'',1;
  DECLARE @cap int,@off int,@leave nvarchar(max),@newWork int;
- SELECT @cap=u.DailyWorkMinutes,@off=u.WeeklyOffMask,@leave=u.LeaveJson,@newWork=COALESCE(CONVERT(int,s.MinutesPerPiece)*@qty,@work)
+ -- For tailoring, a new assignment uses the target tailor's category time or the current product standard.
+ -- Keep the booked previous minutes in audit history. Legacy alteration items retain their existing estimate.
+ IF @productType=2 SELECT @standardMinutes=ProductionMinutes FROM dbo.Products WITH(HOLDLOCK) WHERE ProductId=@product AND ProductType=2;
+ SELECT @cap=u.DailyWorkMinutes,@off=u.WeeklyOffMask,@leave=u.LeaveJson,
+ @newWork=CASE WHEN @productType=2 THEN COALESCE(CONVERT(int,s.MinutesPerPiece),@standardMinutes)*@qty ELSE COALESCE(CONVERT(int,s.MinutesPerPiece)*@qty,@work) END
  FROM dbo.Users u JOIN dbo.TailorSkills s WITH(HOLDLOCK) ON s.TailorId=u.UserId AND s.CategoryId=@category AND s.IsActive=1
  WHERE u.UserId=@target AND u.Role=5 AND u.IsActive=1 AND (u.PermissionMask&24576)=24576;
  IF ISNULL(@cap,0)<=0 OR ISNULL(@off,-1) NOT BETWEEN 0 AND 127 OR ISNULL(@newWork,0)<=0

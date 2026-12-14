@@ -9,7 +9,7 @@ public sealed record FreshTailorRow(int Id,string Code,string Name,string? NameA
 public sealed record FreshTailorCalendar(int Id,short? Daily,byte Off,string Leave,string Version,bool Active);
 public sealed record FreshTailorCategory(int Id,string Name,string NameAr,bool CategoryActive,short? Minutes,bool Configured,bool Active);
 public sealed record FreshCategoryCapacity(int Id,string Name,string NameAr,int Skilled,int Capacity,int Booked,int Available,int CategoryBooked,int? EstimatedPieces);
-public sealed record FreshTailorDay(int Id,string Code,string Name,string? NameAr,int Capacity,int Booked,int Available,string Status,int Skills);
+public sealed record FreshTailorDay(int Id,string Code,string Name,string? NameAr,int Capacity,int Booked,int Available,string Status,int Skills,int PastPlannedJobs=0,int ReworkJobs=0);
 public sealed record FreshCapacityDay(DateOnly Date,bool Open,int Capacity,int Booked,int Available,IReadOnlyList<FreshCategoryCapacity> Categories)
 {
     public IReadOnlyList<FreshTailorDay> Tailors {get;init;}=[];
@@ -88,7 +88,7 @@ public sealed partial class FreshProductService
                 while(await rd.ReadAsync(ct))capacityRows.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetInt32(3),rd.GetInt32(4),rd.GetInt32(5),rd.GetInt32(6),rd.GetInt32(7),rd.IsDBNull(8)?null:rd.GetInt32(8)));
                 var tailorDays=new List<FreshTailorDay>();
                 if(await rd.NextResultAsync(ct))
-                    while(await rd.ReadAsync(ct))tailorDays.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.GetInt32(4),rd.GetInt32(5),rd.GetInt32(6),rd.GetString(7),rd.GetInt32(8)));
+                    while(await rd.ReadAsync(ct))tailorDays.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.IsDBNull(3)?null:rd.GetString(3),rd.GetInt32(4),rd.GetInt32(5),rd.GetInt32(6),rd.GetString(7),rd.GetInt32(8),rd.FieldCount>9?rd.GetInt32(9):0,rd.FieldCount>10?rd.GetInt32(10):0));
                 result=new(rows,selected,categories,day with {Tailors=tailorDays});
             }
             else await cmd.ExecuteNonQueryAsync(ct);

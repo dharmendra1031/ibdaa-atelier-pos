@@ -1282,6 +1282,46 @@ Check(openingSummary.Single(x=>x.ProductId==legacyId).AvailableQuantity==5m,"Ope
 Check((await purchaseSvc.OpeningStockAsync(actor,null,ct)).Rows.Count==4,"Opening history retains each piece and quantity balance");
 Console.WriteLine("V2 OPENING STOCK ACCEPTANCE PASS");
 
+var balanceMode=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+await pos.ShopSetupAsync(actor,8,balanceMode.Version,null,ct,automaticTailorAssignment:true);
+ // Isolated two-tailor tie: preview must spread same-finish lines instead of always picking lowest ID.
+var balanceCategory=await category.SaveAsync(actor,new(null,null,"CI Balance","فئة التوازن",0,true,[]),ct);
+var balanceProduct1=await product.SaveAsync(actor,draft with {CategoryId=balanceCategory,Code="CI-BALANCE-1",Name="Balance first",NameAr="توازن أول",Type=2,ProductionMinutes=60,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+var balanceProduct2=await product.SaveAsync(actor,draft with {CategoryId=balanceCategory,Code="CI-BALANCE-2",Name="Balance second",NameAr="توازن ثان",Type=2,ProductionMinutes=60,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
+var balanceTailors=new List<int>();
+foreach(var n in new[]{1,2})
+{
+    var tid=await users.SaveUserAsync(actor,null,null,"CI-BAL-T"+n,"ci-balance-tailor-"+n,"Balance tailor "+n,"خياط التوازن "+n,null,password,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
+    var setup=(await pos.TailorMasterAsync(actor,0,tid,null,null,null,null,null,null,null,ct))!.Selected!;
+    await pos.TailorMasterAsync(actor,3,tid,setup.Version,480,0,"",null,null,null,ct,skills:[new(){CategoryId=balanceCategory,Active=true}]);
+    balanceTailors.Add(tid);
+}
+var balancePrice1=(await product.GetAsync(actor,balanceProduct1,ct))!.Price;
+var balancePrice2=(await product.GetAsync(actor,balanceProduct2,ct))!.Price;
+var balanceCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(balanceProduct1,1,null,null,balancePrice1,[]),new FreshBookingLine(balanceProduct2,1,null,null,balancePrice2,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var balanceQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],balanceCart,ct,preview:true);
+Check(balanceQuote.LineDates!.Length==2&&balanceQuote.LineDates[0].TailorId==balanceTailors[0]&&balanceQuote.LineDates[1].TailorId==balanceTailors[1],"Same finish day balances prior cart workload across eligible tailors");
+
+ // New assignment uses product minutes rather than the previous tailor's override.
+var balanceFirstSetup=(await pos.TailorMasterAsync(actor,0,balanceTailors[0],null,null,null,null,null,null,null,ct))!.Selected!;
+await pos.TailorMasterAsync(actor,2,balanceTailors[0],balanceFirstSetup.Version,null,null,null,balanceCategory,30,true,ct);
+var reassignmentStandardCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(balanceProduct1,1,null,null,balancePrice1,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var balanceKey=Guid.NewGuid();
+var standardQuote=await pos.BookWalkInAsync(actor,balanceKey,gccIds["KW"],reassignmentStandardCart,ct,preview:true);
+Check(standardQuote.LineDates!.Single().TailorId==balanceTailors[0],"Reassignment fixture uses first tailor override");
+var standardOrder=await pos.BookWalkInAsync(actor,balanceKey,gccIds["KW"],reassignmentStandardCart,ct,confirmedQuote:standardQuote.Quote);
+var standardJob=(await jobs.ReadAsync(actor,null,null,ct,search:standardOrder.InvoiceNumber)).Rows.Single();
+await jobs.ReassignAsync(actor,standardJob.Id,standardJob.Version,balanceTailors[1],"CI product standard fallback",ct);
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT RequiredWorkMinutes FROM dbo.OrderItems WHERE OrderItemId=@item",db);
+    cmd.Parameters.AddWithValue("@item",standardJob.Id);
+    Check((int)(await cmd.ExecuteScalarAsync(ct))! ==60,"Reassignment without target override uses product standard minutes");
+}
+var standardRow=(await pos.OrderRegisterAsync(actor,standardOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+await pos.CancelUnpaidOrderAsync(actor,standardRow.Id,standardRow.Version,"CI release balance fixture",ct);
+
 // Dedicated last order for the four management actions in the real browser.
 var browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:false);
@@ -1304,20 +1344,3 @@ Check((await pos.OrderRegisterAsync(actor,null,null,null,null,null,ct)).Rows.Fir
 Console.WriteLine("V2 BROWSER MANAGEMENT FIXTURE READY");
 
 
- // Isolated two-tailor tie: preview must spread same-finish lines instead of always picking lowest ID.
-var balanceCategory=await category.SaveAsync(actor,new(null,null,"CI Balance","فئة التوازن",0,true,[]),ct);
-var balanceProduct1=await product.SaveAsync(actor,draft with {CategoryId=balanceCategory,Code="CI-BALANCE-1",Name="Balance first",NameAr="توازن أول",Type=2,ProductionMinutes=60,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
-var balanceProduct2=await product.SaveAsync(actor,draft with {CategoryId=balanceCategory,Code="CI-BALANCE-2",Name="Balance second",NameAr="توازن ثان",Type=2,ProductionMinutes=60,RequireSize=false,RequireColour=false,Sizes=[],Colours=[],Measurements=[],Chart=[]},[],ct);
-var balanceTailors=new List<int>();
-foreach(var n in new[]{1,2})
-{
-    var tid=await users.SaveUserAsync(actor,null,null,"CI-BAL-T"+n,"ci-balance-tailor-"+n,"Balance tailor "+n,"خياط التوازن "+n,null,password,FreshRole.Tailor,true,FreshAuthorization.TailorCeiling,FreshPermission.None,ct);
-    var setup=(await pos.TailorMasterAsync(actor,0,tid,null,null,null,null,null,null,null,ct))!.Selected!;
-    await pos.TailorMasterAsync(actor,3,tid,setup.Version,480,0,"",null,null,null,ct,skills:[new(){CategoryId=balanceCategory,Active=true}]);
-    balanceTailors.Add(tid);
-}
-var balancePrice1=(await product.GetAsync(actor,balanceProduct1,ct))!.Price;
-var balancePrice2=(await product.GetAsync(actor,balanceProduct2,ct))!.Price;
-var balanceCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(balanceProduct1,1,null,null,balancePrice1,[]),new FreshBookingLine(balanceProduct2,1,null,null,balancePrice2,[])},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-var balanceQuote=await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],balanceCart,ct,preview:true);
-Check(balanceQuote.LineDates!.Length==2&&balanceQuote.LineDates[0].TailorId==balanceTailors[0]&&balanceQuote.LineDates[1].TailorId==balanceTailors[1],"Same finish day balances prior cart workload across eligible tailors");
