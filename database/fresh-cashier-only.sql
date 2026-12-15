@@ -2557,6 +2557,46 @@ END;';
  SELECT UserId,Name,COALESCE(NameAr,Name) FROM dbo.Users WHERE Role=5 ORDER BY Name,UserId;
  END;';
  GRANT EXECUTE ON dbo.FreshJobProfitabilityReport TO ibdaa_runtime_guard;
+ -- Type 9 reserves a rejected POS key permanently, without an order or financial entry.
+ IF EXISTS(SELECT 1 FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.TransactionRequests') AND name=N'CK_Requests_Type' AND definition NOT LIKE N'%9%')
+ BEGIN
+  ALTER TABLE dbo.TransactionRequests DROP CONSTRAINT CK_Requests_Type;
+  ALTER TABLE dbo.TransactionRequests WITH CHECK ADD CONSTRAINT CK_Requests_Type CHECK(RequestType BETWEEN 1 AND 9);
+ END;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSealPosRequest
+ @actor int,@version int,@approver int,@approverVersion int,@key uniqueidentifier,@kind tinyint
+ AS
+ BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR @key IS NULL OR @kind IS NULL OR @kind NOT IN(1,2)
+ OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1
+ AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())
+ AND ((@kind=1 AND (PermissionMask&14)=14) OR (@kind=2 AND (PermissionMask&34)=34)))
+ OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@approver AND AuthVersion=@approverVersion AND Role IN(1,2) AND IsActive=1
+ AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&4194305)=4194305)
+ THROW 52601,''Recovery approval permission required'',1;
+ DECLARE @request bigint,@storedActor int,@storedType tinyint,@storedHash binary(32),
+ @fingerprint binary(32)=HASHBYTES(''SHA2_256'',CONVERT(binary(1),@kind));
+ -- Same unique key/range lock used by booking and collection. A committed
+ -- request wins; a sealed request rejects any later submission of this key.
+ SELECT @request=RequestId,@storedActor=UserId,@storedType=RequestType,@storedHash=Fingerprint
+ FROM dbo.TransactionRequests WITH(UPDLOCK,HOLDLOCK) WHERE RequestKey=@key;
+ IF @request IS NOT NULL
+ BEGIN
+  IF @storedActor<>@actor OR @storedType<>9 OR @storedHash<>@fingerprint
+   THROW 52603,''Request already exists; check saved result'',1;
+  RETURN;
+ END;
+ INSERT dbo.TransactionRequests(RequestKey,RequestType,UserId,Fingerprint)
+ VALUES(@key,9,@actor,@fingerprint);
+ SET @request=CONVERT(bigint,SCOPE_IDENTITY());
+ INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson)
+ VALUES(@approver,207,29,@request,N''POS.UnconfirmedRequestSealed'',
+ (SELECT @actor AS operatorId,@key AS requestKey,@kind AS requestKind FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
+ END;';
+ GRANT EXECUTE ON dbo.FreshSealPosRequest TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY

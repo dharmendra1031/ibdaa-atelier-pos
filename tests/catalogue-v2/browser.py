@@ -1045,6 +1045,31 @@ with sync_playwright() as pw:
     assert restored=={"allowed":True,"matched":True,"cleared":True},restored
     expect(recovery).not_to_be_visible()
     print("PASS: SIMPLE-08C storage failure blocks new booking/payment before submission")
+    # Missing result cannot be dismissed locally. A rejected approval leaves the key intact.
+    unresolved_key=cashier_tab.evaluate("""async ()=>{
+      const key=crypto.randomUUID();
+      if(!await window.atelierRecovery.begin(1,key))throw Error("Claim failed");
+      window.atelierRecovery.unknown(1,key);return key;
+    }""")
+    recovery.locator("[data-recovery-check]").click()
+    expect(recovery.locator("[data-recovery-dismiss]")).to_be_visible()
+    recovery.locator("[data-recovery-dismiss]").click()
+    approval=recovery.locator("[data-recovery-approval]")
+    expect(approval).to_be_visible()
+    assert cashier_tab.evaluate("(k)=>JSON.parse(localStorage.getItem(k)).key",storage_key)==unresolved_key
+    approval.locator('[name="approverName"]').fill("ci-cashier")
+    approval.locator('[name="password"]').fill(password)
+    approval.locator('[name="reviewed"]').check()
+    approval.locator('button[type="submit"]').click()
+    expect(recovery.locator("[data-recovery-message]")).to_contain_text("Authorized owner or admin approval required")
+    assert cashier_tab.evaluate("(k)=>JSON.parse(localStorage.getItem(k)).key",storage_key)==unresolved_key
+    approval.locator('[name="approverName"]').fill("catalogue-owner")
+    approval.locator('[name="password"]').fill(password)
+    with cashier_tab.expect_navigation(wait_until="domcontentloaded"):
+        approval.locator('button[type="submit"]').click()
+    expect(recovery).not_to_be_visible()
+    assert cashier_tab.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
+    print("PASS: SIMPLE-08C4 missing result requires authorized approval and server seal before marker clears")
     # A different tab must see the same opaque key and refuse another transaction.
     first_key=cashier_tab.evaluate("""async ()=>{
       const key=crypto.randomUUID();

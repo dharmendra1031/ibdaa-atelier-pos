@@ -80,7 +80,15 @@
                             <p class="mb-2" data-recovery-message role="status"></p>
                             <button type="button" class="btn btn-primary" data-recovery-check>@(isArabic?"تحقق من الحفظ":"Check saved result")</button>
                             <button type="button" class="btn btn-success" data-recovery-open hidden>@(isArabic?"متابعة":"Continue")</button>
-                            <button type="button" class="btn btn-outline-secondary" data-recovery-dismiss hidden>@(isArabic?"راجعت السجل مع المسؤول — ابدأ من جديد":"Reviewed with manager — start over")</button>
+                            <button type="button" class="btn btn-outline-secondary" data-recovery-dismiss hidden>@(isArabic?"مراجعة المسؤول":"Manager approval")</button>
+                            <form method="post" action="@Url.Action("ResolveTransactionRecovery","Pos")" data-recovery-approval hidden class="mt-2">
+                                @Html.AntiForgeryToken()
+                                <p class="small">@(isArabic?"تحقق من النقد ومرجع الدفع الخارجي قبل إغلاق الطلب السابق. لا يعيد هذا الإجراء الأموال.":"Reconcile cash and external payment references first. This closes the old request; it does not refund money.")</p>
+                                <label class="form-label">@(isArabic?"اسم المستخدم للمسؤول":"Owner / Admin username")<input class="form-control" name="approverName" maxlength="60" autocomplete="off" required /></label>
+                                <label class="form-label">@(isArabic?"كلمة المرور":"Password")<input class="form-control" name="password" type="password" maxlength="256" autocomplete="current-password" required /></label>
+                                <label class="form-check mb-2"><input class="form-check-input" type="checkbox" name="reviewed" value="true" required /> <span>@(isArabic?"تمت مراجعة السجل وتسوية النقد والمدفوعات الخارجية":"I checked the records and reconciled cash and external payments.")</span></label>
+                                <button class="btn btn-danger" type="submit">@(isArabic?"إغلاق الطلب السابق بأمان":"Close old request safely")</button>
+                            </form>
                         </section>
                     }
                     @RenderBody()

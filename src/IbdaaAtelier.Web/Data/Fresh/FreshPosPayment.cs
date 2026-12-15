@@ -44,6 +44,31 @@ public sealed partial class FreshProductService
         catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
     }
 
+    public static bool CanApprovePosRecovery(FreshAuthIdentity actor)=>
+        (actor.Role is FreshRole.Owner or FreshRole.Admin)&&
+        FreshAuthorization.Can(actor,FreshPermission.ViewAllOrders)&&FreshAuthorization.Can(actor,FreshPermission.ApproveRefund);
+
+    public async Task SealPosRequestAsync(FreshAuthIdentity actor,FreshAuthIdentity approver,Guid key,byte kind,CancellationToken ct)
+    {
+        if(key==Guid.Empty||kind is <1 or >2)throw new ArgumentException("Invalid recovery request.");
+        if(!CanApprovePosRecovery(approver)||(kind==1?(!CanBook(actor)||!FreshCustomerService.CanRead(actor)):!CanCollect(actor)))
+            throw new UnauthorizedAccessException();
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshSealPosRequest",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            Id(cmd,"@approver",approver.UserId);Id(cmd,"@approverVersion",approver.AuthVersion);
+            cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
+            cmd.Parameters.Add("@kind",SqlDbType.TinyInt).Value=kind;
+            await cmd.ExecuteNonQueryAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
+        catch(SqlException ex) when(ex.Number is 52603 or 1205){throw new FreshBookingConflictException();}
+    }
+
     public static bool CanHandover(FreshAuthIdentity actor)=>CanCollect(actor)&&FreshAuthorization.Can(actor,FreshPermission.ShopHandover);
     public async Task<string> HandoverAsync(FreshAuthIdentity actor,long order,CancellationToken ct)
     {

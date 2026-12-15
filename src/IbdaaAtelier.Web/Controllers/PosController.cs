@@ -331,6 +331,21 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 
+    [HttpPost("/pos/transaction-recovery/resolve"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResolveTransactionRecovery(Guid key,byte kind,string? approverName,string? password,bool reviewed,
+        [FromServices] FreshAuthenticationService auth,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||(kind==1?(!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor)):!FreshProductService.CanCollect(actor)))return StatusCode(403);
+        if(!ModelState.IsValid||key==Guid.Empty||kind is <1 or >2||!reviewed||
+            string.IsNullOrWhiteSpace(approverName)||approverName.Length>60||string.IsNullOrEmpty(password)||password.Length>256)return BadRequest();
+        var approver=await auth.AuthenticateAsync(approverName,password,ct);
+        if(approver is null||!FreshProductService.CanApprovePosRecovery(approver))return StatusCode(403);
+        try{await products.SealPosRequestAsync(actor,approver,key,kind,ct);return Json(new{sealedRequest=true});}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshBookingConflictException){return Conflict();}
+    }
+
     [HttpPost("/payments/collect"),ValidateAntiForgeryToken]
     public async Task<IActionResult> Collect(Guid requestKey,long orderId,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
     {
