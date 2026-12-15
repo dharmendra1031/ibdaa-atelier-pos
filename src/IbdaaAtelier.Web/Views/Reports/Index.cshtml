@@ -10,6 +10,7 @@
 <section class="card p-3" data-report="order-followup">
     <h1 class="h3">@ViewData["Title"]</h1>
     <h2 class="h5">@T("Order Follow-up","متابعة الطلبات")</h2>
+    @if(FreshHttpSession.Read(User) is { } reportActor && FreshProductService.CanViewJobProfitability(reportActor)){<a asp-action="Profitability" class="btn btn-outline-primary mb-3">@T("Job Profitability","ربحية الأعمال")</a>}
     <form data-report-filter method="get" asp-action="Index" class="fresh-register-filter">
         <label>@T("Created from","من تاريخ الإنشاء")<input class="form-control" type="date" name="from" value="@Date(Model.From)" required/></label>
         <label>@T("Created to","إلى تاريخ الإنشاء")<input class="form-control" type="date" name="to" value="@Date(Model.To)" required/></label>

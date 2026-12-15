@@ -1,0 +1,46 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshJobProfitabilityPage
+@using System.Globalization
+@using IbdaaAtelier.Web.Data.Fresh
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    string Date(DateTime d)=>d.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+    string Money(decimal? v)=>v?.ToString("0.000",CultureInfo.InvariantCulture)??"—";
+    ViewData["Title"]=T("Job Profitability","ربحية الأعمال");
+}
+<section class="card p-3" data-report="job-profitability">
+<h1 class="h3">@ViewData["Title"]</h1>
+@if(FreshHttpSession.Read(User) is { } reportActor && FreshProductService.CanViewOrderFollowup(reportActor)){<a asp-action="Index">@T("Order Follow-up","متابعة الطلبات")</a>}
+<form method="get" asp-action="Profitability" class="fresh-register-filter">
+<label>@T("Created from","من تاريخ الإنشاء")<input class="form-control" type="date" name="from" value="@Date(Model.From)" required/></label>
+<label>@T("Created to","إلى تاريخ الإنشاء")<input class="form-control" type="date" name="to" value="@Date(Model.To)" required/></label>
+<label>@T("Tailor","الخياط")<select class="form-select" name="tailor"><option value="">@T("All","الكل")</option>
+@foreach(var t in Model.Tailors){<option value="@t.Id" selected="@(Model.Tailor==t.Id)">@(ar?t.NameAr:t.Name)</option>}</select></label>
+<label>@T("Type","النوع")<select class="form-select" name="kind"><option value="">@T("All","الكل")</option>
+@foreach(byte k in new byte[]{2,3}){<option value="@k" selected="@(Model.Kind==k)">@FreshJobProfitabilityPage.KindLabel(k,ar)</option>}</select></label>
+<label>@T("Product or invoice","المنتج أو الفاتورة")<input class="form-control" name="search" maxlength="120" value="@Model.Search"/></label>
+<label>@T("Costing status","حالة التكلفة")<select class="form-select" name="costing"><option value="">@T("All","الكل")</option>
+<option value="1" selected="@(Model.Costing==1)">@T("Recorded","مسجلة")</option><option value="2" selected="@(Model.Costing==2)">@T("Pending","قيد التسجيل")</option></select></label>
+<button class="btn btn-primary" type="submit">@T("Search","بحث")</button><a asp-action="Profitability" class="btn btn-outline-secondary">@T("Reset","مسح")</a>
+</form>
+<p class="small text-secondary">@T("KWD · Kuwait creation dates · Gross item values before discounts, shipping, refunds and overhead. Cancelled orders excluded. Recorded costs may change; this is not net profit.","د.ك · تواريخ الإنشاء بتوقيت الكويت · إجمالي البنود قبل الخصومات والشحن والتسويات والمصاريف العامة. الطلبات الملغاة مستبعدة. التكاليف قابلة للتغيير وليست صافي الربح.")</p>
+@if(Model.Truncated){<p class="alert alert-warning">@T("More than 1,000 jobs. Narrow the filters for complete totals and export.","أكثر من ألف عمل. ضيق الفلاتر للحصول على الإجماليات والتصدير.")</p>}
+else{
+<div class="row g-2 mb-3">
+<div class="col-sm-6 col-lg-3"><div class="border rounded p-2"><small>@T("Gross item revenue","إجمالي إيراد البنود")</small><div class="h5" dir="ltr">@Money(Model.GrossRevenue)</div></div></div>
+<div class="col-sm-6 col-lg-3"><div class="border rounded p-2"><small>@T("Revenue with both costs","إيراد بتكاليف مسجلة")</small><div class="h5" dir="ltr">@Money(Model.RecordedRevenue)</div></div></div>
+<div class="col-sm-6 col-lg-3"><div class="border rounded p-2"><small>@T("Paired direct costs","التكاليف المباشرة المسجلة")</small><div class="h5" dir="ltr">@Money(Model.RecordedDirectCost)</div></div></div>
+<div class="col-sm-6 col-lg-3"><div class="border rounded p-2"><small>@T("Recorded direct balance","الرصيد المباشر المسجل")</small><div class="h5" dir="ltr">@(Model.RecordedCount==0?"—":Money(Model.RecordedBalance))</div></div></div>
+</div>
+<p>@T("Recorded jobs","الأعمال المسجلة"): @Model.RecordedCount · @T("Pending jobs","الأعمال المعلقة"): @Model.PendingCount</p>
+<div class="d-flex gap-2 mb-3">
+@foreach(var format in new[]{"pdf","xlsx"}){<a class="btn btn-outline-primary" asp-action="Profitability" asp-route-from="@Date(Model.From)" asp-route-to="@Date(Model.To)" asp-route-tailor="@Model.Tailor" asp-route-kind="@Model.Kind" asp-route-search="@Model.Search" asp-route-costing="@Model.Costing" asp-route-export="@format">@(format=="pdf"?"PDF":"Excel")</a>}
+</div>}
+<div class="table-responsive"><table class="table table-hover table-sm align-middle">
+<thead><tr><th>@T("Job","العمل")</th><th>@T("Product","المنتج")</th><th>@T("Type","النوع")</th><th>@T("Tailor","الخياط")</th><th>@T("Revenue","الإيراد")</th><th>@T("Material","المواد")</th><th>@T("Labour","العمل")</th><th>@T("Balance","الرصيد")</th><th>@T("Costing","التكلفة")</th></tr></thead>
+<tbody>@foreach(var r in Model.Rows){<tr data-profitability-job="@r.Id">
+<td><a asp-controller="JobCards" asp-action="Card" asp-route-id="@r.Id" dir="ltr">@r.Invoice / @r.Id</a></td><td>@(ar?r.ProductAr:r.Product)</td><td>@FreshJobProfitabilityPage.KindLabel(r.Kind,ar)</td><td>@(ar?r.TailorAr:r.Tailor)</td>
+<td dir="ltr">@Money(r.Costs.Revenue)</td><td dir="ltr">@Money(r.Costs.MaterialCost)</td><td dir="ltr">@Money(r.Costs.LabourCost)</td><td dir="ltr" class="@(r.Costs.RecordedDirectBalance<0?"text-danger fw-semibold":"")">@Money(r.Costs.RecordedDirectBalance)</td><td>@FreshJobProfitabilityPage.StatusLabel(r.Costs,ar)</td>
+</tr>}</tbody></table></div>
+@if(Model.Rows.Count==0){<p role="status">@T("No matching jobs.","لا توجد أعمال مطابقة.")</p>}
+</section>

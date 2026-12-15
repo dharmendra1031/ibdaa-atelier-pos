@@ -32,4 +32,25 @@ public sealed class ReportsController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }
+    [HttpGet("/reports/job-profitability")]
+    public async Task<IActionResult> Profitability(DateTime? from,DateTime? to,int? tailor,byte? kind,string? search,byte? costing,
+        CancellationToken ct,string? export=null)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanViewJobProfitability(actor))return StatusCode(403);
+        if(!ModelState.IsValid||export is not (null or "pdf" or "xlsx"))return BadRequest();
+        try
+        {
+            var report=await products.JobProfitabilityAsync(actor,from,to,tailor,kind,search,costing,ct);
+            if(export is null)return View(report);
+            if(report.Truncated)return BadRequest("Narrow the filters to export all matching jobs.");
+            var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+            var bytes=OperationalReportService.RenderJobProfitability(report,ar,export=="pdf"?"PDF":"EXCELOPENXML",
+                HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>().ContentRootPath);
+            return File(bytes,export=="pdf"?"application/pdf":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                $"JobProfitability-{report.From:yyyyMMdd}-{report.To:yyyyMMdd}.{export}");
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(ArgumentException){return BadRequest();}
+    }
 }

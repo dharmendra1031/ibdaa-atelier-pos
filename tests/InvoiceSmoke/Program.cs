@@ -239,3 +239,34 @@ foreach(var arabic in new[]{false,true})
     }
     Console.WriteLine("ORDER FOLLOW-UP PDF AND EXCEL PASS: "+label);
 }
+
+using(var compiledProfit=new JobProfitabilityDataSet())
+using(var designProfit=new System.Data.DataSet())
+{
+    designProfit.ReadXmlSchema(Path.Combine(root,"DataSets","JobProfitabilityDataSet.xsd"));
+    foreach(System.Data.DataTable expected in designProfit.Tables)
+    {
+        var actual=compiledProfit.Tables[expected.TableName]??throw new Exception("Missing profitability table.");
+        if(expected.Columns.Count!=actual.Columns.Count)throw new Exception("Profitability schema column count mismatch.");
+        foreach(System.Data.DataColumn e in expected.Columns)
+        {
+            var actualColumn=actual.Columns[e.ColumnName]??throw new Exception("Missing profitability field.");
+            if(e.DataType!=actualColumn.DataType||e.AllowDBNull!=actualColumn.AllowDBNull)throw new Exception("Profitability schema mismatch: "+e.ColumnName);
+        }
+    }
+    var pendingProfit=compiledProfit.ReportRows.AddReportRowsRow("CI-1","Garment","Tailoring","Tailor",25m,null,4m,null,"Pending");
+    if(pendingProfit.Material is not null||pendingProfit.Balance is not null)throw new Exception("Pending costs lost.");
+}
+var profitFixture=new FreshJobProfitabilityPage(created.Date,created.Date,null,null,null,null,Array.Empty<FreshReportTailor>(),
+    new[]{new FreshJobProfitabilityRow(1,"IBD-S-00101","Test garment","قطعة تجريبية",2,"Tailor","خياط",new FreshJobFinancialSummary(25m,4m,0m,true)),
+          new FreshJobProfitabilityRow(2,"IBD-S-00102","Alteration","تعديل",3,"Tailor","خياط",new FreshJobFinancialSummary(10m,4m,null))},false);
+foreach(var arabic in new[]{false,true})
+{
+    var contentRoot=Directory.GetParent(root)!.FullName;
+    var pdfProfit=OperationalReportService.RenderJobProfitability(profitFixture,arabic,"PDF",contentRoot);
+    if(pdfProfit.Length<500||System.Text.Encoding.ASCII.GetString(pdfProfit.AsSpan(0,4))!="%PDF")throw new Exception("Profitability PDF failed.");
+    var excelProfit=OperationalReportService.RenderJobProfitability(profitFixture,arabic,"EXCELOPENXML",contentRoot);
+    using var archiveProfit=new System.IO.Compression.ZipArchive(new MemoryStream(excelProfit),System.IO.Compression.ZipArchiveMode.Read);
+    if(archiveProfit.GetEntry("xl/workbook.xml") is null)throw new Exception("Profitability Excel failed.");
+    Console.WriteLine("MAT-06B STATIC XSD / PDF / EXCEL PASS: "+(arabic?"Arabic":"English"));
+}

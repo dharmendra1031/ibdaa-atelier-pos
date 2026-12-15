@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xs:schema id="JobProfitabilityDataSet" xmlns="" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+<xs:element name="JobProfitabilityDataSet" msdata:IsDataSet="true" msdata:UseCurrentLocale="false">
+<xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded">
+<xs:element name="ReportRows"><xs:complexType><xs:sequence>
+<xs:element name="Job" type="xs:string" minOccurs="1" />
+<xs:element name="Product" type="xs:string" minOccurs="1" />
+<xs:element name="Kind" type="xs:string" minOccurs="1" />
+<xs:element name="Tailor" type="xs:string" minOccurs="1" />
+<xs:element name="Revenue" type="xs:decimal" minOccurs="1" />
+<xs:element name="Material" type="xs:decimal" minOccurs="0" />
+<xs:element name="Labour" type="xs:decimal" minOccurs="0" />
+<xs:element name="Balance" type="xs:decimal" minOccurs="0" />
+<xs:element name="Status" type="xs:string" minOccurs="1" />
+</xs:sequence></xs:complexType></xs:element>
+<xs:element name="ReportMeta"><xs:complexType><xs:sequence><xs:element name="Period" type="xs:string" minOccurs="1"/></xs:sequence></xs:complexType></xs:element>
+</xs:choice></xs:complexType></xs:element></xs:schema>

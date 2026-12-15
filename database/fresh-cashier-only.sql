@@ -2445,6 +2445,29 @@ END;';
  DENY SELECT ON dbo.FreshSupplierInvoiceBalance TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSupplierPaymentRegister TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveSupplierPayment TO ibdaa_runtime_guard;
+ -- Owner-only job costing report; same booked line and signed material ledger as the job card.
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshJobProfitabilityReport
+ @actor int,@version int,@from date,@to date,@tailor int=NULL,@kind tinyint=NULL,@search nvarchar(120)=NULL,@costing tinyint=NULL
+ AS
+ BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131073)=131073 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53921,''Report permission required'',1;
+ IF @from IS NULL OR @to IS NULL OR @from<''19000101'' OR @to>''99981231'' OR @from>@to OR DATEDIFF(day,@from,@to)>365 OR @tailor<=0 OR @kind NOT IN(2,3) OR @costing NOT IN(1,2) THROW 53922,''Invalid report filters'',1;
+ DECLARE @start datetime2(0)=DATEADD(hour,-3,CONVERT(datetime2(0),@from)),@end datetime2(0)=DATEADD(hour,-3,DATEADD(day,1,CONVERT(datetime2(0),@to)));
+ SELECT TOP(1001) i.OrderItemId,o.InvoiceNumber,i.ProductName,i.ProductNameAr,i.ProductType,
+ COALESCE(u.Name,N''''),COALESCE(u.NameAr,u.Name,N''''),i.LineTotal,i.RecordedLabourCost,c.MaterialCost,i.NoMaterialConfirmed
+ FROM dbo.Orders o JOIN dbo.OrderItems i ON i.OrderId=o.OrderId LEFT JOIN dbo.Users u ON u.UserId=i.AssignedTailorId
+ OUTER APPLY(SELECT CONVERT(decimal(28,3),SUM(m.CostKwd)) AS LedgerCost FROM dbo.MaterialUsage m WHERE m.OrderItemId=i.OrderItemId) a
+ CROSS APPLY(SELECT COALESCE(a.LedgerCost,CASE WHEN i.NoMaterialConfirmed=1 THEN CONVERT(decimal(28,3),0) END) AS MaterialCost) c
+ WHERE o.OrderStatus BETWEEN 1 AND 6 AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL
+ AND o.CreatedAtUtc>=@start AND o.CreatedAtUtc<@end
+ AND (@tailor IS NULL OR i.AssignedTailorId=@tailor) AND (@kind IS NULL OR i.ProductType=@kind)
+ AND (@search IS NULL OR CHARINDEX(@search,i.ProductName)>0 OR CHARINDEX(@search,i.ProductNameAr)>0 OR CHARINDEX(@search,i.ProductCode)>0 OR CHARINDEX(@search,o.InvoiceNumber)>0)
+ AND (@costing IS NULL OR (@costing=1 AND i.RecordedLabourCost IS NOT NULL AND c.MaterialCost IS NOT NULL) OR (@costing=2 AND (i.RecordedLabourCost IS NULL OR c.MaterialCost IS NULL)))
+ ORDER BY o.CreatedAtUtc DESC,o.OrderId DESC,i.OrderItemId;
+ SELECT UserId,Name,COALESCE(NameAr,Name) FROM dbo.Users WHERE Role=5 ORDER BY Name,UserId;
+ END;';
+ GRANT EXECUTE ON dbo.FreshJobProfitabilityReport TO ibdaa_runtime_guard;
  COMMIT TRANSACTION;
  PRINT 'CASHIER-ONLY SCHEMA PASS: orders, cash register, payment and shop settings use authenticated users.';
 END TRY
