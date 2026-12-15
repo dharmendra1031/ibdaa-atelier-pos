@@ -476,7 +476,13 @@ await product.SaveAsync(actor,inlineAfter with {Name=inlineOriginal.Name},[],ct,
 Check((await purchaseSvc.RequirementsAsync(actor,simpleTailoring,ct)).Rows.Count==0,"MAT-01B empty inline mapping clears rows");
 var bookingKey=Guid.NewGuid();
 var deliveryQuote=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,preview:true);
+Check(await pos.RecoverTransactionAsync(actor,bookingKey,1,ct)==null,"SIMPLE-08 preview is not a committed order");
 var booking=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote);
+Check((await pos.RecoverTransactionAsync(actor,bookingKey,1,ct))?.OrderId==booking.Id,"SIMPLE-08 recover committed booking by original key");
+Check(await pos.RecoverTransactionAsync(cashier,bookingKey,1,ct)==null,"SIMPLE-08 another cashier cannot recover owner request");
+Check(await pos.RecoverTransactionAsync(actor,bookingKey,2,ct)==null,"SIMPLE-08 wrong transaction kind returns no result");
+await Reject<UnauthorizedAccessException>(()=>pos.RecoverTransactionAsync(currentTailor,bookingKey,1,ct),"SIMPLE-08 tailor recovery denied");
+await Reject<UnauthorizedAccessException>(()=>pos.RecoverTransactionAsync(actor with {AuthVersion=actor.AuthVersion+1},bookingKey,1,ct),"SIMPLE-08 stale identity denied");
 Check(booking.Id>0&&booking.GrandTotal==tailoringProduct.Price&&booking.InvoiceNumber.StartsWith("IBD-S-"),"V2 actual confirmed shop order");
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==15m,"Tailoring booking does not deduct or reserve materials");
 Check((await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote)).Replayed,"V2 booking retry does not create another order");
@@ -488,6 +494,9 @@ Check(payment?.Outstanding==booking.GrandTotal,"V2 payment search reads outstand
 var payKey=Guid.NewGuid();
 var collected=await pos.CollectAsync(actor,payKey,booking.Id,booking.GrandTotal,2,null,"CI-V2-KNET",ct);
 Check(collected.Outstanding==0m,"V2 actual payment posted");
+Check((await pos.RecoverTransactionAsync(actor,payKey,2,ct))?.Invoice==booking.InvoiceNumber,"SIMPLE-08 recover committed payment by original key");
+Check(await pos.RecoverTransactionAsync(cashier,payKey,2,ct)==null,"SIMPLE-08 another cashier cannot recover owner payment");
+Check(await pos.RecoverTransactionAsync(actor,Guid.NewGuid(),2,ct)==null,"SIMPLE-08 unknown key is not a committed payment");
 Check((await pos.CollectAsync(actor,payKey,booking.Id,booking.GrandTotal,2,null,"CI-V2-KNET",ct)).Replayed,"V2 duplicate payment retry");
 var receipt=await pos.ReceiptAsync(actor,booking.Id,ct);
 Check(receipt?.Invoice==booking.InvoiceNumber&&receipt.Received==booking.GrandTotal&&receipt.Lines.Count==1,"V2 actual invoice source reads saved order and payment");

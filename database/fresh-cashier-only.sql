@@ -1510,6 +1510,30 @@ END;';
  GRANT EXECUTE ON dbo.FreshOrderFollowupReport TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshOrderRegister TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshCancelUnpaidOrder TO ibdaa_runtime_guard;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshTransactionRecovery
+ @actor int,@version int,@key uniqueidentifier,@kind tinyint
+AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR @key IS NULL OR @kind IS NULL OR @kind NOT IN(1,2)
+ OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1
+ AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())
+ AND ((@kind=1 AND (PermissionMask&14)=14) OR (@kind=2 AND (PermissionMask&34)=34)))
+ THROW 52601,''Recovery permission required'',1;
+ DECLARE @request bigint;
+ SELECT @request=RequestId FROM dbo.TransactionRequests WITH(HOLDLOCK)
+ WHERE RequestKey=@key AND UserId=@actor AND RequestType=@kind;
+ IF @kind=1
+  SELECT o.OrderId,o.InvoiceNumber FROM dbo.Orders o
+  WHERE o.CreationRequestId=@request AND o.CashierId=@actor;
+ ELSE
+  SELECT o.OrderId,o.InvoiceNumber FROM dbo.FinancialTransactions f
+  JOIN dbo.Orders o ON o.OrderId=f.OrderId
+  WHERE f.RequestId=@request AND f.LineNo=1 AND f.TransactionType=1
+  AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
+END;';
+ GRANT EXECUTE ON dbo.FreshTransactionRecovery TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPaymentOrder TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShopHandover TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShipmentPage TO ibdaa_runtime_guard;

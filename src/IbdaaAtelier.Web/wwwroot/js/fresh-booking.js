@@ -21,7 +21,7 @@
    const data=await r.json().catch(()=>null);
    throw Error(data?.error==='measurement-choices'?t('Product measurement choices are invalid. Review Product Master.','خيارات قياسات المنتج غير صالحة. راجع بيانات المنتج.'):t('Product details are invalid. Review Product Master.','بيانات المنتج غير صالحة. راجع بيانات المنتج.'));
   }
-  if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Unable to load product details (HTTP '+r.status+'). Check the server log.','تعذر تحميل بيانات المنتج (HTTP '+r.status+'). راجع سجل الخادم.'));
+  if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error(t('Unable to load product details. Try again or ask the administrator.','تعذر تحميل بيانات المنتج. أعد المحاولة أو راجع المسؤول.'));
   return await r.json();
   }catch(e){if(controller.signal.aborted)throw Error(t('Request timed out. Retry.','انتهت مهلة الطلب. أعد المحاولة.'));throw e;}
   finally{clearTimeout(timeout);}
@@ -1021,29 +1021,34 @@
     }
    }
   }
+  const key=String(frozenBooking.get('requestKey')),retry=uncertain;
+  if(window.atelierRecovery&&!window.atelierRecovery.begin(1,key)){frozenBooking=null;message(t('Check the previous transaction before saving this order. Close this window to check.','تحقق من العملية السابقة قبل حفظ هذا الطلب. أغلق النافذة للتحقق.'));return;}
   reserveReceiptTab();busy=true;uncertain=true;customer.disabled=true;quoteVersion++;clearTimeout(quoteTimer);quoteAbort?.abort();drawCart();
   for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=true;
   el('quote-result').textContent=t('Saving order and payment…','جار حفظ الطلب والدفع…');
+  const submitAbort=new AbortController(),submitTimeout=setTimeout(()=>submitAbort.abort(),60000);
   try{
-   const response=await fetch(e.target.action,{method:'POST',body:frozenBooking,credentials:'same-origin'});
+   const response=await fetch(e.target.action,{method:'POST',body:frozenBooking,credentials:'same-origin',signal:submitAbort.signal});
+   if(response.redirected||response.status===401||response.status===403){closeReceiptTab();window.atelierRecovery?.unknown(1,key);message(t('Sign in again with the same account. Check the saved result before making another order.','سجل الدخول بالحساب نفسه. تحقق من الحفظ قبل إنشاء طلب آخر.'));return;}
    if(!response.ok){
     closeReceiptTab();
     const detail=response.headers.get('content-type')?.includes('text/plain')?await response.text():t('Unable to confirm order. Review the request.','تعذر تأكيد الطلب. راجع الطلب.');
-    if(response.status===400||response.status===412){
+    if(!retry&&(response.status===400||response.status===412)&&response.headers.get('content-type')?.includes('text/plain')){
+     window.atelierRecovery?.complete(1,key);
      clearItemCache();clearCatalogueCache();
      uncertain=false;frozenBooking=null;customer.disabled=false;
      for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
      busy=false;deliveryFields();checkoutSync();
      if(response.status===412){el('delivery-quote-dialog').close();invalidateQuote();}
     }
-    message(detail);return;
+    if(uncertain){window.atelierRecovery?.unknown(1,key);message(t('Order result not confirmed. Retry the same order or sign in and check the saved result.','نتيجة الطلب غير مؤكدة. أعد محاولة الطلب نفسه أو سجل الدخول وتحقق من الحفظ.'));}else message(detail);return;
    }
    if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Unknown checkout result');
    bookedOrder=await response.json();
    if(!bookedOrder.invoiceNumber||!bookedOrder.id||(frozenBooking.get('paymentMethod')!=='0'&&!bookedOrder.payment?.transactionId))throw Error('Unknown checkout result');
-   finishBooking();
-  }catch{closeReceiptTab();message(t('Connection interrupted. Confirm again to retry the same order and payment.','انقطع الاتصال. أكد مجدداً لإعادة نفس الطلب والدفع.'));}
-  finally{busy=false;drawCart();if(!cart.length&&!customer.value&&!uncertain)channel.focus();}
+   window.atelierRecovery?.complete(1,key);finishBooking();
+  }catch{closeReceiptTab();window.atelierRecovery?.unknown(1,key);message(t('Connection interrupted. Confirm again to retry the same order and payment.','انقطع الاتصال. أكد مجدداً لإعادة نفس الطلب والدفع.'));}
+  finally{clearTimeout(submitTimeout);busy=false;drawCart();if(!cart.length&&!customer.value&&!uncertain)channel.focus();}
  };
  window.addEventListener('beforeunload',e=>{if(uncertain||(!completed&&(cart.length||itemDialog.open))){e.preventDefault();e.returnValue='';}});
  drawCart();initialiseCatalogue();channel.focus();

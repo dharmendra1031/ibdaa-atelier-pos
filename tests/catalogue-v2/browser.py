@@ -946,6 +946,7 @@ with sync_playwright() as pw:
     check_dialog_actions(cashier_tab, "#delivery-quote-dialog", ["#close-delivery-quote", "#book-submit"])
     expect(cashier_tab.locator("#book-submit")).to_be_enabled()
     print("PASS: split-payment confirmation actions remain within desktop and mobile viewports")
+    booking_key=cashier_tab.locator('#book-form input[name="requestKey"]').input_value()
     separate_collections=[]
     cashier_tab.on("request", lambda r: separate_collections.append(r.url) if "/payments/collect" in r.url else None)
     # Observe actual browser navigation; the separate Windows CI verifies RDLC rendering.
@@ -973,6 +974,22 @@ with sync_playwright() as pw:
     expect(guided).to_have_attribute("data-next-step","source")
     print("PASS: SIMPLE-02 same POS guided source, customer, product, measurements, payment and next order")
     print("PASS: real Cashier POS single confirmation, saved payment, no extra popup, separate invoice request and unchanged POS route")
+    # Recreate only the opaque interrupted-request marker, not the financial payload.
+    recovery=cashier_tab.locator("[data-transaction-recovery]")
+    actor_id=recovery.get_attribute("data-actor")
+    storage_key="ibdaa:pending:v1:"+actor_id
+    assert cashier_tab.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
+    cashier_tab.evaluate("([k,key])=>sessionStorage.setItem(k,JSON.stringify({kind:1,key}))",[storage_key,booking_key])
+    cashier_tab.reload()
+    expect(recovery).to_be_visible()
+    recovery.locator("[data-recovery-check]").click()
+    expect(recovery.locator("[data-recovery-message]")).to_contain_text(invoice)
+    expect(recovery.locator("[data-recovery-open]")).to_be_visible()
+    expect(recovery.locator("[data-recovery-dismiss]")).not_to_be_visible()
+    recovery.locator("[data-recovery-open]").click()
+    expect(cashier_tab.locator("[data-selected-payment-invoice]")).to_have_text(invoice)
+    assert cashier_tab.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
+    print("PASS: SIMPLE-08 restored opaque request marker, authorized committed booking lookup and no second booking")
     assert cashier_tab.goto(BASE + "/orders?search=" + invoice).status == 200
     order_row = cashier_tab.locator(f'[data-register-invoice="{invoice}"]')
     expect(order_row.locator("[data-urgent-open]")).to_have_count(0)

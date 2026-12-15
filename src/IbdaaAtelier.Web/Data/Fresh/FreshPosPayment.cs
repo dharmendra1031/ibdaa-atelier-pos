@@ -14,11 +14,35 @@ public sealed record FreshPaymentOrder(long Id,string Invoice,decimal Total,deci
 }
 public sealed record FreshCheckoutPayment(Guid Key,decimal Amount,byte Method,decimal? Tendered,string? Reference);
 public sealed record FreshPaymentResult(long TransactionId,string Invoice,decimal Total,decimal Received,decimal Outstanding,bool Replayed);
+public sealed record FreshRecoveredTransaction(long OrderId,string Invoice);
 public sealed partial class FreshProductService
 {
     public static bool CanCollect(FreshAuthIdentity actor)=>
         (actor.Role is FreshRole.Owner or FreshRole.Admin or FreshRole.Cashier)&&
         FreshAuthorization.Can(actor,FreshPermission.CollectPayment)&&FreshAuthorization.Can(actor,FreshPermission.ViewPricesPayments);
+
+    // A recovery lookup never creates or retries a financial transaction.
+    public async Task<FreshRecoveredTransaction?> RecoverTransactionAsync(FreshAuthIdentity actor,Guid key,byte kind,CancellationToken ct)
+    {
+        if(key==Guid.Empty||kind is <1 or >2)throw new ArgumentException("Invalid recovery request.");
+        if(kind==1?(!CanBook(actor)||!FreshCustomerService.CanRead(actor)):!CanCollect(actor))throw new UnauthorizedAccessException();
+        await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
+        await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        try
+        {
+            await using var cmd=new SqlCommand("dbo.FreshTransactionRecovery",conn,tx){CommandType=CommandType.StoredProcedure};
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
+            cmd.Parameters.Add("@kind",SqlDbType.TinyInt).Value=kind;
+            FreshRecoveredTransaction? result=null;
+            await using(var rd=await cmd.ExecuteReaderAsync(ct))
+            {
+                if(await rd.ReadAsync(ct))result=new(rd.GetInt64(0),rd.GetString(1));
+            }
+            await tx.CommitAsync(ct);return result;
+        }
+        catch(SqlException ex) when(ex.Number==52601){throw new UnauthorizedAccessException();}
+    }
 
     public static bool CanHandover(FreshAuthIdentity actor)=>CanCollect(actor)&&FreshAuthorization.Can(actor,FreshPermission.ShopHandover);
     public async Task<string> HandoverAsync(FreshAuthIdentity actor,long order,CancellationToken ct)

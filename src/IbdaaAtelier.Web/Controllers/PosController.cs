@@ -267,6 +267,23 @@ public sealed class PosController(FreshProductService products):Controller
         catch(InvalidOperationException ex) when(ex.Message=="Open your cash register and check available cash."){return BadRequest(ar?"افتح صندوقك النقدي وتحقق من الرصيد المتاح.":"Open your cash register and check available cash.");}
     }
 
+    [HttpGet("/pos/transaction-recovery")]
+    public async Task<IActionResult> TransactionRecovery(Guid key,byte kind,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null)return StatusCode(403);
+        if(!ModelState.IsValid||key==Guid.Empty||kind is <1 or >2)return BadRequest();
+        try
+        {
+            var result=await products.RecoverTransactionAsync(actor,key,kind,ct);
+            if(result is null)return Json(new{committed=false});
+            var url=FreshProductService.CanCollect(actor)?Url.Action(nameof(Payment),new{invoice=result.Invoice}):
+                FreshProductService.CanPrintReceipt(actor)?Url.Action(nameof(Receipt),new{id=result.OrderId}):null;
+            return Json(new{committed=true,invoice=result.Invoice,url});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
     [HttpPost("/payments/collect"),ValidateAntiForgeryToken]
     public async Task<IActionResult> Collect(Guid requestKey,long orderId,decimal amount,byte method,decimal? tendered,string? reference,CancellationToken ct)
     {

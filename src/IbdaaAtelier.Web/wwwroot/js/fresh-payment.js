@@ -2,6 +2,7 @@
  const form=document.getElementById('fresh-payment');if(!form)return;
  const amount=document.getElementById('amount'),half=document.getElementById('pay-half'),full=document.getElementById('pay-full'),change=document.getElementById('cash-change');
  const method=document.getElementById('method'),cash=document.getElementById('tendered'),ref=document.getElementById('reference'),btn=document.getElementById('collect-submit'),result=document.getElementById('payment-result');
+ const ar=document.documentElement.lang.startsWith('ar'),t=(en,a)=>ar?a:en;
  let payload=null,busy=false;
  const fils=v=>Math.round(Number(v)*1000);
  function cashChange(){const a=fils(amount.value),c=fils(cash.value);change.textContent=Number.isFinite(a)&&Number.isFinite(c)&&a>0&&c>=a?((c-a)/1000).toFixed(3)+' KWD':'—';}
@@ -10,16 +11,32 @@
  half.onclick=()=>preset(Math.max(1,Math.round(fils(amount.max)/2)));full.onclick=()=>preset(fils(amount.max));
  function sync(){const isCash=method.value==='1';cash.disabled=!isCash;cash.required=isCash;ref.disabled=isCash;ref.required=!isCash;document.getElementById('cash-input').hidden=!isCash;document.getElementById('reference-input').hidden=isCash;}
  method.onchange=sync;sync();cashChange();
- form.onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;btn.disabled=true;
- if(!payload)payload=new FormData(form);half.disabled=full.disabled=true;result.textContent=document.documentElement.lang.startsWith('ar')?'جار تسجيل الدفعة…':'Recording payment…';
+ form.onsubmit=async e=>{
+ e.preventDefault();if(busy)return;
+ const retry=payload!==null;if(!payload)payload=new FormData(form);
+ const key=String(payload.get('requestKey'));
+ if(window.atelierRecovery&&!window.atelierRecovery.begin(2,key)){payload=null;result.textContent=t('Check the previous transaction before recording another payment.','تحقق من العملية السابقة قبل تسجيل دفعة أخرى.');return;}
+ busy=true;btn.disabled=true;half.disabled=full.disabled=true;result.textContent=t('Recording payment…','جار تسجيل الدفعة…');
  for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=true;
- try{const response=await fetch(form.action,{method:'POST',body:payload,credentials:'same-origin'});
- if(!response.ok){result.textContent=await response.text();if(response.status===409||response.status===403){const reload=document.createElement('button');reload.type='button';reload.className='btn btn-outline-primary btn-sm ms-2';reload.textContent=document.documentElement.lang.startsWith('ar')?'مراجعة الطلب':'Review order';reload.onclick=()=>location.reload();result.append(reload);}if(response.status===400){payload=null;half.disabled=full.disabled=false;for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=false;sync();}return;}
- if(!response.headers.get('content-type')?.includes('application/json'))throw Error('unknown result');
- const payment=await response.json();if(!payment.transactionId)throw Error('unknown result');
- result.textContent='Payment recorded / تم تسجيل الدفعة: '+payment.transactionId;location.replace(location.href);
- }catch{result.textContent='Result unknown. Retry the same payment / أعد محاولة نفس الدفعة';}
- finally{busy=false;btn.disabled=false;}};
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),60000);
+ try{
+  const response=await fetch(form.action,{method:'POST',body:payload,credentials:'same-origin',signal:controller.signal});
+  if(response.redirected||response.status===401||response.status===403){window.atelierRecovery?.unknown(2,key);result.textContent=t('Sign in again with the same account and check the saved payment.','سجل الدخول بالحساب نفسه وتحقق من الدفعة المحفوظة.');return;}
+  if(!response.ok){
+   if(!retry&&response.status===400&&response.headers.get('content-type')?.includes('text/plain')){
+    result.textContent=await response.text();window.atelierRecovery?.complete(2,key);
+    payload=null;half.disabled=full.disabled=false;for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=false;sync();
+   }else{window.atelierRecovery?.unknown(2,key);result.textContent=t('Payment result unknown. Retry the same payment or check the saved result. Do not take money again.','نتيجة الدفعة غير مؤكدة. أعد محاولة الدفعة نفسها أو تحقق من الحفظ. لا تستلم المبلغ مجدداً.');}
+   return;
+  }
+  if(!response.headers.get('content-type')?.includes('application/json'))throw Error('unknown result');
+  const payment=await response.json();if(!payment.transactionId)throw Error('unknown result');
+  window.atelierRecovery?.complete(2,key);payload=null;
+  result.textContent=t('Payment recorded: ','تم تسجيل الدفعة: ')+payment.transactionId;location.replace(location.href);
+ }catch{window.atelierRecovery?.unknown(2,key);result.textContent=t('Connection interrupted. Retry the same payment. Do not take money again.','انقطع الاتصال. أعد محاولة الدفعة نفسها. لا تستلم المبلغ مجدداً.');}
+ finally{clearTimeout(timeout);busy=false;btn.disabled=false;}
+ };
+ window.addEventListener('beforeunload',e=>{if(payload){e.preventDefault();e.returnValue='';}});
 })();
 
 (() => {
