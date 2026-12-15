@@ -1752,11 +1752,33 @@ with sync_playwright() as pw:
     expect(page.locator("#cart-lines tr")).to_have_count(2)
     page.locator("#cart-lines tr").nth(1).get_by_role("button",name="Edit",exact=True).click()
     expect(page.locator("#alt-target-0")).to_have_value("57")
-    page.locator("#alt-target-0").fill("56")
+    schedule_requests=[]
+    def track_schedule(request):
+        if urlparse(request.url).path=="/pos/book" and request.method=="POST" and "scheduleOnly" in (request.post_data or ""):
+            schedule_requests.append(1)
+    page.on("request",track_schedule)
+    # A real alteration measurement change must still produce a fresh estimate.
+    with page.expect_response(lambda r: urlparse(r.url).path=="/pos/book" and "scheduleOnly" in (r.request.post_data or "") and r.status==200,timeout=15000):
+        page.locator("#alt-target-0").fill("56")
     expect(page.locator("#add-line")).to_be_enabled(timeout=15000)
+    before_duplicate=len(schedule_requests)
+    page.locator("#alt-target-0").dispatch_event("input")
+    page.locator("#alt-target-0").dispatch_event("input")
+    page.wait_for_timeout(400) # negative assertion spans the 300ms schedule debounce
+    assert len(schedule_requests)==before_duplicate,"Duplicate unchanged item estimate request"
     page.locator("#add-line").click()
+    page.wait_for_load_state("networkidle",timeout=15000)
+    page.locator("#open-order-details").click()
+    before_notes=len(schedule_requests)
+    page.locator('#book-form textarea[name="notes"]').fill("CI delivery notes do not affect schedule")
+    page.wait_for_timeout(400) # negative assertion spans the 150ms cart debounce
+    assert len(schedule_requests)==before_notes,"Delivery notes triggered an unchanged schedule"
+    page.remove_listener("request",track_schedule)
+    print("PASS: changed measurement recalculates; duplicate input and delivery notes do not repeat schedule")
     started=perf_counter()
-    page.locator("#preview-delivery").click()
+    with page.expect_response(lambda r: urlparse(r.url).path=="/pos/book" and "preview" in (r.request.post_data or "") and "scheduleOnly" not in (r.request.post_data or "") and r.status==200,timeout=15000) as notes_quote:
+        page.locator("#preview-delivery").click()
+    assert "CI delivery notes do not affect schedule" in (notes_quote.value.request.post_data or "")
     expect(page.locator("#delivery-quote-dialog")).to_be_visible(timeout=15000)
     timings['mixed_delivery_preview_ms']=round((perf_counter()-started)*1000)
     page.locator('#checkout-method-buttons button[data-method="0"]').click()

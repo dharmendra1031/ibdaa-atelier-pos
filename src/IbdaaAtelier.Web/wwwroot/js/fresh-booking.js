@@ -51,7 +51,7 @@
   body.replaceChildren(rows);refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
  }
  const channel=el('order-channel'),fulfillment=el('order-fulfillment');
- let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, cartEstimate=null, quoteSignature=null, bookedOrder=null, receiptTab=null, quoteAbort=null;
+ let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, cartEstimate=null, quoteSignature=null, bookedOrder=null, receiptTab=null, quoteAbort=null, quoteRequestOpen=false;
  function refreshCartSchedule(){
   const data=quoteData||cartEstimate;
   for(const cell of el('cart-lines').querySelectorAll('[data-line-delivery]')){
@@ -67,7 +67,7 @@
   el('cart-estimate-label').textContent=cartEstimate&&!quoteData?t('(estimate)','(تقديري)'):'';
  }
  function invalidateQuote(estimate=null,redrawPending=false){
-  quote=null;quoteData=null;cartEstimate=estimate;quoteSignature=null;quoteVersion++;clearTimeout(quoteTimer);quoteAbort?.abort();el('delivery-quote').hidden=true;
+  quote=null;quoteData=null;cartEstimate=estimate;quoteSignature=null;quoteVersion++;clearTimeout(quoteTimer);quoteAbort?.abort();quoteRequestOpen=false;el('delivery-quote').hidden=true;
   if(!redrawPending)refreshCartSchedule();
   if(el('delivery-quote-dialog').open&&!busy&&!uncertain)el('delivery-quote-dialog').close();
   el('cart-delivery-date').textContent=estimate?dateText(estimate.deliveryDate):!cart.length?'—':!customer.value||!channel.value?t('Select customer and channel','اختر العميل وقناة البيع'):t('Calculating…','جار الحساب…');
@@ -412,27 +412,33 @@
  const itemDialog=el('item-dialog'),tailorSelect=el('manual-tailor');
  const manualField=el('manual-tailor-field');manualField.hidden=autoTailor||!canAssign;tailorSelect.disabled=true;
  tailorSelect.onchange=()=>{manualChoice=Number(tailorSelect.value)||null;queueItemSchedule();};
- let itemEstimate=null,itemEstimateSignature=null,itemScheduleTimer=null,itemScheduleAbort=null,itemScheduleVersion=0;
- function cancelItemSchedule(){clearTimeout(itemScheduleTimer);itemScheduleAbort?.abort();itemScheduleVersion++;itemEstimate=null;itemEstimateSignature=null;manualReady=false;tailorSelect.disabled=true;}
+ let itemEstimate=null,itemEstimateSignature=null,itemScheduleTimer=null,itemScheduleAbort=null,itemScheduleVersion=0,itemPendingSignature=null,itemEstimateAt=0;
+ function cancelItemSchedule(){clearTimeout(itemScheduleTimer);itemScheduleAbort?.abort();itemScheduleVersion++;itemEstimate=null;itemEstimateSignature=null;itemPendingSignature=null;itemEstimateAt=0;manualReady=false;tailorSelect.disabled=true;}
  function queueItemSchedule(){
-  cancelItemSchedule();
   const status=el('item-schedule');
-  status.textContent='—';sync();
-  if(!itemDialog.open||itemLoading||!item)return;
+  const invalidate=()=>{cancelItemSchedule();status.textContent='—';sync();};
+  if(!itemDialog.open||itemLoading||!item){invalidate();return;}
   const readyMade=item.product.type===1;manualField.hidden=readyMade||autoTailor||!canAssign;
-  if(!readyMade&&!autoTailor&&!canAssign){status.textContent=t('Ask the administrator to grant Assign Tailor permission.','اطلب من المسؤول صلاحية تعيين الخياط.');return;}
-  if(!customer.value){status.textContent=t('Select a customer to calculate delivery.','اختر العميل لحساب التسليم.');return;}
+  if(!readyMade&&!autoTailor&&!canAssign){invalidate();status.textContent=t('Ask the administrator to grant Assign Tailor permission.','اطلب من المسؤول صلاحية تعيين الخياط.');return;}
+  if(!customer.value){invalidate();status.textContent=t('Select a customer to calculate delivery.','اختر العميل لحساب التسليم.');return;}
   const invalid=Array.from(el('item-fields').querySelectorAll('input,select,textarea')).find(c=>!c.checkValidity());
   const missingMethod=item.fields.find(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value);
-  if(!alterationPairsValid()){status.textContent=t('Enter both measurement values, or leave an optional pair blank.','أدخل قيمتي القياس أو اترك القياس الاختياري فارغاً.');return;}
+  if(!alterationPairsValid()){invalidate();status.textContent=t('Enter both measurement values, or leave an optional pair blank.','أدخل قيمتي القياس أو اترك القياس الاختياري فارغاً.');return;}
   if(invalid||missingMethod){
-   const label=invalid?.closest('label')?.firstChild?.textContent?.trim()||name(missingMethod||item.product);
+   invalidate();const label=invalid?.closest('label')?.firstChild?.textContent?.trim()||name(missingMethod||item.product);
    status.textContent=invalid?t('Check required field: ','تحقق من الحقل المطلوب: ')+label:t('Select measurement method: ','اختر طريقة القياس: ')+label;return;
   }
-  if(editingLine<0&&cart.length>=20){status.textContent=t('Cart limit reached: remove an item first (maximum 20 lines).','بلغت السلة الحد الأقصى: أزل بنداً أولاً (٢٠ بنداً).');return;}
+  if(editingLine<0&&cart.length>=20){invalidate();status.textContent=t('Cart limit reached: remove an item first (maximum 20 lines).','بلغت السلة الحد الأقصى: أزل بنداً أولاً (٢٠ بنداً).');return;}
   const draft=[...cart];if(editingLine<0)draft.push(readItemLine());else draft[editingLine]=readItemLine();
-  const index=editingLine<0?draft.length-1:editingLine,form=scheduleForm(draft),signature=JSON.stringify(Array.from(form.entries())),version=itemScheduleVersion;
+  const index=editingLine<0?draft.length-1:editingLine,form=scheduleForm(draft),signature=JSON.stringify(Array.from(form.entries()));
   if(form.get('mixed')==='true'||!autoTailor&&!readyMade)form.set('optionsLine',String(index));
+  const requestSignature=JSON.stringify(Array.from(form.entries()));
+  // Duplicate browser input/change events must not cancel or repeat an
+  // identical request. Keep all actual measurement/stock/price changes fresh.
+  if(itemPendingSignature===requestSignature)return;
+  if(itemEstimate&&itemEstimateSignature===signature&&Date.now()-itemEstimateAt<1000){sync();return;}
+  invalidate();
+  const version=itemScheduleVersion;itemPendingSignature=requestSignature;
   status.textContent=t('Calculating delivery…','جار حساب التسليم…');
   itemScheduleTimer=setTimeout(async()=>{
    const controller=new AbortController();itemScheduleAbort=controller;let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},30000);
@@ -456,9 +462,9 @@
      manualReady=true;
     }
     if(readyMade)manualReady=true;
-    itemEstimate=data;itemEstimateSignature=signature;sync();
+    itemEstimate=data;itemEstimateSignature=signature;itemEstimateAt=Date.now();sync();
     status.textContent=(line.tailorId?(autoTailor?t('Suggested tailor: ','الخياط المقترح: '):t('Selected tailor: ','الخياط المحدد: '))+(ar?(line.tailorNameAr||line.tailorName):line.tailorName)+'\n':'')+t('Estimated delivery: ','التسليم التقديري: ')+dateText(line.deliveryDate);
-   }catch(e){if((timedOut||!controller.signal.aborted)&&version===itemScheduleVersion)status.textContent=timedOut?t('Delivery estimate timed out; retry by changing a field.','انتهت مهلة حساب الموعد؛ أعد المحاولة.'):t('Delivery estimate unavailable; retry by changing a field.','تعذر حساب الموعد؛ أعد المحاولة.');}finally{clearTimeout(timeout);}
+   }catch(e){if((timedOut||!controller.signal.aborted)&&version===itemScheduleVersion)status.textContent=timedOut?t('Delivery estimate timed out; retry by changing a field.','انتهت مهلة حساب الموعد؛ أعد المحاولة.'):t('Delivery estimate unavailable; retry by changing a field.','تعذر حساب الموعد؛ أعد المحاولة.');}finally{clearTimeout(timeout);if(version===itemScheduleVersion){itemPendingSignature=null;itemScheduleAbort=null;}}
   },300);
  }
  function clearItem(){cancelItemSchedule();manualChoice=null;tailorSelect.replaceChildren();option(tailorSelect,'',t('Choose tailor','اختر الخياط'));el('item-schedule').textContent='—';editingLine=-1;delete el('add-line').dataset.acceptPrice;el('add-line').textContent=t('Add to cart','إضافة للسلة');++loadVersion;itemLoading=false;item=null;products.value='';for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed','false');render();}
@@ -779,7 +785,16 @@
   secondTendered.oninput=secondReference.oninput=checkoutSync;
  }
  el('checkout-half').onclick=()=>presetCheckout(Math.max(1,Math.round(fils(quoteData.grandTotal)/2)));el('checkout-full').onclick=()=>presetCheckout(fils(quoteData.grandTotal));
- bookingForm.addEventListener('input',e=>{if(!e.target.closest('#checkout-payment')&&!busy&&!uncertain)invalidateQuote();});
+ bookingForm.addEventListener('input',e=>{
+  if(e.target.closest('#checkout-payment')||busy||uncertain)return;
+  // These fields are deliberately absent from scheduleForm. They still
+  // participate in the full delivery quote and final booking validation.
+  if(['notes','websiteRef','area','block','street','house'].includes(e.target.name)){
+   if(quote||quoteRequestOpen)invalidateQuote(cartEstimate);
+   return;
+  }
+  invalidateQuote();
+ });
  async function requestQuote(open){
   if(busy||completed||uncertain||!cart.length||!customer.value||!channel.value)return;
   // Delivery preview is independent of values left in the payment popup.
@@ -787,7 +802,7 @@
   if(open&&invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);const label=invalidDelivery.closest('label')?.firstChild?.textContent?.trim();message(t('Complete required field: ','أكمل الحقل المطلوب: ')+(label||t('Delivery details','تفاصيل التسليم')));invalidDelivery.focus();invalidDelivery.reportValidity();return;}
   clearTimeout(quoteTimer);const form=open?payloadForm():scheduleForm();form.set('preview','true');const signature=JSON.stringify(Array.from(form.entries()));
   if(open&&quote&&quoteSignature===signature){el('delivery-quote-dialog').showModal();return;}
-  quoteAbort?.abort();const controller=new AbortController();quoteAbort=controller;
+  quoteAbort?.abort();const controller=new AbortController();quoteAbort=controller;quoteRequestOpen=open;
    const version=++quoteVersion;el('cart-delivery-date').textContent=t('Calculating…','جار الحساب…');
    let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},30000);
   try{
@@ -811,7 +826,7 @@
    checkoutMethod.value=enabled.length===1?enabled[0].value:enabled.length===0?'0':'';
    checkoutReference.value='';if(split)split.checked=false;presetCheckout(checkoutMethod.value==='0'?0:fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
    if(open&&!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();
-  }catch{if(version===quoteVersion&&(timedOut||!controller.signal.aborted)){el('cart-delivery-date').textContent=t('Date unavailable — retry','الموعد غير متاح — أعد المحاولة');message(timedOut?t('Delivery preview timed out; retry.','انتهت مهلة عرض الموعد؛ أعد المحاولة.'):t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}}finally{clearTimeout(timeout);if(quoteAbort===controller)quoteAbort=null;}
+  }catch{if(version===quoteVersion&&(timedOut||!controller.signal.aborted)){el('cart-delivery-date').textContent=t('Date unavailable — retry','الموعد غير متاح — أعد المحاولة');message(timedOut?t('Delivery preview timed out; retry.','انتهت مهلة عرض الموعد؛ أعد المحاولة.'):t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}}finally{clearTimeout(timeout);if(quoteAbort===controller){quoteAbort=null;quoteRequestOpen=false;}}
  }
  el('preview-delivery').onclick=()=>requestQuote(true);
  // Reserve the tab during a real user click, not after asynchronous fetch (popup blockers).
