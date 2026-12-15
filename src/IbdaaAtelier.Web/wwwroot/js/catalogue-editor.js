@@ -301,6 +301,8 @@
     let tailoringDraft=null,newPrimaryPhoto=null;
     let redrawNewPhotos=()=>{};
     function render(){
+        const materials=host.querySelector("[data-inline-materials]");
+        if(materials){materials.hidden=form.type!==2;materials.disabled=form.type!==2;}
         const basic=grid(section(tr("Basic details","البيانات الأساسية")));
         if(product){
             select(basic,tr("Category","الفئة"),form,"categoryId",[[null,tr("Select","اختر")],...refs.categories.filter(x=>x.isActive||x.id===form.categoryId).map(x=>[x.id,bilingual(x)])],()=>{removedMeasurements.clear();if(!form.id){form.measurements=form.measurements.filter(x=>!x._templateCategory||x._templateCategory===form.categoryId);if(form.type===2)applyDefaults();}refresh();}).required=true;

@@ -10,7 +10,7 @@ namespace IbdaaAtelier.Web.Controllers;
 [Authorize(AuthenticationSchemes=FreshHttpSession.Scheme)]
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 public sealed class ProductsController(FreshProductService products,CategoryService categories,ProductService catalogue,
-    ProductImageFiles files,IConfiguration configuration):Controller
+    ProductImageFiles files,IConfiguration configuration,FreshPurchaseService purchases):Controller
 {
     private static readonly JsonSerializerOptions JsonOptions=new(JsonSerializerDefaults.Web);
     private FreshAuthIdentity Actor()=>FreshHttpSession.Read(User) is { } actor&&FreshProductService.CanManage(actor)
@@ -119,6 +119,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             var refs=await categories.ReferencesAsync(actor,ct);
             if(categoryId.HasValue&&!refs.Categories.Any(x=>x.Id==categoryId&&x.IsActive))return BadRequest("Invalid category.");
             var form=new CatalogueProductForm(null,null,categoryId??0,"","","",null,null,2,0,null,null,false,false,true,[],[],[],[],[]);
+            await LoadMaterialEditor(actor,form,ct);
             return View("~/Views/Catalogue/ProductForm.cshtml",new CatalogueProductEditor(form,refs));
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -138,9 +139,10 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
     }
 
     [HttpPost("/products/create"),HttpPost("/products/edit"),ValidateAntiForgeryToken,RequestSizeLimit(26*1024*1024)]
-    public async Task<IActionResult> SaveProduct([FromForm]string payload,List<IFormFile>? images,[FromForm]int? newPrimaryPhotoIndex,CancellationToken ct)
+    public async Task<IActionResult> SaveProduct([FromForm]string payload,List<IFormFile>? images,[FromForm]int? newPrimaryPhotoIndex,CancellationToken ct,[FromForm]string? materialPayload=null)
     {
         CatalogueProductForm? form=null;
+        FreshMaterialRequirementInput[]? selectedMaterials=null;
         var written=new List<string>();
         bool saveStarted=false;
         try
@@ -150,6 +152,12 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
             if(form.Id.HasValue!=string.Equals(Request.Path.Value,"/products/edit",StringComparison.OrdinalIgnoreCase))return BadRequest();
             if(form.Measurements is null)throw new ArgumentException("Invalid measurements.");
             if(form.Type is not (1 or 2))return BadRequest("Use Alteration Master for alteration services.");
+            if(materialPayload is not null)
+            {
+                if(!FreshPurchaseService.CanManageRequirements(actor))return StatusCode(403);
+                if(form.Type!=2||materialPayload.Length>32768)throw new ArgumentException("Invalid material mapping.");
+                selectedMaterials=JsonSerializer.Deserialize<FreshMaterialRequirementInput[]>(materialPayload,new JsonSerializerOptions(JsonSerializerDefaults.Web){UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow})??throw new ArgumentException("Invalid material mapping.");
+            }
             if(form.Measurements.Any(x=>x.MeasurementId is null))
                 throw new ArgumentException("Create measurements in Measurement Master before adding them.");
             if(!form.Id.HasValue&&string.IsNullOrWhiteSpace(form.Code))
@@ -171,7 +179,7 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
                 }
             }
             saveStarted=true;
-            await catalogue.SaveAsync(actor,form,paths,ct,newPrimaryPhotoIndex);
+            await catalogue.SaveAsync(actor,form,paths,ct,newPrimaryPhotoIndex,selectedMaterials);
             return RedirectToAction(nameof(Index));
         }
         catch(UnauthorizedAccessException){ProductImageFiles.Cleanup(written);return StatusCode(403);}
@@ -180,11 +188,36 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
         catch(CatalogueConflictException ex){ProductImageFiles.Cleanup(written);Response.StatusCode=409;ModelState.AddModelError("",ex.Message);}
         catch(IOException){if(!saveStarted)ProductImageFiles.Cleanup(written);ModelState.AddModelError("","Product image storage unavailable.");}
         catch{if(!saveStarted)ProductImageFiles.Cleanup(written);throw;}
-        return form is null?BadRequest():await ProductEditor(Actor(),form,ct);
+        return form is null?BadRequest():await ProductEditor(Actor(),form,ct,selectedMaterials);
     }
 
-    private async Task<IActionResult> ProductEditor(FreshAuthIdentity actor,CatalogueProductForm form,CancellationToken ct)
-        =>View("~/Views/Catalogue/ProductForm.cshtml",new CatalogueProductEditor(form,await categories.ReferencesAsync(actor,ct)));
+    private async Task<IActionResult> ProductEditor(FreshAuthIdentity actor,CatalogueProductForm form,CancellationToken ct,IReadOnlyList<FreshMaterialRequirementInput>? selected=null)
+    {
+        await LoadMaterialEditor(actor,form,ct,selected);
+        return View("~/Views/Catalogue/ProductForm.cshtml",new CatalogueProductEditor(form,await categories.ReferencesAsync(actor,ct)));
+    }
+
+    private async Task LoadMaterialEditor(FreshAuthIdentity actor,CatalogueProductForm form,CancellationToken ct,IReadOnlyList<FreshMaterialRequirementInput>? selected=null)
+    {
+        if(!FreshPurchaseService.CanManageRequirements(actor)||form.Id.HasValue&&form.Type!=2)return;
+        FreshMaterialRequirementsPage editor;
+        if(form.Id is int id)
+            editor=await purchases.RequirementsAsync(actor,id,ct);
+        else
+            editor=new(0,form.Name,"",[],(await purchases.ReferencesAsync(actor,ct)).Materials);
+        if(selected is not null)
+        {
+            // Retain submitted values after a validation failure, including unavailable references.
+            var rows=selected.Where(x=>x is not null).Take(200).Select(x=>
+            {
+                var material=editor.Materials.FirstOrDefault(m=>m.Id==x.MaterialId);
+                var existing=editor.Rows.FirstOrDefault(m=>m.MaterialId==x.MaterialId);
+                return new FreshMaterialRequirement(x.MaterialId,material?.Name??existing?.Name??("#"+x.MaterialId),material?.UnitCode??existing?.Unit??"",x.Quantity);
+            }).ToArray();
+            editor=editor with {Rows=rows};
+        }
+        ViewData["MaterialEditor"]=editor;
+    }
 
     [HttpGet("/products/gallery-image")]
     public async Task<IActionResult> GalleryImage(int id,int imageId,CancellationToken ct)

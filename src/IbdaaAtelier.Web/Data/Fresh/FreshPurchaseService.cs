@@ -241,14 +241,20 @@ public sealed class FreshPurchaseService
     public async Task SaveRequirementsAsync(FreshAuthIdentity actor,int product,string version,IReadOnlyList<FreshMaterialRequirementInput> rows,CancellationToken ct)
     {
         if(!CanManageRequirements(actor))throw new UnauthorizedAccessException();
-        if(product<=0||rows is null||rows.Count>200||rows.Any(x=>x is null||x.MaterialId<=0||x.Quantity<=0||x.Quantity>1000000||decimal.Round(x.Quantity,3)!=x.Quantity)||rows.Select(x=>x.MaterialId).Distinct().Count()!=rows.Count)
-            throw new ArgumentException("Invalid requirements.");
         var expected=Version(product,version);
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        await SaveRequirementsInTransactionAsync(conn,tx,actor,product,expected!,rows,ct);
+        await tx.CommitAsync(ct);
+    }
+    internal static async Task SaveRequirementsInTransactionAsync(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,int product,byte[] expected,IReadOnlyList<FreshMaterialRequirementInput> rows,CancellationToken ct)
+    {
+        if(!CanManageRequirements(actor))throw new UnauthorizedAccessException();
+        if(product<=0||expected.Length!=8||rows is null||rows.Count>200||rows.Any(x=>x is null||x.MaterialId<=0||x.Quantity<=0||x.Quantity>1000000||decimal.Round(x.Quantity,3)!=x.Quantity)||rows.Select(x=>x.MaterialId).Distinct().Count()!=rows.Count)
+            throw new ArgumentException("Invalid material requirements.");
         await using var cmd=new SqlCommand("dbo.FreshSaveProductMaterialRequirements",conn,tx){CommandType=CommandType.StoredProcedure};
         Actor(cmd,actor);Param(cmd,"@product",SqlDbType.Int,product);Param(cmd,"@expected",SqlDbType.Binary,expected,8);
         Param(cmd,"@rows",SqlDbType.NVarChar,JsonSerializer.Serialize(rows,new JsonSerializerOptions(JsonSerializerDefaults.Web)),-1);
-        try{await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);}
+        try{await cmd.ExecuteNonQueryAsync(ct);}
         catch(SqlException ex) when(ex.Number==53961){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number is 53962 or 53964){throw new ArgumentException("Invalid material or quantity.");}
         catch(SqlException ex) when(ex.Number is 53963 or 1205){throw new FreshPurchaseConflictException();}

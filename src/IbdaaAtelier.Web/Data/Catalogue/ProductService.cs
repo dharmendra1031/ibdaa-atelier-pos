@@ -132,9 +132,14 @@ public sealed class ProductService
     }
 
     public async Task<int> SaveAsync(FreshAuthIdentity actor,CatalogueProductForm form,
-        IReadOnlyList<string> storedNewPhotoPaths,CancellationToken ct,int? newPrimaryPhotoIndex=null)
+        IReadOnlyList<string> storedNewPhotoPaths,CancellationToken ct,int? newPrimaryPhotoIndex=null,IReadOnlyList<FreshMaterialRequirementInput>? materials=null)
     {
         Validate(form,storedNewPhotoPaths);
+        if(materials is not null)
+        {
+            if(!FreshPurchaseService.CanManageRequirements(actor))throw new UnauthorizedAccessException();
+            if(form.Type!=2)throw new ArgumentException("Material mapping is only available for tailoring products.");
+        }
         if(newPrimaryPhotoIndex is int selected&&(selected<0||selected>=storedNewPhotoPaths.Count))
             throw new ArgumentException("Invalid primary photo selection.");
         await using var conn=new SqlConnection(connectionString);
@@ -252,6 +257,16 @@ public sealed class ProductService
                 await photo.ExecuteNonQueryAsync(ct);
                 primary=primary||!anyActive;
                 anyActive=true;
+            }
+            if(materials is not null)
+            {
+                // The product update already checked the submitted version; reuse its
+                // current version under the same transaction and exclusive row lock.
+                await using var versionCmd=new SqlCommand("SELECT RowVersion FROM dbo.Products WHERE ProductId=@id;",conn,tx);
+                CatalogueSql.Add(versionCmd,"@id",SqlDbType.Int,id);
+                var currentVersion=(byte[])(await versionCmd.ExecuteScalarAsync(ct))!;
+                try{await FreshPurchaseService.SaveRequirementsInTransactionAsync(conn,tx,actor,id,currentVersion,materials,ct);}
+                catch(FreshPurchaseConflictException){throw new CatalogueConflictException("Product material mapping changed. Reload and review.");}
             }
             await CatalogueSql.AuditAsync(conn,tx,actor,id,form.Id.HasValue?(short)110:(short)112,4,form.Id.HasValue?"Product.Update":"Product.Create",ct);
             await tx.CommitAsync(ct);

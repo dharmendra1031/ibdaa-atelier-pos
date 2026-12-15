@@ -1,0 +1,19 @@
+@model IbdaaAtelier.Web.Data.Fresh.FreshMaterialRequirementsPage
+@using System.Globalization
+@using System.Text.Json
+@{
+ var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+ string T(string en,string arabic)=>ar?arabic:en;
+ var inline=ViewData["MaterialInline"] is true;
+ var json=JsonSerializer.Serialize(new {rows=Model.Rows,materials=Model.Materials},new JsonSerializerOptions(JsonSerializerDefaults.Web));
+}
+  <input type="hidden" name="@(inline?"materialPayload":"payload")" data-requirement-payload/>
+  <script type="application/json" data-requirement-state>@Html.Raw(json)</script>
+  <div class="row g-2 align-items-end mb-3">
+   <div class="col-md-5"><label class="form-label" for="material-search">@T("Search material","بحث عن مادة")</label><input id="material-search" type="search" class="form-control" autocomplete="off" placeholder="@T("Name or code","الاسم أو الرمز")"/></div>
+   <div class="col-md-5"><label class="form-label" for="requirement-material">@T("Material","المادة")</label><select id="requirement-material" class="form-select"></select></div>
+   <div class="col-md-2"><button type="button" class="btn btn-outline-primary w-100" data-requirement-add>@T("+ Add","+ إضافة")</button></div>
+  </div>
+  <div class="table-responsive"><table class="table align-middle"><thead><tr><th>@T("Material","المادة")</th><th>@T("Quantity per garment","الكمية لكل قطعة")</th><th>@T("Unit","الوحدة")</th><th>@T("Action","الإجراء")</th></tr></thead><tbody data-requirement-rows></tbody></table></div>
+  <p data-requirement-empty class="text-secondary" hidden>@T("No standard materials configured. An empty mapping is allowed.","لا توجد مواد قياسية محددة. يسمح بقائمة فارغة.")</p>
+  <p data-requirement-error role="alert" class="text-danger" hidden></p>
