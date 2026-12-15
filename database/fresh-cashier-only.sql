@@ -610,7 +610,7 @@ BEGIN
  IF @operation=0
  BEGIN
    SELECT StoreCode,CONVERT(binary(8),RowVersion),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.calendarConfirmed'')=''true'' THEN 1 ELSE 0 END AS bit),
-   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}''),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.allowWalkInCustomer'')=''true'' THEN 1 ELSE 0 END AS bit),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.website''),N''https://ibdaaatelier.com''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.whatsApp''),N''+96598713551'')
+   COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.name''),N''''),N''IBDAA Atelier''),COALESCE(NULLIF(JSON_VALUE(SettingsJson,''$.receipt.nameAr''),N''''),N''إبداع أتيليه''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.address''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.addressAr''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.mobile''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.email''),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.footer''),N''''),COALESCE(JSON_QUERY(SettingsJson,''$.paymentMethods''),N''{}''),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.automaticTailorAssignment'')=''false'' THEN 0 ELSE 1 END AS bit),CAST(CASE WHEN JSON_VALUE(SettingsJson,''$.allowWalkInCustomer'')=''true'' THEN 1 ELSE 0 END AS bit),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.website''),N''https://ibdaaatelier.com''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.whatsApp''),N''+96598713551''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.logoName''),N'''')
    FROM dbo.ShopSettings WHERE SettingsId=1;
    RETURN;
  END;
@@ -628,14 +628,16 @@ BEGIN
  ELSE IF @operation=5
  BEGIN
    IF @brand IS NULL OR ISJSON(@brand)<>1 OR LEN(COALESCE(JSON_VALUE(@brand,''$.name''),N'''')) NOT BETWEEN 1 AND 150 OR LEN(COALESCE(JSON_VALUE(@brand,''$.nameAr''),N'''')) NOT BETWEEN 1 AND 150
-      OR EXISTS(SELECT 1 FROM OPENJSON(@brand) WHERE [key] COLLATE Latin1_General_100_BIN2 NOT IN(''name'',''nameAr'',''address'',''addressAr'',''mobile'',''email'',''footer'',''website'',''whatsApp'') OR [type]<>1 OR LEN(value)>CASE [key] WHEN ''name'' THEN 150 WHEN ''nameAr'' THEN 150 WHEN ''mobile'' THEN 25 WHEN ''email'' THEN 150 WHEN ''website'' THEN 200 WHEN ''whatsApp'' THEN 16 ELSE 500 END)
+      OR EXISTS(SELECT 1 FROM OPENJSON(@brand) WHERE [key] COLLATE Latin1_General_100_BIN2 NOT IN(''name'',''nameAr'',''address'',''addressAr'',''mobile'',''email'',''footer'',''website'',''whatsApp'',''logoName'') OR [type]<>1 OR LEN(value)>CASE [key] WHEN ''name'' THEN 150 WHEN ''nameAr'' THEN 150 WHEN ''mobile'' THEN 25 WHEN ''email'' THEN 150 WHEN ''website'' THEN 200 WHEN ''whatsApp'' THEN 16 WHEN ''logoName'' THEN 42 ELSE 500 END)
       OR (SELECT COUNT(*) FROM OPENJSON(@brand) WHERE [key] COLLATE Latin1_General_100_BIN2 IN(''name'',''nameAr'',''address'',''addressAr'',''mobile'',''email'',''footer''))<>7
       OR (SELECT COUNT(*) FROM OPENJSON(@brand))<>(SELECT COUNT(DISTINCT [key] COLLATE Latin1_General_100_BIN2) FROM OPENJSON(@brand)) THROW 52901,''Invalid receipt branding'',1;
    DECLARE @site nvarchar(200)=COALESCE(JSON_VALUE(@brand,''$.website''),JSON_VALUE(@settings,''$.receipt.website''),N''https://ibdaaatelier.com''),
            @wa nvarchar(16)=COALESCE(JSON_VALUE(@brand,''$.whatsApp''),JSON_VALUE(@settings,''$.receipt.whatsApp''),N''+96598713551'');
    IF (@site<>N'''' AND (LEFT(@site,8) COLLATE Latin1_General_100_BIN2<>N''https://'' OR LEN(@site)<=8 OR @site LIKE N''% %'' OR @site LIKE N''%''+NCHAR(9)+N''%'' OR @site LIKE N''%''+NCHAR(10)+N''%'' OR @site LIKE N''%''+NCHAR(13)+N''%''))
       OR (@wa<>N'''' AND (LEN(@wa) NOT BETWEEN 8 AND 16 OR LEFT(@wa,1)<>N''+'' OR SUBSTRING(@wa,2,1) NOT LIKE N''[1-9]'' OR SUBSTRING(@wa,2,16) COLLATE Latin1_General_100_BIN2 LIKE N''%[^0-9]%'')) THROW 52901,''Invalid receipt contact details'',1;
-   SET @brand=JSON_MODIFY(JSON_MODIFY(@brand,''$.website'',@site),''$.whatsApp'',@wa);
+   DECLARE @logo nvarchar(42)=COALESCE(JSON_VALUE(@brand,''$.logoName''),JSON_VALUE(@settings,''$.receipt.logoName''),N'''');
+   IF @logo<>N'''' AND (LEN(@logo)<>41 OR LEFT(@logo,5) COLLATE Latin1_General_100_BIN2<>N''logo-'' OR RIGHT(@logo,4) COLLATE Latin1_General_100_BIN2 NOT IN(N''.png'',N''.jpg'') OR SUBSTRING(@logo,6,32) COLLATE Latin1_General_100_BIN2 LIKE N''%[^0-9a-f]%'') THROW 52901,''Invalid logo name'',1;
+   SET @brand=JSON_MODIFY(JSON_MODIFY(JSON_MODIFY(@brand,''$.website'',@site),''$.whatsApp'',@wa),''$.logoName'',@logo);
    UPDATE dbo.ShopSettings SET SettingsJson=JSON_MODIFY(SettingsJson,''$.receipt'',JSON_QUERY(@brand)) WHERE SettingsId=1;
    INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,Remarks,ChangesJson) VALUES(@actor,146,10,1,N''Settings.ReceiptBrand'',(SELECT JSON_QUERY(@settings,''$.receipt'') AS oldBrand,JSON_QUERY(@brand) AS newBrand FOR JSON PATH,WITHOUT_ARRAY_WRAPPER));
  END
@@ -947,7 +949,7 @@ BEGIN
  FROM (SELECT DISTINCT tu.Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N''''),
  COALESCE(NULLIF(LTRIM(RTRIM(u.NameAr)),N''''),u.Name,N''''),
  COALESCE((SELECT STRING_AGG(CONVERT(nvarchar(max),t.Name),N'', '') WITHIN GROUP (ORDER BY t.Name)
- FROM (SELECT DISTINCT COALESCE(NULLIF(LTRIM(RTRIM(tu.NameAr)),N''''),tu.Name) AS Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.website''),N''https://ibdaaatelier.com''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.whatsApp''),N''+96598713551'')
+ FROM (SELECT DISTINCT COALESCE(NULLIF(LTRIM(RTRIM(tu.NameAr)),N''''),tu.Name) AS Name FROM dbo.OrderItems oi JOIN dbo.Users tu ON tu.UserId=oi.AssignedTailorId WHERE oi.OrderId=o.OrderId) t),N''''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.website''),N''https://ibdaaatelier.com''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.whatsApp''),N''+96598713551''),COALESCE(JSON_VALUE(SettingsJson,''$.receipt.logoName''),N'''')
  FROM dbo.Orders o LEFT JOIN dbo.ShopSettings s ON s.SettingsId=1 LEFT JOIN dbo.Users u ON u.UserId=o.CashierId WHERE o.OrderId=@order;
  SELECT ProductName,ProductNameAr,COALESCE(SizeName,N''''),COALESCE(ColorName,N''''),Quantity,UnitPrice,LineTotal,COALESCE(SizeNameAr,N''''),COALESCE(ColorNameAr,N'''') FROM dbo.OrderItems WHERE OrderId=@order ORDER BY OrderItemId;
  SELECT TransactionId,TransactionType,PaymentMethod,Amount,CreatedAtUtc,TenderedAmount,ChangeAmount,IsCollectionReversal FROM dbo.FreshFinancialMovement WHERE OrderId=@order AND TransactionType IN(1,2,4) ORDER BY TransactionId;

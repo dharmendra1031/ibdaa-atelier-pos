@@ -104,8 +104,9 @@ var settled = fresh with {
 if (settled.Received != 77.500m || settled.Outstanding != 0m)
     throw new Exception("Fresh settled receipt reconciliation failed.");
 var branded=fresh with {Brand=fresh.Brand with {Website="https://example.com/atelier",WhatsApp="+96550001234"}};
-using(var brandData=branded.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd")))
+using(var brandData=branded.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd"),(byte[])header["Logo"],"image/png"))
 {
+    if(!((byte[])brandData.Header.Rows[0]["Logo"]).SequenceEqual((byte[])header["Logo"])||(string)brandData.Header.Rows[0]["LogoMime"]!="image/png")throw new Exception("SET-02B typed logo mapping failed");
     if((string)brandData.Header.Rows[0]["Website"]!=branded.Brand.Website||(string)brandData.Header.Rows[0]["WhatsApp"]!=branded.Brand.WhatsApp)
         throw new Exception("SET-02A contact dataset mismatch");
 }

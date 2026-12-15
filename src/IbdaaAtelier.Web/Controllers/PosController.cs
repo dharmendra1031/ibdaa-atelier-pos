@@ -334,16 +334,23 @@ public sealed class PosController(FreshProductService products):Controller
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpGet("/pos/receipt")]
-    public async Task<IActionResult> Receipt(long id,CancellationToken ct)
+    public async Task<IActionResult> Receipt(long id,CancellationToken ct,[FromServices] IConfiguration configuration)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanPrintReceipt(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
-        try{var receipt=await products.ReceiptAsync(actor,id,ct);ViewData["OrderId"]=id;return receipt is null?NotFound():View(receipt);}
+        try
+        {
+            var receipt=await products.ReceiptAsync(actor,id,ct);
+            if(receipt is null)return NotFound();
+            ViewData["OrderId"]=id;
+            ViewData["BrandLogo"]=await IbdaaAtelier.Web.Services.ProductImageFiles.ReadLogoDataUriAsync(configuration["FreshAuth:ImageDirectory"],receipt.Brand.LogoName,ct);
+            return View(receipt);
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/pos/receipt-pdf")]
-    public async Task<IActionResult> ReceiptPdf(long id,string paper,[FromServices] IWebHostEnvironment environment,CancellationToken ct)
+    public async Task<IActionResult> ReceiptPdf(long id,string paper,[FromServices] IWebHostEnvironment environment,CancellationToken ct,[FromServices] IConfiguration configuration)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanPrintReceipt(actor))return StatusCode(403);
@@ -352,7 +359,8 @@ public sealed class PosController(FreshProductService products):Controller
         {
             var receipt=await products.ReceiptAsync(actor,id,ct);
             if(receipt is null)return NotFound();
-            using var data=receipt.Prepare(Path.Combine(environment.ContentRootPath,"Reports","DataSets","InvoiceDataSet.xsd"));
+            var logo=await IbdaaAtelier.Web.Services.ProductImageFiles.ReadLogoAsync(configuration["FreshAuth:ImageDirectory"],receipt.Brand.LogoName,ct);
+            using var data=receipt.Prepare(Path.Combine(environment.ContentRootPath,"Reports","DataSets","InvoiceDataSet.xsd"),logo?.Content,logo?.Mime);
             return File(IbdaaAtelier.Web.Services.InvoiceReportService.RenderPdf(data,paper,environment.ContentRootPath),"application/pdf");
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}

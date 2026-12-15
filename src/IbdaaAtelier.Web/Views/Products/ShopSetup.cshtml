@@ -19,9 +19,19 @@
 </div>
 <div class="border rounded p-3 mt-3" data-settings-section="receipt">
 <h2 id="receipt-details" class="h5">@(ar?"بيانات المتجر وإيصال العميل":"Business details and customer receipt")</h2>
-<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="receipt">
+<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" enctype="multipart/form-data" data-setup="receipt">
 <input type="hidden" name="operation" value="5"/><input type="hidden" name="expected" value="@Model.Version"/>
 <div class="row g-3">
+<div class="col-12">
+<label for="shop-logo" class="form-label">@T("Shop logo","شعار المتجر")</label>
+@if(ViewData["BrandLogo"] is string logo){
+<img src="@logo" alt="@T("Current shop logo","شعار المتجر الحالي")" width="96" height="96" style="object-fit:contain" data-brand-logo/>
+<label class="d-block mt-2"><input type="checkbox" name="removeLogo" value="true"/> @T("Restore default logo","استعادة الشعار الافتراضي")</label>
+}else{<p class="small text-secondary" data-default-logo>@T("Default shop logo","شعار المتجر الافتراضي")</p>
+@if(!string.IsNullOrEmpty(Model.Brand.LogoName)){<label class="d-block"><input type="checkbox" name="removeLogo" value="true"/> @T("Restore default logo","استعادة الشعار الافتراضي")</label>}}
+<input id="shop-logo" type="file" name="logoFile" accept="image/png,image/jpeg" class="form-control"/>
+<small class="text-secondary">@T("PNG or JPEG, maximum 1 MB. Save to upload or replace.","PNG أو JPEG، بحد أقصى ١ ميغابايت. احفظ للتحميل أو الاستبدال.")</small>
+</div>
 <div class="col-md-6"><label class="w-100">@(ar?"اسم المتجر بالإنجليزية":"Business name (English)")<input name="businessName" value="@Model.Brand.Name" class="form-control" maxlength="150" required/></label></div>
 <div class="col-md-6"><label class="w-100">@(ar?"اسم المتجر بالعربية":"Business name (Arabic)")<input dir="rtl" name="businessNameAr" value="@Model.Brand.NameAr" class="form-control" maxlength="150" required/></label></div>
 <div class="col-md-6"><label class="w-100">@(ar?"العنوان بالإنجليزية":"Address (English)")<textarea name="address" class="form-control" maxlength="500">@Model.Brand.Address</textarea></label></div>

@@ -2138,6 +2138,28 @@ with sync_playwright() as pw:
     goto("/settings")
     save_contacts(original_site,original_wa)
     print("PASS: SET-02A saved branding, optional blank contacts, receipt totals unchanged, original configuration restored")
+    # SET-02B: current logo is reused, replace is atomic with brand save, and reset restores default.
+    logo_input=brand_form.locator('input[name="logoFile"]')
+    logo_input.set_input_files({"name":"shop-logo.png","mimeType":"image/png","buffer":PNG})
+    save_contacts(original_site,original_wa)
+    logo_src=brand_form.locator("[data-brand-logo]").get_attribute("src")
+    assert logo_src=="data:image/png;base64,"+base64.b64encode(PNG).decode()
+    goto("/pos/receipt?id="+str(paid_order["id"]))
+    expect(page.locator("[data-receipt-logo]")).to_have_attribute("src",logo_src)
+    for paper in ("a4","80mm"):
+        pdf=ctx.request.get(BASE+"/pos/receipt-pdf",params={"id":paid_order["id"],"paper":paper})
+        assert pdf.status==200 and pdf.body().startswith(b"%PDF")
+    goto("/settings")
+    logo_input.set_input_files({"name":"new-logo.png","mimeType":"image/png","buffer":PNG})
+    save_contacts(original_site,original_wa)
+    expect(brand_form.locator("[data-brand-logo]")).to_have_attribute("src",logo_src)
+    brand_form.locator('input[name="removeLogo"]').check()
+    save_contacts(original_site,original_wa)
+    expect(brand_form.locator("[data-default-logo]")).to_be_visible()
+    goto("/pos/receipt?id="+str(paid_order["id"]))
+    expect(page.locator("[data-receipt-logo]")).to_have_count(0)
+    expect(page.locator("[data-receipt-total]")).to_have_attribute("data-receipt-total",f"{total:.3f}")
+    print("PASS: SET-02B logo upload, replace, preview, PDF, reset and historical totals")
     print("POS EXTENDED BENCHMARK (CI, one sample per operation; HTML receipt is not PDF): "+json.dumps(timings),flush=True)
 
     # Guest setting must govern mixed orders too; no new customer registration.

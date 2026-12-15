@@ -5,6 +5,27 @@ namespace IbdaaAtelier.Web.Services;
 public sealed class ProductImageFiles(IWebHostEnvironment environment)
 {
     public const int MaxFileBytes = 5 * 1024 * 1024;
+    public const int MaxLogoBytes=1024*1024;
+    public static async Task<(byte[] Content,string Mime)?> ReadLogoAsync(string? root,string? name,CancellationToken ct)
+    {
+        var image=ResolveStored(root,name,"logo");
+        if(image is null||image.Value.ContentType is not ("image/png" or "image/jpeg"))return null;
+        try
+        {
+            await using var stream=new FileStream(image.Value.Path,FileMode.Open,FileAccess.Read,FileShare.Read,81920,useAsync:true);
+            if(stream.Length is <=0 or >MaxLogoBytes)return null;
+            var content=new byte[(int)stream.Length];
+            await stream.ReadExactlyAsync(content,ct);
+            return (content,image.Value.ContentType);
+        }
+        catch(IOException){return null;}
+        catch(UnauthorizedAccessException){return null;}
+    }
+    public static async Task<string?> ReadLogoDataUriAsync(string? root,string? name,CancellationToken ct)
+    {
+        var image=await ReadLogoAsync(root,name,ct);
+        return image is null?null:"data:"+image.Value.Mime+";base64,"+Convert.ToBase64String(image.Value.Content);
+    }
 
     public async Task<(byte[] Content, string Extension)> ReadAsync(IFormFile file, CancellationToken ct)
     {
@@ -51,12 +72,13 @@ public sealed class ProductImageFiles(IWebHostEnvironment environment)
     public async Task<(string PublicPath, string FullPath)> StoreAsync(
         string? root, string prefix, IFormFile file, CancellationToken ct)
     {
-        if (prefix is not ("product" or "material" or "alteration"))
+        if (prefix is not ("product" or "material" or "alteration" or "logo"))
             throw new ArgumentException("Invalid image owner.");
         if (string.IsNullOrWhiteSpace(root) || !Path.IsPathFullyQualified(root) || !Directory.Exists(root))
             throw new IOException("Image storage unavailable.");
 
         var (content, extension) = await ReadAsync(file, ct);
+        if(prefix=="logo"&&(content.Length>MaxLogoBytes||extension is not (".png" or ".jpg")))throw new ArgumentException("Invalid logo format or size.");
         var filename = prefix + "-" + Guid.NewGuid().ToString("N") + extension;
         var full = Path.Combine(root, filename);
         bool created = false;
@@ -87,7 +109,7 @@ public sealed class ProductImageFiles(IWebHostEnvironment environment)
 
     public static bool ValidStoredName(string? name,string prefix)
     {
-        if(prefix is not ("product" or "material" or "alteration")||string.IsNullOrEmpty(name)||
+        if(prefix is not ("product" or "material" or "alteration" or "logo")||string.IsNullOrEmpty(name)||
             !name.StartsWith(prefix+"-",StringComparison.Ordinal))return false;
         var extension=Path.GetExtension(name);
         if(extension is not (".jpg" or ".png" or ".webp"))return false;

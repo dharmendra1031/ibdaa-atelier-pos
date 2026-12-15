@@ -9,10 +9,11 @@ public sealed record FreshReceiptBrand(string Name,string NameAr,string Address,
     public static FreshReceiptBrand Default {get;}=new("IBDAA Atelier","إبداع أتيليه","","","","","");
     public string Website {get;init;}="https://ibdaaatelier.com";
     public string WhatsApp {get;init;}="+96598713551";
-    public FreshReceiptBrand Normalize()=>new(Name.Trim(),NameAr.Trim(),Address.Trim(),AddressAr.Trim(),Mobile.Trim(),Email.Trim(),Footer.Trim()){Website=Website.Trim(),WhatsApp=WhatsApp.Trim().Replace(" ","")};
+    public string LogoName {get;init;}="";
+    public FreshReceiptBrand Normalize()=>new(Name.Trim(),NameAr.Trim(),Address.Trim(),AddressAr.Trim(),Mobile.Trim(),Email.Trim(),Footer.Trim()){Website=Website.Trim(),WhatsApp=WhatsApp.Trim().Replace(" ",""),LogoName=LogoName};
     private bool ValidWebsite=>Website.Length==0||(Website.Length<=200&&Website.StartsWith("https://",StringComparison.Ordinal)&&!Website.Any(char.IsWhiteSpace)&&Uri.TryCreate(Website,UriKind.Absolute,out var uri)&&uri.Scheme==Uri.UriSchemeHttps&&uri.HostNameType==UriHostNameType.Dns&&uri.UserInfo.Length==0);
     private bool ValidWhatsApp=>WhatsApp.Length==0||(WhatsApp.Length is >=8 and <=16&&WhatsApp[0]=='+'&&WhatsApp[1] is >= '1' and <= '9'&&WhatsApp.Skip(1).All(char.IsAsciiDigit));
-    public bool Valid=>Name.Length is >=1 and <=150 && NameAr.Length is >=1 and <=150 && Address.Length<=500 && AddressAr.Length<=500 && Mobile.Length<=25 && Email.Length<=150 && Footer.Length<=500 && ValidWebsite && ValidWhatsApp && (Email.Length==0||new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(Email));
+    public bool Valid=>Name.Length is >=1 and <=150 && NameAr.Length is >=1 and <=150 && Address.Length<=500 && AddressAr.Length<=500 && Mobile.Length<=25 && Email.Length<=150 && Footer.Length<=500 && ValidWebsite && ValidWhatsApp && (LogoName.Length==0||IbdaaAtelier.Web.Services.ProductImageFiles.ValidStoredName(LogoName,"logo")&&(LogoName.EndsWith(".png",StringComparison.Ordinal)||LogoName.EndsWith(".jpg",StringComparison.Ordinal))) && (Email.Length==0||new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(Email));
     public static FreshReceiptBrand Read(SqlDataReader r,int i)=>new(r.GetString(i),r.GetString(i+1),r.GetString(i+2),r.GetString(i+3),r.GetString(i+4),r.GetString(i+5),r.GetString(i+6));
 }
 public sealed record FreshShopSetupPage(string StoreCode,string Version,bool CalendarConfirmed,FreshReceiptBrand Brand)
@@ -84,7 +85,7 @@ public sealed partial class FreshProductService
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@expected",SqlDbType.VarBinary,8).Value=operation==0?DBNull.Value:(object)Convert.FromHexString(expected!);
             cmd.Parameters.Add("@store",SqlDbType.VarChar,20).Value=(object?)store??DBNull.Value;
-            cmd.Parameters.Add("@brand",SqlDbType.NVarChar,-1).Value=brand is null?DBNull.Value:(object)System.Text.Json.JsonSerializer.Serialize(new {name=brand.Name,nameAr=brand.NameAr,address=brand.Address,addressAr=brand.AddressAr,mobile=brand.Mobile,email=brand.Email,footer=brand.Footer,website=brand.Website,whatsApp=brand.WhatsApp});
+            cmd.Parameters.Add("@brand",SqlDbType.NVarChar,-1).Value=brand is null?DBNull.Value:(object)System.Text.Json.JsonSerializer.Serialize(new {name=brand.Name,nameAr=brand.NameAr,address=brand.Address,addressAr=brand.AddressAr,mobile=brand.Mobile,email=brand.Email,footer=brand.Footer,website=brand.Website,whatsApp=brand.WhatsApp,logoName=brand.LogoName});
             if(operation==6)cmd.Parameters.Add("@paymentMethods",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(
                 PaymentMethodKeys.Select((key,i)=>new{key,enabled=paymentMethods!.Contains(i+1)}).ToDictionary(x=>x.key,x=>x.enabled));
             if(operation==8)cmd.Parameters.Add("@automaticTailorAssignment",SqlDbType.Bit).Value=automaticTailorAssignment!.Value;
@@ -94,7 +95,7 @@ public sealed partial class FreshProductService
                 await using var rd=await cmd.ExecuteReaderAsync(ct);
                 if(!await rd.ReadAsync(ct))throw new ArgumentException("Shop settings missing.");
                 var code=rd.GetString(0);var version=Convert.ToHexString(rd.GetFieldValue<byte[]>(1));var confirmed=rd.GetBoolean(2);
-                var receiptBrand=FreshReceiptBrand.Read(rd,3) with {Website=rd.GetString(13),WhatsApp=rd.GetString(14)};
+                var receiptBrand=FreshReceiptBrand.Read(rd,3) with {Website=rd.GetString(13),WhatsApp=rd.GetString(14),LogoName=rd.GetString(15)};
                 result=new(code,version,confirmed,receiptBrand){PaymentMethods=ReadPaymentMethods(rd.GetString(10)),AutomaticTailorAssignment=rd.GetBoolean(11),AllowWalkInCustomer=rd.GetBoolean(12)};
             }else await cmd.ExecuteNonQueryAsync(ct);
             await tx.CommitAsync(ct);return result;

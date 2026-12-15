@@ -30,7 +30,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
     public static string Money(decimal x)=>x.ToString("0.000",CultureInfo.InvariantCulture);
     public static string Method(byte method)=>method switch {1=>"Cash / نقداً",2=>"KNET",3=>"Card / بطاقة",4=>"WAMD",5=>"Bank transfer / تحويل بنكي",6=>"Other / أخرى",_=>"Unknown / غير معروف"};
     public string PaymentStatus=>Status==7?"CANCELLED / ملغى":Outstanding==0?"PAID / مدفوع":Received<=0?"UNPAID / غير مدفوع":"PARTIALLY PAID / مدفوع جزئياً";
-    public InvoiceDataSet Prepare(string schema)
+    public InvoiceDataSet Prepare(string schema,byte[]? logo=null,string? logoMime=null)
     {
         var data=new InvoiceDataSet(schema);
         var header=data.Header.NewRow();
@@ -50,7 +50,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         var methodsAr=Payments.Where(p=>p.Kind is 1 or 4).Select(p=>Method(p.Method).Split(" / ").Last()).Distinct().ToArray();
         header["ReceiptPaymentMethodAr"]=methodsAr.Length==0?"غير مسجل":string.Join(" / ",methodsAr);
         header["Website"]=Brand.Website;header["WhatsApp"]=Brand.WhatsApp;
-        header["Logo"]=DBNull.Value;data.Header.Rows.Add(header);
+        header["Logo"]=(object?)logo??DBNull.Value;header["LogoMime"]=logoMime??"";data.Header.Rows.Add(header);
         int n=0;
         foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item",string.IsNullOrWhiteSpace(l.SizeAr)?l.Size:l.SizeAr,string.IsNullOrWhiteSpace(l.ColourAr)?l.Colour:l.ColourAr);
         if(Discount>0)data.Lines.Rows.Add(++n,"Order discount","خصم الطلب","",1,Money(-Discount),Money(-Discount),"","","Discount","","");
@@ -141,7 +141,7 @@ public sealed partial class FreshProductService
             {
                 if(await r.ReadAsync(ct))
                 {
-                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11) with {Website=r.GetString(24),WhatsApp=r.GetString(25)},SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21),CashierNameAr=r.GetString(22),TailorNamesAr=r.GetString(23)};
+                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11) with {Website=r.GetString(24),WhatsApp=r.GetString(25),LogoName=r.GetString(26)},SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21),CashierNameAr=r.GetString(22),TailorNamesAr=r.GetString(23)};
                     await r.NextResultAsync(ct);
                     while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)){SizeAr=r.GetString(7),ColourAr=r.GetString(8)});
                     await r.NextResultAsync(ct);

@@ -298,18 +298,28 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
         if(section is not (null or "payments"))return BadRequest();
         ViewData["PaymentSection"]=section=="payments";
-        try{return View("ShopSetup",await products.ShopSetupAsync(actor,0,null,null,ct));}
+        try
+        {
+            var setup=await products.ShopSetupAsync(actor,0,null,null,ct);
+            if(setup is not null&&section!="payments")
+                ViewData["BrandLogo"]=await ProductImageFiles.ReadLogoDataUriAsync(configuration["FreshAuth:ImageDirectory"],setup.Brand.LogoName,ct);
+            return View("ShopSetup",setup);
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost("/settings/save"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,bool confirmed,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null,int[]? paymentMethods=null,bool? automaticTailorAssignment=null,bool? allowWalkInCustomer=null,string? website=null,string? whatsApp=null)
+    public async Task<IActionResult> SaveShopSetup(byte operation,string expected,string? store,bool confirmed,CancellationToken ct,string? businessName=null,string? businessNameAr=null,string? address=null,string? addressAr=null,string? mobile=null,string? email=null,string? footer=null,int[]? paymentMethods=null,bool? automaticTailorAssignment=null,bool? allowWalkInCustomer=null,string? website=null,string? whatsApp=null,IFormFile? logoFile=null,bool removeLogo=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
         if(!ModelState.IsValid||operation is not (1 or 5 or 6 or 8 or 10)||operation==10&&allowWalkInCustomer is null||operation==8&&automaticTailorAssignment is null||operation==5&&!confirmed||operation==6&&!Request.Form.ContainsKey("paymentMethodsSubmitted"))return BadRequest("Invalid setup request.");
+        string? newLogoPath=null;
+        bool saveStarted=false;
         try
         {
+            if((logoFile is not null||removeLogo)&&operation!=5)return BadRequest("Invalid logo operation.");
+            if(logoFile is not null&&removeLogo)return BadRequest("Choose replace or remove, not both.");
             FreshReceiptBrand? brand=null;
             if(operation==5)
             {
@@ -317,18 +327,32 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
                 // Only a legacy request that omits a field should retain its saved value.
                 var hasWebsite=Request.Form.ContainsKey("website");
                 var hasWhatsApp=Request.Form.ContainsKey("whatsApp");
-                var prior=hasWebsite&&hasWhatsApp?null:(await products.ShopSetupAsync(actor,0,null,null,ct))!.Brand;
+                var prior=(await products.ShopSetupAsync(actor,0,null,null,ct))!;
+                if(prior.Version!=expected)throw new FreshProductConflictException();
+                string logoName=removeLogo?"":prior.Brand.LogoName;
+                if(logoFile is not null)
+                {
+                    if(logoFile.Length>ProductImageFiles.MaxLogoBytes||logoFile.ContentType is not ("image/png" or "image/jpeg"))
+                        throw new ArgumentException("Choose a PNG or JPEG logo up to 1 MB.");
+                    var saved=await files.StoreAsync(configuration["FreshAuth:ImageDirectory"],"logo",logoFile,ct);
+                    newLogoPath=saved.FullPath;
+                    logoName=Path.GetFileName(saved.PublicPath);
+                }
                 brand=new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??"")
                 {
-                    Website=hasWebsite?website??"":prior!.Website,
-                    WhatsApp=hasWhatsApp?whatsApp??"":prior!.WhatsApp
+                    Website=hasWebsite?website??"":prior.Brand.Website,
+                    WhatsApp=hasWhatsApp?whatsApp??"":prior.Brand.WhatsApp,
+                    LogoName=logoName
                 };
             }
+            saveStarted=true;
             await products.ShopSetupAsync(actor,operation,expected,store,ct,brand,operation==6?paymentMethods??[]:null,automaticTailorAssignment,allowWalkInCustomer);
             return operation==8?RedirectToAction(nameof(DeliverySettings)):operation==6?RedirectToAction(nameof(ShopProfile),new{section="payments"}):RedirectToAction(nameof(ShopProfile));
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
-        catch(FreshProductConflictException){return Conflict("Shop settings changed. Reload.");}
-        catch(ArgumentException ex){return BadRequest(ex.Message);}
+        catch(FreshProductConflictException){if(newLogoPath is not null)ProductImageFiles.Cleanup([newLogoPath]);return Conflict("Shop settings changed. Reload.");}
+        catch(ArgumentException ex){if(newLogoPath is not null)ProductImageFiles.Cleanup([newLogoPath]);return BadRequest(ex.Message);}
+        catch(IOException){if(!saveStarted&&newLogoPath is not null)ProductImageFiles.Cleanup([newLogoPath]);return StatusCode(503,"Logo storage unavailable.");}
+        catch{if(!saveStarted&&newLogoPath is not null)ProductImageFiles.Cleanup([newLogoPath]);throw;}
     }
 }

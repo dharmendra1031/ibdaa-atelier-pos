@@ -4,7 +4,9 @@
 @{ViewData["Title"]="Customer receipt / إيصال العميل";string Money(decimal d)=>FreshReceipt.Money(d);}
 <section class="card p-3" data-receipt="@Model.Invoice">
 <div class="d-print-none"><a asp-action="Payment" asp-route-invoice="@Model.Invoice">Back to order / العودة للطلب</a> · <a asp-action="ReceiptPdf" asp-route-id="@ViewData["OrderId"]" asp-route-paper="a4">A4 PDF</a> · <a asp-action="ReceiptPdf" asp-route-id="@ViewData["OrderId"]" asp-route-paper="80mm">80mm PDF</a></div>
-<header class="mb-3" data-receipt-shop="true"><h1 class="h3">@Model.Brand.Name / @Model.Brand.NameAr</h1>
+<header class="mb-3" data-receipt-shop="true">
+@if(ViewData["BrandLogo"] is string logo){<img src="@logo" alt="Shop logo / شعار المتجر" width="96" height="96" style="object-fit:contain" data-receipt-logo/>}
+<h1 class="h3">@Model.Brand.Name / @Model.Brand.NameAr</h1>
 <p class="mb-1">@Model.Brand.Address @Model.Brand.AddressAr</p>
 <p class="mb-1" dir="ltr">@Model.Brand.Mobile @Model.Brand.Email</p>
 @if(!string.IsNullOrEmpty(Model.Brand.Website)||!string.IsNullOrEmpty(Model.Brand.WhatsApp)){

@@ -71,7 +71,13 @@ test("invoice uses one number, settings branding and typed payment/change fields
     for (const prefix of ["IBD-S-", "IBD-H-", "IBD-W-"]) assert.ok(receipt.includes(prefix));
     assert.match(receipt, /<EmbeddedImage Name="ClientMonogram">/);
     assert.match(receipt, /<EmbeddedImage Name="WebsiteQr">/);
-    assert.match(receipt, /WhatsApp 00965 98713551/);
+    for (const report of [a4, receipt, read("src/IbdaaAtelier.Web/Reports/Invoice80mmAr.rdlc")]) {
+        assert.match(report, /Fields!WhatsApp\.Value/);
+        assert.match(report, /Fields!Website\.Value/);
+        assert.match(report, /<Image Name="ShopLogo"><Source>Database<\/Source>/);
+    }
+    assert.match(fulfillment, /header\["WhatsApp"\]=Brand\.WhatsApp/);
+    assert.match(mapper, /ClientMonogram/);
     assert.match(receipt, /Fields!LineKind\.Value &lt;&gt; "Item"/);
     for (const field of ["SalesChannel","CashierName","Location","VisitArea","TailorNames","NetSubtotal","ShippingCharge","ReceiptPaymentMethod","SizeName","ColourName","LineKind"]) {
         assert.ok(xsd.includes(`name="${field}"`));

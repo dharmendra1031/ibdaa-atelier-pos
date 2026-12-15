@@ -15,6 +15,15 @@ public static class InvoiceReportService
             _ => throw new ArgumentException("Unknown paper size.", nameof(paper))
         };
 
+        // Existing embedded monogram is the default for old installations or missing custom logo.
+        if(data.Header.Rows.Count==1&&data.Header.Rows[0].IsNull("Logo"))
+        {
+            var defaultReport=System.Xml.Linq.XDocument.Load(Path.Combine(contentRoot,"Reports","Invoice80mm.rdlc"));
+            var ns=defaultReport.Root!.Name.Namespace;
+            var embedded=defaultReport.Descendants(ns+"EmbeddedImage").Single(x=>(string?)x.Attribute("Name")=="ClientMonogram");
+            data.Header.Rows[0]["Logo"]=Convert.FromBase64String(embedded.Element(ns+"ImageData")!.Value);
+            data.Header.Rows[0]["LogoMime"]=embedded.Element(ns+"MIMEType")!.Value;
+        }
         var file = Path.Combine(contentRoot, "Reports", reportName);
         using var definition = File.OpenRead(file);
         using var report = new LocalReport();
