@@ -1498,7 +1498,8 @@ with sync_playwright() as pw:
     assert cashier_ctx.request.get(BASE+"/pos/booking-customers",params={"search":"Walk-in Customer","channel":1}).json()==[]
     goto("/settings")
     page.locator("#allow-walk-in").select_option("false")
-    page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
     expect(page.locator("#allow-walk-in")).to_have_value("false")
     assert cashier_tab.goto(BASE+"/pos").status==200
     expect(cashier_tab.locator("#fresh-booking")).to_have_attribute("data-walk-in","false")
@@ -1622,7 +1623,8 @@ with sync_playwright() as pw:
     assert denied.status==400,denied.text()
     goto("/settings")
     page.locator("#allow-walk-in").select_option("true")
-    page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
     expect(page.locator("#allow-walk-in")).to_have_value("true")
     guest_preview=ctx.request.post(BASE+"/pos/book",form=dict(guest_body,preview="true"))
     assert guest_preview.status==200,guest_preview.text()
@@ -1644,7 +1646,8 @@ with sync_playwright() as pw:
     expect(page.locator("[data-receipt-balance]")).to_have_attribute("data-receipt-balance","0.000")
     goto("/settings")
     page.locator("#allow-walk-in").select_option("false")
-    page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator('[data-setup="walk-in"]').get_by_role("button",name="Save POS settings").click()
     expect(page.locator("#allow-walk-in")).to_have_value("false")
     print("PASS: mixed walk-in setting enforcement, unpaid and partial rejection, anonymous full payment and exact retry")
 
