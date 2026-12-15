@@ -4,6 +4,7 @@ import json
 import os
 from collections import defaultdict
 from pathlib import Path
+from verify_originals import PHOTO_COUNT
 from playwright.sync_api import sync_playwright, expect
 
 BASE = "https://127.0.0.1:5443"
@@ -12,7 +13,7 @@ groups=defaultdict(list)
 for item in report["records"]:
     if item["product_code"]:
         groups[item["product_code"]].append(item)
-assert len(groups)==45 and sum(map(len,groups.values()))==191
+assert len(groups)==45 and sum(map(len,groups.values()))==PHOTO_COUNT
 
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
@@ -57,7 +58,7 @@ with sync_playwright() as pw:
                 if sample is None: sample=(code,args)
             verified+=1
         assert not by_order
-    assert verified==191 and sample
+    assert verified==PHOTO_COUNT and sample
     code,args=sample
     assert pos.goto(BASE+"/pos").status==200
     pos.locator("#product-search").fill(code)
@@ -68,5 +69,5 @@ with sync_playwright() as pw:
     assert cashier.request.get(BASE+"/products/gallery-image"+args,max_redirects=0).status==403
     anonymous=browser.new_context(ignore_https_errors=True)
     assert anonymous.request.get(BASE+"/pos/product-photo"+args,max_redirects=0).status==302
-    print("V2 ORIGINAL GALLERY ACCEPTANCE PASS: 191 byte-identical photos via both authorized routes, 45 primary mappings, actual POS image decode and access restrictions")
+    print(f"V2 ORIGINAL GALLERY ACCEPTANCE PASS: {PHOTO_COUNT} byte-identical photos via both authorized routes, 45 primary mappings, actual POS image decode and access restrictions")
     browser.close()

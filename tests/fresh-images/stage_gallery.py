@@ -3,7 +3,7 @@ import argparse
 import json
 import shutil
 from pathlib import Path
-from verify_originals import manifest, decode, MANIFEST_HASH
+from verify_originals import manifest, decode, MANIFEST_HASH, PHOTO_COUNT
 
 def main():
     parser = argparse.ArgumentParser()
@@ -14,7 +14,7 @@ def main():
     args = parser.parse_args()
     expected = manifest()
     report = json.loads((args.package/"report.json").read_text())
-    assert report["manifest_sha256"] == MANIFEST_HASH and report["expected"] == 192 and report["verified"] == 192 and report["failed"] == 0
+    assert report["manifest_sha256"] == MANIFEST_HASH and report["expected"] == len(expected) and report["verified"] == len(expected) and report["failed"] == 0
     rows = {r["filename"]: r for r in report["records"]}
     assert len(report["records"]) == len(rows) == len(expected)
     files = args.package/"originals"
@@ -29,7 +29,7 @@ def main():
         assert all(row[k] == v for k,v in decode(data,item["format"]).items())
         if item["product_code"]:
             values.append((item["product_code"],"uploads/ibdaa-seed/"+item["filename"],item["display_order"],int(item["primary_candidate"])))
-    assert len(values)==191
+    assert len(values)==PHOTO_COUNT
     args.destination.mkdir(parents=True,exist_ok=False)
     for item in expected:
         shutil.copyfile(files/item["filename"],args.destination/item["filename"])
@@ -49,7 +49,7 @@ DECLARE @images TABLE(ProductCode varchar(30),ImagePath nvarchar(260) PRIMARY KE
 INSERT @images VALUES
 """
         sql += ",\n".join(f"('{code}',N'{path}',{order},{primary})" for code,path,order,primary in values)
-        sql += """;
+        sql += f""";
 IF EXISTS(SELECT 1 FROM dbo.Products WHERE ProductCode IN(SELECT ProductCode FROM @images))
     THROW 52401,'Gallery fixture already exists',1;
 INSERT dbo.Categories(Name,NameAr,IsActive) VALUES(N'Original gallery CI fixture',N'فئة صور الاختبار',1);
@@ -59,14 +59,14 @@ SELECT DISTINCT @category,ProductCode,N'Gallery fixture '+ProductCode,N'اختب
 INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)
 SELECT p.ProductId,i.ImagePath,i.DisplayOrder,i.IsPrimary,1 FROM @images i JOIN dbo.Products p ON p.ProductCode=i.ProductCode;
 IF (SELECT COUNT(*) FROM dbo.Products WHERE CategoryId=@category)<>45 OR
-   (SELECT COUNT(*) FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId WHERE p.CategoryId=@category)<>191 OR
+   (SELECT COUNT(*) FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId WHERE p.CategoryId=@category)<>{PHOTO_COUNT} OR
    (SELECT COUNT(*) FROM dbo.ProductImages i JOIN dbo.Products p ON p.ProductId=i.ProductId WHERE p.CategoryId=@category AND i.IsPrimary=1)<>45
     THROW 52403,'V2 gallery fixture count mismatch',1;
 COMMIT;
-PRINT 'PASS: V2 test-only 45 source codes, 191 original image mappings, 45 primary images';
+PRINT 'PASS: V2 test-only 45 source codes, {PHOTO_COUNT} original image mappings, 45 primary images';
 """
         args.sql.write_text(sql,encoding="utf-8")
-        print("PASS: staged 192 original files after independent byte-hash and decode verification")
+        print(f"PASS: staged {len(expected)} original files after independent byte-hash and decode verification")
         return
     sql = """SET ANSI_NULLS ON;
 SET QUOTED_IDENTIFIER ON;
@@ -82,7 +82,7 @@ DECLARE @images TABLE(ProductCode varchar(20),ImagePath nvarchar(260) PRIMARY KE
 INSERT @images VALUES
 """
     sql += ",\n".join(f"('{code}',N'{path}',{order},{primary})" for code,path,order,primary in values)
-    sql += """;
+    sql += f""";
 IF (SELECT COUNT(DISTINCT i.ProductCode) FROM @images i JOIN dbo.Products p WITH(UPDLOCK,HOLDLOCK) ON p.ProductCode=i.ProductCode WHERE p.IsActive=0)<>45
     THROW 52401,'Missing or active catalogue product',1;
 IF EXISTS(SELECT 1 FROM dbo.ProductImages x WHERE x.ImagePath LIKE N'uploads/ibdaa-seed/%' AND NOT EXISTS(
@@ -92,12 +92,12 @@ IF EXISTS(SELECT 1 FROM dbo.ProductImages x WHERE x.ImagePath LIKE N'uploads/ibd
 INSERT dbo.ProductImages(ProductId,ImagePath,DisplayOrder,IsPrimary,IsActive)
 SELECT p.ProductId,i.ImagePath,i.DisplayOrder,i.IsPrimary,0 FROM @images i JOIN dbo.Products p ON p.ProductCode=i.ProductCode
 WHERE NOT EXISTS(SELECT 1 FROM dbo.ProductImages x WITH(UPDLOCK,HOLDLOCK) WHERE x.ImagePath=i.ImagePath);
-IF (SELECT COUNT(*) FROM dbo.ProductImages WHERE ImagePath LIKE N'uploads/ibdaa-seed/%')<>191
+IF (SELECT COUNT(*) FROM dbo.ProductImages WHERE ImagePath LIKE N'uploads/ibdaa-seed/%')<>{PHOTO_COUNT}
     THROW 52403,'Original image count mismatch',1;
 COMMIT;
-PRINT 'PASS: 191 original image paths, inactive, mapped to 45 products';
+PRINT 'PASS: {PHOTO_COUNT} original image paths, inactive, mapped to 45 products';
 """
     args.sql.write_text(sql,encoding="utf-8")
-    print("PASS: staged 192 original files after independent byte-hash and decode verification; prepared 191 inactive image rows")
+    print(f"PASS: staged {len(expected)} original files after independent byte-hash and decode verification; prepared {PHOTO_COUNT} inactive image rows")
 if __name__=="__main__":
     main()

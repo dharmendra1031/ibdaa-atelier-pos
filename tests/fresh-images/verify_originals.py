@@ -6,7 +6,9 @@ import io
 import json
 import re
 import tempfile
+import urllib.error
 import urllib.request
+import time
 from pathlib import Path
 from PIL import Image
 
@@ -15,10 +17,11 @@ BASE = "https://api.ibdaaatelier.com/storage/v1/object/public/"
 MAX_BYTES = 25 * 1024 * 1024
 MAX_PIXELS = 25_000_000
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
-MANIFEST_HASH = "9d5d2f143c76ae279915bf31ece36951680cb52f874da704a53641067325cd57"
+MANIFEST_HASH = "334572ce33cc48b9d750046b5f5e58d8e0665a300841f208ec7e6fac1f81f8ea"
+PHOTO_COUNT = 200
 
 def manifest():
-    raw = (ROOT / "original-images.txt").read_bytes()
+    raw = (ROOT / "original-images.txt").read_bytes().replace(b"\r\n", b"\n")
     if hashlib.sha256(raw).hexdigest() != MANIFEST_HASH:
         raise ValueError("Source manifest checksum mismatch")
     records = []
@@ -33,7 +36,7 @@ def manifest():
             records.append(dict(product_code=f"IBD-WEB-{code}", display_order=order,
                 primary_candidate=order == 1, filename=name, format="WEBP",
                 source_url=BASE+"product-images/"+name))
-    if n != 45 or len(records) != 191 or len({r["filename"] for r in records}) != 191:
+    if n != 45 or len(records) != PHOTO_COUNT or len({r["filename"] for r in records}) != PHOTO_COUNT:
         raise ValueError("Unexpected catalogue image count")
     logo = "logo-1786403997815-rdpy2s.jpeg"
     records.append(dict(product_code=None, filename=logo, format="JPEG",
@@ -62,11 +65,20 @@ def fetch_one(item, folder):
     try:
         opener = urllib.request.build_opener(NoRedirect)
         request = urllib.request.Request(item["source_url"], headers={"User-Agent": "IBDAA-Development-Image-Review/1.0", "Accept": "image/webp,image/jpeg"})
-        with opener.open(request, timeout=15) as response:
-            expected_mime = "image/webp" if item["format"] == "WEBP" else "image/jpeg"
-            if response.status != 200 or response.headers.get_content_type() != expected_mime:
-                raise ValueError("Unexpected HTTP response or MIME")
-            data = response.read(MAX_BYTES + 1)
+        for attempt in range(3):
+            try:
+                with opener.open(request, timeout=15) as response:
+                    expected_mime = "image/webp" if item["format"] == "WEBP" else "image/jpeg"
+                    if response.status != 200 or response.headers.get_content_type() != expected_mime:
+                        raise ValueError("Unexpected HTTP response or MIME")
+                    data = response.read(MAX_BYTES + 1)
+                break
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                if isinstance(error, urllib.error.HTTPError) and error.code not in (408,429,500,502,503,504):
+                    raise
+                if attempt == 2:
+                    raise
+                time.sleep(2 ** attempt)
         result.update(decode(data, item["format"]))
         (folder / item["filename"]).write_bytes(data)
         result["status"] = "verified_decode"
@@ -108,7 +120,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         rows = list(pool.map(lambda item: fetch_one(item, folder), items))
     valid = [r for r in rows if r["status"] == "verified_decode"]
-    report = {"source_snapshot": "2026-12-05", "manifest_sha256": MANIFEST_HASH,
+    report = {"source_snapshot": "2026-12-14", "manifest_sha256": MANIFEST_HASH,
               "expected": len(items), "verified": len(valid),
               "failed": len(items)-len(valid), "total_bytes": sum(r["bytes"] for r in valid),
               "gallery_mapping_review_required": True, "records": rows}
@@ -128,7 +140,7 @@ def main():
                     display_order=r["display_order"], is_primary=r["primary_candidate"],
                     is_active=False, sha256=r["sha256"]) for r in valid if r["product_code"]]
     (args.output/"inactive-image-candidates.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
-    print("PASS: 191 inactive image metadata candidates and 1 original logo; no database writes")
+    print(f"PASS: {PHOTO_COUNT} inactive image metadata candidates and 1 original logo; no database writes")
     return 0
 
 if __name__ == "__main__":

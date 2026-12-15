@@ -1686,8 +1686,8 @@ foreach(var pair in new[]{(Actor:multiTailorA,Job:multiJobA),(Actor:multiTailorB
     Check((await purchaseSvc.MaterialUsageAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.All(x=>x.CostKwd is null),"MAT-05E.1 both tailors see quantities but never costs");
     foreach(byte stage in new byte[]{3,4})
     {
-        var row=(await jobs.ReadAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.Single();
-        await jobs.UpdateAsync(pair.Actor,row.Id,row.Version,stage,ct);
+        var tailorJob=(await jobs.ReadAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.Single();
+        await jobs.UpdateAsync(pair.Actor,tailorJob.Id,tailorJob.Version,stage,ct);
     }
     var ready=(await jobs.ReadAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.Single();
     await jobs.QualityCheckAsync(actor,ready.Id,ready.Version,true,null,ct);
