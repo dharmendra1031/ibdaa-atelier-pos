@@ -1461,6 +1461,22 @@ Check(shortageEstimate.MaterialStock is {Length:0},"MAT-05 schedule-only skips m
 var shortageQuote=await pos.BookWalkInAsync(actor,shortageKey,gccIds["KW"],shortageCart,ct,preview:true);
 Check(shortageQuote.MaterialStock is {Length:1}&&shortageQuote.MaterialStock[0].RequiredQuantity==2000000m&&shortageQuote.MaterialStock[0].AvailableQuantity==shortageBefore&&shortageBefore<2000000m,"MAT-05 consolidated shortage is informational");
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 preview never mutates physical stock");
+var shortageOrder=await pos.BookWalkInAsync(actor,shortageKey,gccIds["KW"],shortageCart,ct,confirmedQuote:shortageQuote.Quote);
+Check(shortageOrder.Id>0,"MAT-05 shortage does not block confirmed booking");
+await using(var db=new SqlConnection(bootstrap))
+{
+    await db.OpenAsync(ct);
+    await using var cmd=new SqlCommand("SELECT COUNT(*),COALESCE(SUM(r.PlannedQuantity),0) FROM dbo.OrderMaterialRequirements r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order AND r.MaterialId=@material",db);
+    cmd.Parameters.AddWithValue("@order",shortageOrder.Id);
+    cmd.Parameters.AddWithValue("@material",matId);
+    await using var reader=await cmd.ExecuteReaderAsync(ct);
+    Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==2&&reader.GetDecimal(1)==2000000m,"MAT-05 confirmed shortage preserves exact planned material snapshots");
+}
+Check((await pos.BookWalkInAsync(actor,shortageKey,gccIds["KW"],shortageCart,ct,confirmedQuote:shortageQuote.Quote)).Replayed,"MAT-05 shortage booking idempotent");
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 confirmed shortage booking never deducts physical stock");
+var shortageOrderRow=(await pos.OrderRegisterAsync(actor,shortageOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+await pos.CancelUnpaidOrderAsync(actor,shortageOrderRow.Id,shortageOrderRow.Version,"CI release shortage fixture",ct);
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 cancellation before material issue leaves physical stock unchanged");
 var mobileMeasurementKey=Guid.NewGuid();
 var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
 var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);
