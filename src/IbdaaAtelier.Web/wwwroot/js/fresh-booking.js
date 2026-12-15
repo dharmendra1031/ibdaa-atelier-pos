@@ -31,6 +31,31 @@
  const walkInRow={id:0,name:'Walk-in Customer',nameAr:'عميل عابر',mobile:'',countryCode:'KW'};
  function isGcc(){const country=customer.selectedOptions[0]?.dataset.country;return !!country&&country!=='KW';}
  function sync(){const locked=busy||completed||uncertain;el('import-website-pdf').disabled=locked||cart.length>0||alteration;for(const id of ['pos-tailoring','pos-alteration']){const b=el(id);if(b)b.disabled=locked||itemDialog.open;}for(const button of el('checkout-method-buttons').querySelectorAll('button'))button.disabled=locked;el('new-pos-customer').disabled=locked||!channel.value;el('customer-search').disabled=locked||!channel.value;el('find-customer').disabled=locked||!channel.value;el('open-order-details').disabled=locked;el('edit-order-address').disabled=locked;el('use-order-address').disabled=locked;el('order-channel').disabled=locked||(isGcc()&&cart.length>0);fulfillment.disabled=locked||isGcc();el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||!materialInputsValid()||(!autoTailor&&!manualReady)||((alteration||item?.product.type===1)&&!itemEstimate);}
+ // Display metadata stays in the browser; only IDs and quantities enter booking.
+ function setLineMaterials(line,details){
+  if(details.product.type!==2)return;
+  line.materials=(details.materials||[]).map(m=>({materialId:m.materialId,quantityPerPiece:Number(materialEdits.get(m.materialId)??m.quantityPerPiece)}));
+  line.materialDisplay=(details.materials||[]).map(m=>({materialId:m.materialId,name:name(m),unitCode:m.unitCode,decimalPlaces:m.decimalPlaces}));
+ }
+ function lineMaterialTotals(line){
+  const metadata=new Map((line.materialDisplay||[]).map(m=>[m.materialId,m]));
+  return (line.materials||[]).filter(m=>m.quantityPerPiece>0&&metadata.has(m.materialId)).map(m=>({...metadata.get(m.materialId),milli:Math.round(m.quantityPerPiece*1000)*line.quantity}));
+ }
+ function materialQuantity(m){return (m.milli/1000).toFixed(m.decimalPlaces)+' '+m.unitCode;}
+ function drawCartMaterials(){
+  const section=el('cart-materials'),list=el('cart-materials-list'),totals=new Map();
+  for(const line of cart)for(const m of lineMaterialTotals(line)){
+   const existing=totals.get(m.materialId);
+   if(existing)existing.milli+=m.milli;else totals.set(m.materialId,{...m});
+  }
+  list.replaceChildren();section.hidden=totals.size===0;
+  for(const m of totals.values()){
+   const row=document.createElement('div');row.className='d-flex justify-content-between gap-2';row.dataset.cartMaterial=String(m.materialId);
+   const label=document.createElement('span');label.textContent=m.name;
+   const quantity=document.createElement('strong');quantity.dir='ltr';quantity.dataset.cartMaterialQuantity='';quantity.textContent=materialQuantity(m);
+   row.append(label,quantity);list.append(row);
+  }
+ }
  function drawCart(focusLast=false){
   const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop,rows=document.createDocumentFragment();
   el('cart-count').textContent=t('Items: ','العناصر: ')+cart.length;
@@ -42,13 +67,15 @@
    if(measured)details.push(t('Measurements: ','القياسات: ')+measured);
 
    if(details.length){const note=document.createElement('div');note.className='small text-secondary';note.textContent=details.join(' · ');tr.cells[0].append(note);}
+   const materials=lineMaterialTotals(line);
+   if(materials.length){const note=document.createElement('div');note.className='small text-secondary';note.dataset.lineMaterials='';note.textContent=materials.map(m=>m.name+': '+materialQuantity(m)).join(' · ');tr.cells[0].append(note);}
    const dateCell=document.createElement('td');dateCell.dataset.lineDelivery=String(i);dateCell.className='small';tr.insertBefore(dateCell,tr.cells[2]);
    const td=document.createElement('td');
    const edit=document.createElement('button');edit.type='button';edit.className='btn btn-sm btn-outline-primary me-1';edit.textContent=t('Edit','تعديل');edit.disabled=busy||completed||uncertain;edit.onclick=()=>editLine(i);
    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent=t('Remove','حذف');remove.disabled=busy||completed||uncertain;remove.onclick=()=>{cart.splice(i,1);invalidateQuote(null,true);drawCart();};
    td.append(edit,remove);tr.append(td);rows.append(tr);
   });
-  body.replaceChildren(rows);refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
+  body.replaceChildren(rows);drawCartMaterials();refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
  }
  const channel=el('order-channel'),fulfillment=el('order-fulfillment');
  let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, cartEstimate=null, quoteSignature=null, bookedOrder=null, receiptTab=null, quoteAbort=null, quoteRequestOpen=false;
@@ -593,7 +620,7 @@
  const measurements=item.fields.map(m=>{const value=el('measurement-'+m.id).value.trim(),method=m.type===1?el('method-'+m.id)?.value:'';
  return {id:m.id,value,...(method?{method:Number(method)}:{})};}).filter(m=>m.value);
  const line={productId:item.product.id,quantity:Number(el('line-qty').value),sizeId:Number(el('line-size').value)||null,colourId:Number(el('line-colour').value)||null,quotedPrice:item.product.price,measurements,label:name(item.product),displaySize:el('line-size').value?el('line-size').selectedOptions[0]?.textContent:'',displayColour:el('line-colour').value?el('line-colour').selectedOptions[0]?.textContent:''};
- if(item.product.type===2)line.materials=(item.materials||[]).map(m=>({materialId:m.materialId,quantityPerPiece:Number(materialEdits.get(m.materialId)??m.quantityPerPiece)}));
+ setLineMaterials(line,item);
  if(item.product.type!==1&&!autoTailor&&manualChoice)line.tailorId=manualChoice;
  return line;
  }
@@ -709,7 +736,14 @@
    }
    if(details.fields.some(m=>m.required&&!measurements.some(v=>v.id===m.id)))warnings.push(t('Complete required details: ','أكمل التفاصيل المطلوبة: ')+source.name);
    if(Number(product.price)!==Number(source.price))warnings.push(t('Confirm changed price: ','أكد السعر المتغير: ')+source.name);
-   lines.push({productId:product.id,quantity:source.quantity,sizeId:sizes[0]?.id??null,colourId:colours.length===1?colours[0].id:null,quotedPrice:source.price,measurements,label:name(product),displaySize:source.size,displayColour:source.colour??''});
+   const line={productId:product.id,quantity:source.quantity,sizeId:sizes[0]?.id??null,colourId:colours.length===1?colours[0].id:null,quotedPrice:source.price,measurements,label:name(product),displaySize:source.size,displayColour:source.colour??''};
+   // PDF details already include the BOM. Keep the displayed defaults identical
+   // to the explicit planned quantities submitted for the imported line.
+   if(details.product.type===2){
+    line.materials=(details.materials||[]).map(m=>({materialId:m.materialId,quantityPerPiece:m.quantityPerPiece}));
+    line.materialDisplay=(details.materials||[]).map(m=>({materialId:m.materialId,name:name(m),unitCode:m.unitCode,decimalPlaces:m.decimalPlaces}));
+   }
+   lines.push(line);
   }
   if(!autoTailor)warnings.push(t('Select tailor on each item.','اختر الخياط لكل بند.'));
   warnings.push(t('Website total: ','إجمالي الموقع: ')+Number(invoice.total).toFixed(3)+' KWD');
@@ -757,7 +791,7 @@
   el('pos-customer-error').textContent=t('Review customer details and select Save & select to fill the cart.','راجع بيانات العميل ثم احفظ واختر لتعبئة السلة.');
  };
 
- function payloadForm(lines=cart){const form=new FormData(bookingForm);form.set('channel',channel.value);form.set('fulfillment',fulfillment.value);form.set('customerId',customer.value);form.set('walkIn',String(isWalkIn()));if(!isWalkIn()){form.delete('walkInName');form.delete('walkInMobile');}const hasAlt=lines.some(line=>line.serviceId),hasProduct=lines.some(line=>line.productId),mixed=hasAlt&&hasProduct;form.set('alteration',String(hasAlt&&!mixed));form.set('mixed',String(mixed));form.set('payload',JSON.stringify(lines.map(({label,displaySize,displayColour,...line})=>{const isAlt=Boolean(line.serviceId);let body=line;if(isAlt){const {quotedPrice,...service}=line;body={...service,price:quotedPrice};}return mixed?{kind:isAlt?'alteration':'product',line:body}:body;})));return form;}
+ function payloadForm(lines=cart){const form=new FormData(bookingForm);form.set('channel',channel.value);form.set('fulfillment',fulfillment.value);form.set('customerId',customer.value);form.set('walkIn',String(isWalkIn()));if(!isWalkIn()){form.delete('walkInName');form.delete('walkInMobile');}const hasAlt=lines.some(line=>line.serviceId),hasProduct=lines.some(line=>line.productId),mixed=hasAlt&&hasProduct;form.set('alteration',String(hasAlt&&!mixed));form.set('mixed',String(mixed));form.set('payload',JSON.stringify(lines.map(({label,displaySize,displayColour,materialDisplay,...line})=>{const isAlt=Boolean(line.serviceId);let body=line;if(isAlt){const {quotedPrice,...service}=line;body={...service,price:quotedPrice};}return mixed?{kind:isAlt?'alteration':'product',line:body}:body;})));return form;}
  // Schedule-only estimates depend on garments, measurements and capacity, not planned materials.
  // The full quote and final booking continue to carry and validate the complete material payload.
  function scheduleForm(lines=cart){const source=payloadForm(lines.map(({materials,...line})=>line)),form=new FormData();for(const key of ['__RequestVerificationToken','requestKey','channel','fulfillment','customerId','payload','alteration','mixed','walkIn','walkInName','walkInMobile'])if(source.has(key))form.set(key,source.get(key));form.set('preview','true');form.set('scheduleOnly','true');return form;}
