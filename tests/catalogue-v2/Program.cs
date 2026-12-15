@@ -1510,6 +1510,55 @@ Check(await purchaseSvc.SaveMaterialUsageAsync(currentTailor,reconcileReturnKey,
 await CheckReconcileDemand(reconcileBefore.AvailableQuantity-0.5m,reconcileBefore.OutstandingQuantity+1.75m,"MAT-05D return retry does not change demand or stock");
 await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),reconcileJob.Id,0,0,0m,0.5m,0m,"CI demand reconciliation final return",ct,2,reconcileIssue);
 await CheckReconcileDemand(reconcileBefore.AvailableQuantity,reconcileBefore.OutstandingQuantity+2.25m,"MAT-05D full return restores original physical stock and full job demand");
+// MAT-05E: two distinct jobs compete for the same physical receipt.
+var materialRaceKey=Guid.NewGuid();
+var materialRaceQuote=await pos.BookWalkInAsync(actor,materialRaceKey,gccIds["KW"],reconcileCart,ct,preview:true);
+var materialRaceOrder=await pos.BookWalkInAsync(actor,materialRaceKey,gccIds["KW"],reconcileCart,ct,confirmedQuote:materialRaceQuote.Quote);
+var materialRaceJob=(await jobs.ReadAsync(currentTailor,null,null,ct,search:materialRaceOrder.InvoiceNumber)).Rows.Single();
+await jobs.UpdateAsync(currentTailor,materialRaceJob.Id,materialRaceJob.Version,2,ct);
+var materialRaceBefore=await ReadReconcileDemand();
+var materialRaceSource=(await purchaseSvc.MaterialUsageAsync(currentTailor,reconcileJob.Id,null,ct)).Sources.Single(x=>x.Kind==1&&x.Id==usageSource.Id);
+Check(materialRaceSource.Available>0m&&materialRaceSource.Available<=1000000m,"MAT-05E positive shared receipt fixture");
+var materialIssueGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<long?> RaceMaterialIssue(long item)
+{
+    await materialIssueGate.Task;
+    try{return await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),item,1,materialRaceSource.Id,materialRaceSource.Available,0m,0m,"CI material issue race",ct,1);}
+    catch(ArgumentException){return null;}
+    catch(FreshPurchaseConflictException){return null;}
+}
+var materialRaceTasks=new[]{RaceMaterialIssue(reconcileJob.Id),RaceMaterialIssue(materialRaceJob.Id)};
+materialIssueGate.SetResult(true);
+var materialIssueResults=await Task.WhenAll(materialRaceTasks);
+Check(materialIssueResults.Count(x=>x.HasValue)==1,"MAT-05E two distinct jobs cannot over-issue the same receipt");
+var materialWinningJob=materialIssueResults[0].HasValue?reconcileJob.Id:materialRaceJob.Id;
+var materialWinningIssue=materialIssueResults.Single(x=>x.HasValue)!.Value;
+var materialAfterRace=await ReadReconcileDemand();
+Check(materialAfterRace.AvailableQuantity==materialRaceBefore.AvailableQuantity-materialRaceSource.Available&&
+      materialAfterRace.OutstandingQuantity==materialRaceBefore.OutstandingQuantity-Math.Min(2.25m,materialRaceSource.Available)&&
+      materialAfterRace.UncommittedQuantity==Math.Max(0m,materialAfterRace.AvailableQuantity-materialAfterRace.OutstandingQuantity),
+      "MAT-05E winning issue changes physical stock and only its own job demand");
+var materialReturnGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<long?> RaceMaterialReturn()
+{
+    await materialReturnGate.Task;
+    try{return await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),materialWinningJob,0,0,0m,materialRaceSource.Available,0m,"CI material return race",ct,2,materialWinningIssue);}
+    catch(ArgumentException){return null;}
+    catch(FreshPurchaseConflictException){return null;}
+}
+var materialReturnTasks=new[]{RaceMaterialReturn(),RaceMaterialReturn()};
+materialReturnGate.SetResult(true);
+var materialReturnResults=await Task.WhenAll(materialReturnTasks);
+Check(materialReturnResults.Count(x=>x.HasValue)==1,"MAT-05E simultaneous full returns cannot return the same issue twice");
+await CheckReconcileDemand(materialRaceBefore.AvailableQuantity,materialRaceBefore.OutstandingQuantity,"MAT-05E winning return restores exact physical stock and demand");
+foreach(byte raceStage in new byte[]{3,4})
+{
+    materialRaceJob=(await jobs.ReadAsync(currentTailor,materialRaceJob.Id,null,ct)).Rows.Single();
+    await jobs.UpdateAsync(currentTailor,materialRaceJob.Id,materialRaceJob.Version,raceStage,ct);
+}
+materialRaceJob=(await jobs.ReadAsync(currentTailor,materialRaceJob.Id,null,ct)).Rows.Single();
+await jobs.QualityCheckAsync(actor,materialRaceJob.Id,materialRaceJob.Version,true,null,ct);
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity,reconcileBefore.OutstandingQuantity+2.25m,"MAT-05E second job QC releases only its remaining demand");
 foreach(byte reconcileStage in new byte[]{3,4})
 {
     reconcileJob=(await jobs.ReadAsync(currentTailor,reconcileJob.Id,null,ct)).Rows.Single();
