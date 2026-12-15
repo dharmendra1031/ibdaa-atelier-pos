@@ -918,6 +918,25 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#cart-estimate-label")).to_contain_text("estimate")
     expect(guided).to_have_attribute("data-next-step","review")
     print("PASS: product delivery estimate before cart and item-wise schedule visible before payment")
+    # Explicit draft save, then recover in another tab of the same account.
+    draft_key=cashier_tab.locator('#book-form input[name="requestKey"]').input_value()
+    cashier_tab.locator("#save-pos-draft").click()
+    expect(cashier_tab.locator("#pos-draft-status")).to_contain_text("Draft saved")
+    draft_response=cashier_ctx.request.get(BASE+"/pos/draft")
+    assert draft_response.status==200 and draft_response.json()["draft"]["data"]["requestKey"]==draft_key
+    assert "paymentMethod" not in draft_response.json()["draft"]["data"]
+    recovery_tab=cashier_ctx.new_page()
+    assert recovery_tab.goto(BASE+"/pos").status==200
+    recovery_tab.locator("#recover-pos-draft").click()
+    expect(recovery_tab.locator("#pos-draft-found")).to_be_visible()
+    recovery_tab.locator("#continue-pos-draft").click()
+    expect(recovery_tab.locator("#cart-lines tr")).to_have_count(1)
+    expect(recovery_tab.locator("#pos-draft-status")).to_contain_text("Draft recovered")
+    expect(recovery_tab.locator('#book-form input[name="requestKey"]')).to_have_value(draft_key)
+    expect(recovery_tab.locator("#delivery-quote-dialog")).not_to_be_visible()
+    recovery_tab.close()
+    print("PASS: SIMPLE-08C3B explicit draft save and same-account tab recovery without payment confirmation")
+
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
     cashier_tab.locator("#new-pos-customer").click()
     expect(cashier_tab.locator("#pos-customer-dialog")).not_to_be_visible()
@@ -957,6 +976,7 @@ with sync_playwright() as pw:
     booking_data = booking_response.value.json()
     assert booking_data["payment"]["outstanding"] == 0
     invoice = booking_data["invoiceNumber"]
+    assert cashier_ctx.request.get(BASE+"/pos/draft").json()["draft"] is None
     assert invoice.startswith("IBD-S-")
     from urllib.parse import urlparse, parse_qs
     pdf_query = parse_qs(urlparse(pdf_request.value.url).query)

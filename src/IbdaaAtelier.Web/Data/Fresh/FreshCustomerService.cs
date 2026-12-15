@@ -72,10 +72,10 @@ public sealed class FreshCustomerService
     private static string? Clean(string? s)=>string.IsNullOrWhiteSpace(s)?null:s.Trim();
     private static void Param(SqlCommand cmd,string name,SqlDbType type,int size,string? value) =>
         cmd.Parameters.Add(name,type,size).Value=(object?)value??DBNull.Value;
-    public async Task<FreshCustomerPage> SearchAsync(FreshAuthIdentity actor,string? search,long? before,CancellationToken ct,string? countryCode=null,bool includeKuwaitAddress=false)
+    public async Task<FreshCustomerPage> SearchAsync(FreshAuthIdentity actor,string? search,long? before,CancellationToken ct,string? countryCode=null,bool includeKuwaitAddress=false,long? customerId=null)
     {
         search=search?.Trim()??"";
-        if(search.Length>100 || before is <=0 || (countryCode is not null&&!FreshGccCustomerPolicy.Countries.Contains(countryCode))) throw new ArgumentException("Invalid search.");
+        if(search.Length>100 || before is <=0 || customerId is <=0 || (countryCode is not null&&!FreshGccCustomerPolicy.Countries.Contains(countryCode))) throw new ArgumentException("Invalid search.");
         var phones=new string?[6];
         for(var n=0;n<phones.Length;n++)
             try{phones[n]=NormalizeMobile(FreshGccCustomerPolicy.Countries[n],search);}catch(ArgumentException){}
@@ -95,11 +95,13 @@ public sealed class FreshCustomerService
               CASE WHEN @includeKuwaitAddress=1 AND k.CountryCode='KW' THEN COALESCE(JSON_VALUE(c.AddressJson,'$.plotHouse'),JSON_VALUE(c.AddressJson,'$.house')) END
             FROM dbo.Customers c JOIN dbo.Countries k ON k.CountryId=c.CountryId
             WHERE DATALENGTH(c.Mobile)>0 AND (@before IS NULL OR c.CustomerId<@before)
+              AND (@customerId IS NULL OR c.CustomerId=@customerId)
               AND (@countryCode IS NULL OR k.CountryCode=@countryCode)
               AND (@search=N'' OR c.Mobile IN (@phone0,@phone1,@phone2,@phone3,@phone4,@phone5) OR c.Name LIKE @pattern ESCAPE '~' OR c.NameAr LIKE @pattern ESCAPE '~' OR (@mobilePart IS NOT NULL AND c.Mobile LIKE @mobilePart))
             ORDER BY c.CustomerId DESC;
             """,conn,tx);
         cmd.Parameters.Add("@before",SqlDbType.BigInt).Value=(object?)before??DBNull.Value;
+        cmd.Parameters.Add("@customerId",SqlDbType.BigInt).Value=(object?)customerId??DBNull.Value;
         Param(cmd,"@search",SqlDbType.NVarChar,100,search);
         Param(cmd,"@countryCode",SqlDbType.Char,2,countryCode);
         cmd.Parameters.Add("@includeKuwaitAddress",SqlDbType.Bit).Value=includeKuwaitAddress;

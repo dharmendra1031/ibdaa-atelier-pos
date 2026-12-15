@@ -39,6 +39,53 @@ public sealed class PosController(FreshProductService products):Controller
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
+    // Drafts are unsubmitted inputs only. Every checkout uses the normal booking engine.
+    [HttpGet("/pos/draft")]
+    public async Task<IActionResult> ReadDraft([FromServices] FreshCustomerService customers,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        try
+        {
+            var draft=await products.ReadPosDraftAsync(actor,ct);
+            if(draft is null)return Json(new{draft=(FreshPosDraft?)null});
+            FreshCustomerRow? customer=null;
+            if(!draft.Data.WalkIn)
+                customer=(await customers.SearchAsync(actor,null,null,ct,draft.Data.Channel==3?null:"KW",true,draft.Data.CustomerId)).Rows.SingleOrDefault();
+            return Json(new{draft,customer});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPosDraftConflictException){return Conflict();}
+    }
+    [HttpPost("/pos/draft"),ValidateAntiForgeryToken,RequestSizeLimit(1048576)]
+    public async Task<IActionResult> SaveDraft(Guid? revision,string? draft,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        if(!ModelState.IsValid||string.IsNullOrWhiteSpace(draft)||draft.Length>131072)return BadRequest();
+        try
+        {
+            var input=System.Text.Json.JsonSerializer.Deserialize<FreshPosDraftInput>(draft,new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web){UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow});
+            if(input is null)return BadRequest();
+            var saved=await products.SavePosDraftAsync(actor,revision,input,ct);
+            return Json(new{saved.Revision,saved.ExpiresAtUtc});
+        }
+        catch(System.Text.Json.JsonException){return BadRequest();}
+        catch(ArgumentException){return BadRequest();}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPosDraftConflictException){return Conflict();}
+    }
+    [HttpPost("/pos/draft/discard"),ValidateAntiForgeryToken]
+    public async Task<IActionResult> DiscardDraft(Guid revision,CancellationToken ct)
+    {
+        var actor=FreshHttpSession.Read(User);
+        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        if(!ModelState.IsValid||revision==Guid.Empty)return BadRequest();
+        try{await products.DeletePosDraftAsync(actor,revision,ct);return NoContent();}
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+        catch(FreshPosDraftConflictException){return Conflict();}
+    }
+
     [HttpGet("/pos/booking-customers")]
     public async Task<IActionResult> BookingCustomers(string? search,[FromServices] FreshCustomerService customers,CancellationToken ct,byte channel=1)
     {
