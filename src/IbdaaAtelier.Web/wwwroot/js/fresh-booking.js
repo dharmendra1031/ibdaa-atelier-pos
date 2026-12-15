@@ -32,8 +32,7 @@
  function isGcc(){const country=customer.selectedOptions[0]?.dataset.country;return !!country&&country!=='KW';}
  function sync(){const locked=busy||completed||uncertain;el('import-website-pdf').disabled=locked||cart.length>0||alteration;for(const id of ['pos-tailoring','pos-alteration']){const b=el(id);if(b)b.disabled=locked||itemDialog.open;}for(const button of el('checkout-method-buttons').querySelectorAll('button'))button.disabled=locked;el('new-pos-customer').disabled=locked||!channel.value;el('customer-search').disabled=locked||!channel.value;el('find-customer').disabled=locked||!channel.value;el('open-order-details').disabled=locked;el('edit-order-address').disabled=locked;el('use-order-address').disabled=locked;el('order-channel').disabled=locked||(isGcc()&&cart.length>0);fulfillment.disabled=locked||isGcc();el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(!autoTailor&&!manualReady)||((alteration||item?.product.type===1)&&!itemEstimate);}
  function drawCart(focusLast=false){
-  const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop;body.replaceChildren();
-  const total=cart.reduce((sum,line)=>sum+Math.round(line.quotedPrice*1000)*line.quantity,0);
+  const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop,rows=document.createDocumentFragment();
   el('cart-count').textContent=t('Items: ','العناصر: ')+cart.length;
   cart.forEach((line,i)=>{
    const tr=document.createElement('tr');for(const value of [line.label,line.quantity,(Math.round(line.quotedPrice*1000)*line.quantity/1000).toFixed(3)]){const td=document.createElement('td');td.textContent=value;tr.append(td);}
@@ -46,10 +45,10 @@
    const dateCell=document.createElement('td');dateCell.dataset.lineDelivery=String(i);dateCell.className='small';tr.insertBefore(dateCell,tr.cells[2]);
    const td=document.createElement('td');
    const edit=document.createElement('button');edit.type='button';edit.className='btn btn-sm btn-outline-primary me-1';edit.textContent=t('Edit','تعديل');edit.disabled=busy||completed||uncertain;edit.onclick=()=>editLine(i);
-   const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent=t('Remove','حذف');remove.disabled=busy||completed||uncertain;remove.onclick=()=>{cart.splice(i,1);invalidateQuote();drawCart();};
-   td.append(edit,remove);tr.append(td);body.append(tr);
+   const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent=t('Remove','حذف');remove.disabled=busy||completed||uncertain;remove.onclick=()=>{cart.splice(i,1);invalidateQuote(null,true);drawCart();};
+   td.append(edit,remove);tr.append(td);rows.append(tr);
   });
-  el('cart-subtotal').textContent=(total/1000).toFixed(3);refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
+  body.replaceChildren(rows);refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
  }
  const channel=el('order-channel'),fulfillment=el('order-fulfillment');
  let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, cartEstimate=null, quoteSignature=null, bookedOrder=null, receiptTab=null, quoteAbort=null;
@@ -67,12 +66,13 @@
   el('cart-total').textContent=data?Number(data.grandTotal).toFixed(3):shipping===null?'—':subtotal.toFixed(3);
   el('cart-estimate-label').textContent=cartEstimate&&!quoteData?t('(estimate)','(تقديري)'):'';
  }
- function invalidateQuote(){
-  quote=null;quoteData=null;cartEstimate=null;quoteSignature=null;refreshCartSchedule();quoteVersion++;clearTimeout(quoteTimer);quoteAbort?.abort();el('delivery-quote').hidden=true;
+ function invalidateQuote(estimate=null,redrawPending=false){
+  quote=null;quoteData=null;cartEstimate=estimate;quoteSignature=null;quoteVersion++;clearTimeout(quoteTimer);quoteAbort?.abort();el('delivery-quote').hidden=true;
+  if(!redrawPending)refreshCartSchedule();
   if(el('delivery-quote-dialog').open&&!busy&&!uncertain)el('delivery-quote-dialog').close();
-  el('cart-delivery-date').textContent=!cart.length?'—':!customer.value||!channel.value?t('Select customer and channel','اختر العميل وقناة البيع'):t('Calculating…','جار الحساب…');
-  if(cart.length&&customer.value&&channel.value&&!busy&&!completed&&!uncertain)quoteTimer=setTimeout(()=>requestQuote(false),150);
-  sync();
+  el('cart-delivery-date').textContent=estimate?dateText(estimate.deliveryDate):!cart.length?'—':!customer.value||!channel.value?t('Select customer and channel','اختر العميل وقناة البيع'):t('Calculating…','جار الحساب…');
+  if(!estimate&&cart.length&&customer.value&&channel.value&&!busy&&!completed&&!uncertain)quoteTimer=setTimeout(()=>requestQuote(false),150);
+  if(!redrawPending)sync();
  }
  function refreshAddressSummary(){
   const summary=el('pos-address-summary'),fields=Array.from(el('delivery-address').querySelectorAll('input'));
@@ -130,7 +130,7 @@
   selectedCustomer=row;customer.replaceChildren();option(customer,row.id,row.id===0?name(row):name(row)+' — '+row.mobile+' ('+row.countryCode+')');customer.lastElementChild.dataset.country=row.countryCode;customer.value=String(row.id);
   el('selected-customer-name').textContent=name(row);el('selected-customer-mobile').textContent=row.id===0?t('Without registration','بدون تسجيل'):row.mobile+' · '+row.countryCode;
   const history=el('pos-customer-history');if(history){history.href=history.dataset.base+'?'+new URLSearchParams({id:row.id});history.hidden=row.id===0;}
-  closeCustomerResults();searchInput.value=row.id===0?name(row):row.mobile;customerStatus.textContent='';deliveryFields();invalidateQuote();drawCart();return true;
+  closeCustomerResults();searchInput.value=row.id===0?name(row):row.mobile;customerStatus.textContent='';deliveryFields();invalidateQuote(null,true);drawCart();return true;
  }
  function highlightCustomer(index){if(!customerRows.length)return;customerIndex=(index+customerRows.length)%customerRows.length;for(const [i,b] of Array.from(customerResults.children).entries())b.setAttribute('aria-selected',String(i===customerIndex));const active=customerResults.children[customerIndex];searchInput.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
  function drawCustomerResults(rows){
@@ -504,8 +504,7 @@
  if(!alteration&&editingLine>=0&&Number(cart[editingLine].quotedPrice)!==Number(item.product.price)&&el('add-line').dataset.acceptPrice!==String(item.product.price)){showChangedPrice(cart[editingLine]);return;}
  const line=readItemLine(),added=editingLine<0;if(added)cart.push(line);else cart[editingLine]=line;
  const estimate=itemEstimateSignature===JSON.stringify(Array.from(scheduleForm(cart).entries()))?itemEstimate:null;
- closeItem();invalidateQuote();
- if(estimate){clearTimeout(quoteTimer);cartEstimate=estimate;el('cart-delivery-date').textContent=dateText(estimate.deliveryDate);}
+ closeItem();invalidateQuote(estimate,true);
  drawCart(added);};
  function readItemLine(){
  if(alteration){
@@ -579,7 +578,7 @@
   for(const input of el('delivery-address').querySelectorAll('input'))input.value=draft.invoice[input.name]??'';
   bookingForm.elements.notes.value=draft.notes;
   el('saved-address-hint').hidden=true;refreshAddressSummary();showDeliveryDetails(false);
-  cart=draft.lines;invalidateQuote();drawCart(true);
+  cart=draft.lines;invalidateQuote(null,true);drawCart(true);
   message(t('PDF filled. Review measurements, prices, delivery charges and payment before booking.','تم تعبئة الفاتورة. راجع القياسات والأسعار ورسوم التوصيل والدفع قبل الحفظ.')+'\n'+draft.warnings.join('\n'));
  }
  async function prepareWebsitePdf(invoice){
