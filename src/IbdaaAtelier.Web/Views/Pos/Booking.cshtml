@@ -5,6 +5,10 @@
 <section id="fresh-booking" data-ar="@(ar?"true":"false")" data-walk-in="@((ViewData["AllowWalkInCustomer"] is true)?"true":"false")" data-auto-tailor="@((ViewData["AutomaticTailorAssignment"] as bool? ?? true)?"true":"false")" data-can-assign="@(actor is {} assignActor&&FreshAuthorization.Can(assignActor,FreshPermission.AssignTailor)?"true":"false")"
  data-alterations="@Url.Action("BookingAlterations")" data-alteration-photo="@Url.Action("AlterationPhoto")" data-approve-alteration-price="@(actor is {} altPriceActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanApprovePrice(altPriceActor)?"true":"false")"
  data-receipt="@(canReceipt?Url.Action("ReceiptPdf",new{paper="80mm"}):null)" data-payment-key="@Guid.NewGuid()" data-initial-product="@ViewData["ProductId"]" data-categories="@Url.Action("BookingCategories")" data-photo="@Url.Action("ProductPhoto")" data-customers="@Url.Action("BookingCustomers")" data-products="@Url.Action("BookingProducts")" data-item="@Url.Action("BookingItem")" data-import-pdf="@Url.Action("ImportWebsitePdf")">
+<div class="fresh-pos-next" id="pos-next-step" role="status" aria-live="polite" aria-atomic="true">
+<span class="fresh-pos-next-icon" aria-hidden="true">➜</span>
+<strong id="pos-next-text">@(ar?"١. اختر مصدر الطلب":"1. Choose where the order came from")</strong>
+</div>
 <div class="fresh-pos-workspace">
 <div class="fresh-pos-catalogue"><section class="fresh-pos-panel fresh-pos-products">
 @if(actor is {} altActor&&IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(altActor)){
@@ -13,6 +17,7 @@
 <button type="button" id="pos-alteration" class="btn btn-outline-primary" aria-pressed="false">@(ar?"تعديل":"Alteration")</button>
 </div>
 }
+<h2 class="h6 mb-2" id="pos-product-step">@(ar?"٣. اختر المنتج أو الخدمة":"3. Choose a product or service")</h2>
 <label for="product-search" id="pos-catalogue-label" class="visually-hidden">@(ar?"بحث عن المنتج":"Product search")</label>
 <div class="fresh-pos-search-row">
 <div class="input-group"><input id="product-search" type="search" class="form-control" maxlength="100" autocomplete="off" placeholder="@(ar?"اسم المنتج أو الرمز":"Product name or code")"/><button type="button" id="find-product" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
@@ -26,7 +31,7 @@
 <dialog id="item-dialog" class="fresh-pos-dialog fresh-item-dialog" aria-labelledby="item-dialog-title">
 <form id="item-form">
 <header class="fresh-item-header">
-<div><h2 id="item-dialog-title" class="h5 mb-1">@(ar?"تفاصيل المنتج والقياسات":"Product details & measurements")</h2><strong id="item-product-name"></strong><span id="item-product-price" class="d-block text-secondary" dir="ltr"></span></div>
+<div><h2 id="item-dialog-title" class="h5 mb-1">@(ar?"٤. تفاصيل المنتج والقياسات":"4. Product details & measurements")</h2><strong id="item-product-name"></strong><span id="item-product-price" class="d-block text-secondary" dir="ltr"></span></div>
 <button type="button" id="close-item" class="btn btn-outline-secondary" aria-label="@(ar?"إغلاق":"Close")">×</button>
 </header>
 <div class="fresh-item-content">
@@ -52,17 +57,23 @@
 <div class="fresh-pos-checkout"><section class="fresh-pos-panel fresh-pos-cart-panel">
 <div class="fresh-customer-area">
 <div class="d-flex align-items-center justify-content-between gap-2"><h2 class="h5 mb-0">@(ar?"العميل":"Customer")</h2><button type="button" id="new-pos-customer" class="btn btn-outline-primary btn-sm">@(ar?"عميل جديد":"+ New customer")</button></div>
-<label for="customer-search" class="visually-hidden">@(ar?"بحث عن العميل":"Customer search")</label>
 <div class="fresh-customer-source-row mt-2">
-<div class="fresh-customer-lookup">
-<div class="input-group"><input id="customer-search" type="search" class="form-control" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="customer-results" aria-expanded="false" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
-<div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
-</div>
+<div class="fresh-order-source">
+<label for="order-channel" class="form-label mb-1">@(ar?"١. مصدر الطلب":"1. Order from")</label>
 <div class="d-flex gap-1 align-items-center">
-<select name="channel" id="order-channel" form="book-form" class="form-select" aria-label="@(ar?"قناة البيع":"Sales channel")" required><option value="" disabled selected>@(ar?"اختر قناة البيع":"Select channel")</option><option value="1">@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
+<select name="channel" id="order-channel" form="book-form" class="form-select"  required><option value="" disabled selected>@(ar?"اختر مصدر الطلب":"Choose order source")</option><option value="1">@(ar?"المحل":"Shop")</option><option value="2">@(ar?"زيارة منزلية":"Home Visit")</option><option value="3">@(ar?"الموقع الإلكتروني":"Website")</option></select>
 <button type="button" id="import-website-pdf" class="btn btn-success btn-sm text-nowrap flex-shrink-0 px-3" style="min-width:76px" title="@(ar?"استيراد فاتورة الموقع":"Import website invoice PDF")" aria-label="@(ar?"استيراد فاتورة الموقع":"Import website invoice PDF")" hidden>PDF</button>
 <input type="file" id="website-pdf-file" accept="application/pdf,.pdf" hidden/>
 </div>
+
+</div>
+<div class="fresh-customer-lookup">
+<label for="customer-search" class="form-label mb-1">@(ar?"٢. العميل":"2. Find customer")</label>
+
+<div class="input-group"><input id="customer-search" type="search" class="form-control" maxlength="100" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="customer-results" aria-expanded="false" placeholder="@(ar?"الاسم أو الهاتف":"Name or mobile")"/><button type="button" id="find-customer" class="btn btn-outline-primary">@(ar?"بحث":"Search")</button></div>
+<div id="customer-results" role="listbox" class="fresh-customer-results" hidden></div>
+</div>
+
 </div>
 <p id="customer-search-status" class="small text-secondary mb-0" role="status"></p>
 <select id="customer-list" hidden aria-label="Customer"></select>
@@ -104,7 +115,7 @@
 </div>
 <p id="booking-guidance" class="small text-secondary mb-1" role="status"></p>
 <button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"مراجعة الطلب والدفع":"Review order & payment")</button>
-<dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
+<dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"٥. تأكيد الطلب والدفع":"5. Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
 <section id="quote-material-stock" class="mt-2" hidden aria-labelledby="quote-material-stock-title"><h3 id="quote-material-stock-title" class="h6">@(ar?"توفر المواد":"Material availability")</h3><div id="quote-material-stock-list" aria-live="polite"></div><p class="small text-secondary mb-0">@(ar?"المخزون والطلبات القائمة وقت العرض فقط؛ لم يتم حجز المواد.":"Stock and outstanding demand at preview time only; materials are not reserved.")</p></section>
 <div id="checkout-payment" class="border-top mt-2 pt-2">

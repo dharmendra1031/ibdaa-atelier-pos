@@ -1929,3 +1929,12 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 .fresh-cashier-actions .fresh-module-card:focus-visible,.fresh-my-work:focus-visible{outline:3px solid var(--atelier-primary);outline-offset:3px;}
 .fresh-my-work{min-height:48px;display:inline-flex;align-items:center;gap:8px;justify-content:center;}
 @media(max-width:575.98px){.fresh-cashier-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.fresh-cashier-actions .fresh-module-card{padding:12px;min-height:120px;}.fresh-cashier-actions .fresh-module-card strong{font-size:1.05rem;}.fresh-my-work{width:100%;}}
+
+/* SIMPLE-02: one visible next action; no wizard or additional network requests. */
+.fresh-pos-next{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 12px;margin-block-end:10px;border:1px solid var(--atelier-border);border-radius:8px;border-inline-start:4px solid var(--atelier-primary);color:var(--atelier-ink);font-size:1rem;}
+.fresh-pos-next-icon{font-size:1.3rem;color:var(--atelier-primary);line-height:1;}
+[dir="rtl"] .fresh-pos-next-icon{transform:scaleX(-1);}
+.fresh-customer-source-row{grid-template-columns:minmax(112px,35%) minmax(0,1fr);}
+#fresh-booking[data-next-step="source"] #order-channel,#fresh-booking[data-next-step="customer"] #customer-search{outline:2px solid var(--atelier-primary);outline-offset:1px;}
+#fresh-booking[data-next-step="product"] #pos-product-step,#fresh-booking[data-next-step="review"] #preview-delivery{font-weight:750;}
+@media(max-width:480px){.fresh-customer-source-row{grid-template-columns:minmax(0,1fr);}.fresh-pos-next{font-size:.95rem;}}

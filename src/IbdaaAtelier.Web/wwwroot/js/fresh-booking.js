@@ -30,7 +30,22 @@
  const isWalkIn=()=>customer.value==='0';
  const walkInRow={id:0,name:'Walk-in Customer',nameAr:'عميل عابر',mobile:'',countryCode:'KW'};
  function isGcc(){const country=customer.selectedOptions[0]?.dataset.country;return !!country&&country!=='KW';}
- function sync(){const locked=busy||completed||uncertain;el('import-website-pdf').disabled=locked||cart.length>0||alteration;for(const id of ['pos-tailoring','pos-alteration']){const b=el(id);if(b)b.disabled=locked||itemDialog.open;}for(const button of el('checkout-method-buttons').querySelectorAll('button'))button.disabled=locked;el('new-pos-customer').disabled=locked||!channel.value;el('customer-search').disabled=locked||!channel.value;el('find-customer').disabled=locked||!channel.value;el('open-order-details').disabled=locked;el('edit-order-address').disabled=locked;el('use-order-address').disabled=locked;el('order-channel').disabled=locked||(isGcc()&&cart.length>0);fulfillment.disabled=locked||isGcc();el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||!materialInputsValid()||(!autoTailor&&!manualReady)||((alteration||item?.product.type===1)&&!itemEstimate);}
+ function updateNextStep(){
+  const step=busy?'saving':uncertain?'retry':completed?'done':!channel.value?'source':!customer.value?'customer':el('item-dialog').open?'measurements':el('delivery-quote-dialog').open?'payment':cart.length?'review':'product';
+  const prompts={
+   source:t('1. Choose where the order came from','١. اختر مصدر الطلب'),
+   customer:t('2. Find or add the customer','٢. ابحث عن العميل أو أضفه'),
+   product:t('3. Choose a product photo or alteration','٣. اختر صورة المنتج أو خدمة التعديل'),
+   measurements:t('4. Enter the item details and add it to the order','٤. أدخل تفاصيل القطعة وأضفها إلى الطلب'),
+   review:t('5. Review order & payment, or add another item','٥. راجع الطلب والدفع أو أضف قطعة أخرى'),
+   payment:t('5. Choose payment and confirm the order','٥. اختر الدفع وأكد الطلب'),
+   saving:t('Saving your order. Please do not close this page.','جار حفظ الطلب. لا تغلق الصفحة.'),
+   retry:t('Order result not confirmed. Confirm again to check the same order.','لم يتم تأكيد نتيجة الطلب. أكد مجدداً للتحقق من نفس الطلب.'),
+   done:t('Order saved. Open the invoice.','تم حفظ الطلب. افتح الفاتورة.')
+  };
+  if(root.dataset.nextStep!==step){root.dataset.nextStep=step;el('pos-next-text').textContent=prompts[step];}
+ }
+ function sync(){const locked=busy||completed||uncertain;el('import-website-pdf').disabled=locked||cart.length>0||alteration;for(const id of ['pos-tailoring','pos-alteration']){const b=el(id);if(b)b.disabled=locked||itemDialog.open;}for(const button of el('checkout-method-buttons').querySelectorAll('button'))button.disabled=locked;el('new-pos-customer').disabled=locked||!channel.value;el('customer-search').disabled=locked||!channel.value;el('find-customer').disabled=locked||!channel.value;el('open-order-details').disabled=locked;el('edit-order-address').disabled=locked;el('use-order-address').disabled=locked;el('order-channel').disabled=locked||(isGcc()&&cart.length>0);fulfillment.disabled=locked||isGcc();el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||!materialInputsValid()||(!autoTailor&&!manualReady)||((alteration||item?.product.type===1)&&!itemEstimate);updateNextStep();}
  // Display metadata stays in the browser; only IDs and quantities enter booking.
  function setLineMaterials(line,details){
   if(details.product.type!==2)return;
@@ -900,7 +915,7 @@
   const invalidDelivery=Array.from(bookingForm.querySelectorAll('#web-reference input,#order-fulfillment,#order-details-panel input,#order-details-panel textarea')).find(x=>!x.checkValidity());
   if(open&&invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);const label=invalidDelivery.closest('label')?.firstChild?.textContent?.trim();message(t('Complete required field: ','أكمل الحقل المطلوب: ')+(label||t('Delivery details','تفاصيل التسليم')));invalidDelivery.focus();invalidDelivery.reportValidity();return;}
   clearTimeout(quoteTimer);const form=open?payloadForm():scheduleForm();form.set('preview','true');const signature=JSON.stringify(Array.from(form.entries()));
-  if(open&&quote&&quoteSignature===signature){el('delivery-quote-dialog').showModal();return;}
+  if(open&&quote&&quoteSignature===signature){el('delivery-quote-dialog').showModal();updateNextStep();return;}
   quoteAbort?.abort();const controller=new AbortController();quoteAbort=controller;quoteRequestOpen=open;
    const version=++quoteVersion;el('cart-delivery-date').textContent=t('Calculating…','جار الحساب…');
    let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},30000);
@@ -924,10 +939,12 @@
    const enabled=Array.from(checkoutMethod.options).filter(o=>o.value&&o.value!=='0');
    checkoutMethod.value=enabled.length===1?enabled[0].value:enabled.length===0?'0':'';
    checkoutReference.value='';if(split)split.checked=false;presetCheckout(checkoutMethod.value==='0'?0:fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
-   if(open&&!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();
+   if(open&&!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();updateNextStep();
   }catch{if(version===quoteVersion&&(timedOut||!controller.signal.aborted)){el('cart-delivery-date').textContent=t('Date unavailable — retry','الموعد غير متاح — أعد المحاولة');message(timedOut?t('Delivery preview timed out; retry.','انتهت مهلة عرض الموعد؛ أعد المحاولة.'):t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}}finally{clearTimeout(timeout);if(quoteAbort===controller){quoteAbort=null;quoteRequestOpen=false;}}
  }
  el('preview-delivery').onclick=()=>requestQuote(true);
+ el('delivery-quote-dialog').addEventListener('close',updateNextStep);
+ el('item-dialog').addEventListener('close',updateNextStep);
  // Reserve the tab during a real user click, not after asynchronous fetch (popup blockers).
  function reserveReceiptTab(){
   if(!root.dataset.receipt||receiptTab&&!receiptTab.closed)return;
