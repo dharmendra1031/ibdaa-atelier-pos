@@ -1163,6 +1163,7 @@ with sync_playwright() as pw:
             assert restricted.request.get(BASE+url,max_redirects=0).status==403
     print("PASS: owner order follow-up, stage filter and unauthorized report/export access rejected")
     # Profitability route, real job filter and independent role restrictions.
+    admin_ctx, admin_tab = role_session("ci-admin")
     goto("/reports/job-profitability?search="+invoice)
     expect(page.locator('[data-report="job-profitability"]')).to_be_visible()
     profit_rows=page.locator("tr[data-profitability-job]")
@@ -1333,7 +1334,6 @@ with sync_playwright() as pw:
     expect(page.locator("html")).to_have_attribute("lang", "en")
     expect(page.locator("html")).to_have_attribute("dir", "ltr")
     print("PASS: holiday guidance in English and Arabic, Arabic customer-first POS and RTL switch")
-    admin_ctx, admin_tab = role_session("ci-admin")
     # This fixture intentionally has its delegated privileges revoked by the SQL test.
     for restricted_path in ("/products", "/users", "/pos", "/customers"):
         assert admin_ctx.request.get(BASE + restricted_path, max_redirects=0).status == 403, restricted_path
