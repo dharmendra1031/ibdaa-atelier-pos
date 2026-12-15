@@ -1597,6 +1597,17 @@ with sync_playwright() as pw:
     print("PASS: MAT-03P material editing and reset make zero schedule requests; garment quantity still estimates")
     # MAT-04: preserve distinct quantities for the same product/material.
     material_input.fill("2.250")
+    # Reuse this real, valid draft's garment choices in the later mixed-booking
+    # acceptance instead of assuming catalogue IDs or measurement definitions.
+    mat04_choices=cashier_tab.locator("#item-fields").evaluate("""root => ({
+        sizeId:Number(root.querySelector('#line-size').value)||null,
+        colourId:Number(root.querySelector('#line-colour').value)||null,
+        measurements:Array.from(root.querySelectorAll('[id^="measurement-"]')).filter(el=>el.matches('input,select,textarea')&&el.value.trim()).map(el=>{
+            const id=Number(el.id.slice('measurement-'.length));
+            const method=root.querySelector('#method-'+id)?.value;
+            return {id,value:el.value.trim(),...(method?{method:Number(method)}:{})};
+        })
+    })""")
     cashier_tab.locator("#add-line").click()
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
     expect(cashier_tab.locator("[data-cart-material-quantity]")).to_have_text("4.500 MTR")
@@ -2073,6 +2084,66 @@ with sync_playwright() as pw:
     goto("/payments?invoice="+mixed_order["invoiceNumber"])
     expect(page.locator("[data-order-status]")).to_have_attribute("data-order-status","7")
     print("PASS: common unpaid mixed order cancellation")
+
+    # MAT-04: mixed booking with a mapped tailoring product and native alteration.
+    # Verify the actual saved receipt and per-job planned snapshots, not only
+    # client-side consolidation. The alteration has no planned material mapping.
+    goto("/pos")
+    mat_token=page.locator('#book-form input[name="__RequestVerificationToken"]').input_value()
+    mat_product=next(x for x in ctx.request.get(BASE+"/pos/booking-products",params={"search":"CI-DJ"}).json() if x["code"]=="CI-DJ")
+    mat_details=ctx.request.get(BASE+"/pos/booking-item",params={"id":mat_product["id"],"sizeId":mat04_choices["sizeId"]})
+    assert mat_details.status==200,mat_details.text()
+    mat_rows=mat_details.json()["materials"]
+    assert len(mat_rows)==1 and mat_rows[0]["quantityPerPiece"]==4
+    mat_line=dict(mat04_choices,productId=mat_product["id"],quantity=2,quotedPrice=mat_product["price"],materials=[dict(materialId=mat_rows[0]["materialId"],quantityPerPiece=2.25)])
+    mat_alt=dict(alteration)
+    mat_lines=[dict(kind="product",line=mat_line),dict(kind="alteration",line=mat_alt)]
+    mat_body=dict(body,__RequestVerificationToken=mat_token,requestKey=str(uuid.uuid4()),payload=json.dumps(mat_lines))
+    mat_schedule=ctx.request.post(BASE+"/pos/book",form=dict(mat_body,preview="true",scheduleOnly="true",optionsLine=0))
+    assert mat_schedule.status==200,mat_schedule.text()
+    if not mat_schedule.json()["automaticTailorAssignment"]:
+        mat_line["tailorId"]=mat_schedule.json()["tailorCandidates"][0]["tailorId"]
+    mat_bad=[dict(kind="product",line=dict(mat_line,materials=[dict(materialId=mat_rows[0]["materialId"],quantityPerPiece=-1)])),dict(kind="alteration",line=mat_alt)]
+    mat_rejected=ctx.request.post(BASE+"/pos/book",form=dict(mat_body,payload=json.dumps(mat_bad),preview="true"))
+    assert mat_rejected.status==400,mat_rejected.text()
+    mat_body["payload"]=json.dumps(mat_lines)
+    mat_preview=ctx.request.post(BASE+"/pos/book",form=dict(mat_body,preview="true"))
+    assert mat_preview.status==200,mat_preview.text()
+    mat_quote=mat_preview.json()
+    assert len(mat_quote["lineDates"])==2
+    mat_confirm=dict(mat_body,confirmedQuote=mat_quote["quote"],paymentMethod=0)
+    mat_post=ctx.request.post(BASE+"/pos/book",form=mat_confirm)
+    assert mat_post.status==200,mat_post.text()
+    mat_order=mat_post.json()
+    mat_retry=ctx.request.post(BASE+"/pos/book",form=mat_confirm)
+    assert mat_retry.status==200 and mat_retry.json()["id"]==mat_order["id"] and mat_retry.json()["replayed"],mat_retry.text()
+    goto("/pos/receipt?id="+str(mat_order["id"]))
+    expect(page.locator("[data-receipt]")).to_have_attribute("data-receipt",mat_order["invoiceNumber"])
+    expect(page.locator("[data-receipt]").get_by_role("row").filter(has_text=mat_product["name"])).to_have_count(1)
+    expect(page.locator("[data-receipt]").get_by_role("row").filter(has_text=service["name"])).to_have_count(1)
+    mat_order_path="/orders?search="+mat_order["invoiceNumber"]
+    goto(mat_order_path)
+    page.locator(f'tr[data-register-invoice="{mat_order["invoiceNumber"]}"]').get_by_role("link",name="Tailor jobs",exact=True).click()
+    mat_jobs_path=page.url.removeprefix(BASE)
+    mat_jobs=page.locator(f'tr[data-job-invoice="{mat_order["invoiceNumber"]}"]')
+    expect(mat_jobs).to_have_count(2)
+    mat_jobs.filter(has_text="CI-DJ").get_by_role("link",name="Job card",exact=True).click()
+    mat_card_path=page.url.removeprefix(BASE)
+    expect(page.locator("[data-job-material-plan]")).to_contain_text("4.5 MTR")
+    management_language("ar-KW",mat_card_path)
+    expect(page.locator("[data-job-material-plan]").get_by_role("heading",name="المواد المخططة")).to_be_visible()
+    expect(page.locator("[data-job-material-plan]")).to_contain_text("4.5 MTR")
+    management_language("en-US",mat_jobs_path)
+    page.locator(f'tr[data-job-invoice="{mat_order["invoiceNumber"]}"]').filter(has_not_text="CI-DJ").get_by_role("link",name="Job card",exact=True).click()
+    expect(page.locator("[data-job-material-plan]")).to_have_count(0)
+    goto(mat_order_path)
+    page.locator(f'tr[data-register-invoice="{mat_order["invoiceNumber"]}"]').locator("[data-cancel-open]").click()
+    page.locator('#cancel-order-form textarea[name="reason"]').fill("CI release mixed material fixture")
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator('#cancel-order-form button[type="submit"]').click()
+    goto("/payments?invoice="+mat_order["invoiceNumber"])
+    expect(page.locator("[data-order-status]")).to_have_attribute("data-order-status","7")
+    print("PASS: MAT-04 mixed material booking, invalid payload rejection, one receipt, bilingual job snapshot, idempotency and cancellation")
 
     # API-08: synchronized read-only HTTP workload, same authorized cashier
     # identity, five independent HTTP clients. No fake orders or payments.
