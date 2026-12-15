@@ -6,22 +6,41 @@
  ViewData["Title"]=ar?"بطاقة العمل":"Tailor job card";
  string Stage(byte s)=>s switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"جاهز للفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>ar?"مرحلة لاحقة":"Later stage"};
 }
-<section class="card p-3" data-job-card="@r.Id">
+<section class="card p-3 @(isTailor?"fresh-tailor-work-card":"")" data-job-card="@r.Id">
 <div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>
 <h1 class="h3">@ViewData["Title"] — @r.Invoice</h1>
 @if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date<DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-danger" data-overdue-job="true">@(ar?"تجاوز العمل موعد التسليم":"Overdue — delivery date has passed")</p>}
 else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-warning" data-due-today="true">@(ar?"موعد التسليم اليوم":"Due today")</p>}
 @if(r.Urgent && r.OrderStatus is >=1 and <=3){<p class="alert alert-warning" data-urgent-order="true">@(ar?"عاجل — تم اعتماد موعد أقرب":"Urgent — earlier delivery approved")</p>}
-<div class="row">
-<div class="col-md-6"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p>@if(Model.AlterationDetails is not null){<p>@(ar?"خدمة تعديل":"Alteration service")</p>}else{<p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size??"—":r.Size??"—") · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour??"—":r.Colour??"—")</p>}</div>
-<div class="col-md-6"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p>@(ar?"موعد التسليم":"Due date"): @r.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</p></div>
+<div class="fresh-job-identity mb-3" data-job-identity>
+<div class="fresh-job-reference">
+@if(Model.ReferencePhoto?.LocalName is not null){
+<figure class="mb-3" data-job-photo>
+<a asp-action="Photo" asp-route-id="@r.Id" target="_blank" rel="noopener" data-job-photo-link>
+<img src="@Url.Action("Photo",new{id=r.Id})" alt="@(ar?"صورة المنتج المرجعية":"Product reference photo")" class="img-fluid rounded border" style="max-height:240px;object-fit:contain" data-job-photo-image/>
+</a>
+<figcaption class="small text-secondary">@(ar?"صورة مرجعية من كتالوج المنتج الحالي.":"Reference photo from the current product catalogue.")</figcaption>
+<p hidden class="small text-secondary" data-job-photo-missing>@(ar?"الصورة غير متوفرة":"Reference photo unavailable.")</p>
+</figure>
+}else if(Model.AlterationDetails is null){<p class="small text-secondary" data-job-photo-missing>@(ar?"لا توجد صورة مرجعية":"No reference photo.")</p>}
 </div>
+<div class="fresh-job-identity-details">
+<div class="fresh-job-product"><strong>@r.Code — @(ar?r.NameAr:r.Name)</strong><p>@(ar?"الكمية":"Quantity"): @r.Quantity</p>@if(Model.AlterationDetails is not null){<p>@(ar?"خدمة تعديل":"Alteration service")</p>}else{<p>@(ar?"المقاس":"Size"): @(ar?r.SizeAr??r.Size??"—":r.Size??"—") · @(ar?"اللون":"Colour"): @(ar?r.ColourAr??r.Colour??"—":r.Colour??"—")</p>}</div>
+<div class="fresh-job-person"><p>@(ar?"العميل":"Customer"): @(ar?r.CustomerAr??r.Customer:r.Customer)</p><p>@(ar?"الخياط":"Tailor"): @(ar?r.TailorAr??r.Tailor:r.Tailor)</p><p class="fresh-job-due" data-job-due>@(ar?"موعد التسليم":"Due date"): <strong dir="ltr">@r.Due.ToString("dd-MM-yyyy",CultureInfo.InvariantCulture)</strong></p></div>
+<p class="small mb-0" data-job-number>@(ar?"رقم العمل":"Job number"): <strong dir="ltr">#@r.Id</strong></p>
+</div>
+</div>
+@if(!string.IsNullOrWhiteSpace(r.AlterationReason)){
+<div class="alert alert-warning" data-alteration-instructions>
+<strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
+<p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
+</div>}
 <div class="border rounded p-3 mb-3" data-job-next-step>
 <p data-production-status="@r.Status"><strong>@(ar?"الحالة":"Status"): @Stage(r.Status)</strong></p>
 @if(ViewData["CanUpdate"] is true && r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3){
 <form method="post" asp-action="Update" asp-antiforgery="true" data-production-update="true" class="d-print-none mb-3">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="next" value="@(r.Status+1)"/>
-<button class="btn btn-success w-100">@(r.Status switch{1=>ar?"استلام العمل":"Receive job",2=>ar?"بدء الخياطة":"Start tailoring",_=>ar?"جاهز لفحص الجودة":"Mark ready for QC"})</button>
+<button class="btn btn-success w-100 fresh-job-primary-action" data-job-primary-action><span aria-hidden="true">@(r.Status==1?"✓":r.Status==2?"▶":"✓")</span> @(r.Status switch{1=>ar?"استلام العمل":"Receive job",2=>ar?"بدء الخياطة":"Start tailoring",_=>ar?"جاهز لفحص الجودة":"Mark ready for QC"})</button>
 </form>}
 @if(r.OrderStatus is >=1 and <=3){
 <p class="small text-secondary d-print-none" data-job-guidance>@(r.Status switch{
@@ -38,11 +57,6 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 
 </div>
 @if(!string.IsNullOrWhiteSpace(r.Notes)){<p>@(ar?"ملاحظات":"Instructions"): @r.Notes</p>}
-@if(!string.IsNullOrWhiteSpace(r.AlterationReason)){
-<div class="alert alert-warning" data-alteration-instructions>
-<strong>@(ar?"تعليمات التعديل بعد فحص الجودة":"QC alteration instructions")</strong>
-<p class="mb-0" style="white-space:pre-wrap" data-alteration-reason>@r.AlterationReason</p>
-</div>}
 @if(Model.AlterationDetails is { } alteration){
 <section data-job-measurements data-native-alteration-details class="mb-3">
 <h2 class="h5">@(ar?"تفاصيل التعديل":"Alteration details")</h2>
@@ -68,7 +82,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/><input type="hidden" name="measurement" value="@m.Id"/>
 <label class="d-block">@(ar?"القيمة الصحيحة":"Corrected value")
 @if(m.InputType==1){
-<input name="value" dir="ltr" type="number" step="0.01" min="0" max="9999999.99" class="form-control" value="@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture))" required/>
+<input name="value" dir="ltr" type="number" inputmode="decimal" step="0.01" min="0" max="9999999.99" class="form-control" value="@(m.Numeric?.ToString("0.##",CultureInfo.InvariantCulture))" required/>
 <span class="small text-secondary">@m.Unit · @IbdaaAtelier.Web.Data.Fresh.FreshMeasurementMethod.Label(m.Method,ar)</span>
 }else if(m.InputType==3){
 <select name="value" class="form-select" required>
@@ -85,15 +99,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 </tbody></table>
 @if(Model.Measurements.Count==0){<p>@(ar?"لا توجد قياسات":"No recorded measurements.")</p>}
 </section>}
-@if(Model.ReferencePhoto?.LocalName is not null){
-<figure class="mb-3" data-job-photo>
-<a asp-action="Photo" asp-route-id="@r.Id" target="_blank" rel="noopener" data-job-photo-link>
-<img src="@Url.Action("Photo",new{id=r.Id})" alt="@(ar?"صورة المنتج المرجعية":"Product reference photo")" class="img-fluid rounded border" style="max-height:240px;object-fit:contain" data-job-photo-image/>
-</a>
-<figcaption class="small text-secondary">@(ar?"صورة مرجعية من كتالوج المنتج الحالي.":"Reference photo from the current product catalogue.")</figcaption>
-<p hidden class="small text-secondary" data-job-photo-missing>@(ar?"الصورة غير متوفرة":"Reference photo unavailable.")</p>
-</figure>
-}else if(Model.AlterationDetails is null){<p class="small text-secondary" data-job-photo-missing>@(ar?"لا توجد صورة مرجعية":"No reference photo.")</p>}
+
 
 @if(ViewData["CanQC"] is true && r.OrderStatus is >=1 and <=3 && r.Status is 4 or 5){
 <form method="post" asp-action="QualityCheck" asp-antiforgery="true" data-qc="true" class="d-print-none border rounded p-3 mb-3">

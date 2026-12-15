@@ -1045,6 +1045,16 @@ with sync_playwright() as pw:
     job_link.click()
     expect(tailor_tab.locator("[data-job-next-step]")).to_be_visible()
     expect(tailor_tab.locator("[data-job-measurements]")).to_be_visible()
+    identity=tailor_tab.locator("[data-job-identity]")
+    expect(identity.locator("[data-job-number]")).to_contain_text(re.compile(r"#\d+"))
+    expect(identity.locator("[data-job-due]")).to_be_visible()
+    expect(identity.locator("[data-job-photo-image]")).to_be_visible()
+    action=tailor_tab.locator("[data-job-primary-action]")
+    expect(action).to_have_count(1)
+    expect(action).to_be_visible()
+    action.scroll_into_view_if_needed()
+    assert action.evaluate("(el)=>{const b=el.getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1&&b.height>=54;}")
+    assert identity.evaluate("(el)=>!!(el.compareDocumentPosition(document.querySelector('[data-job-measurements]'))&Node.DOCUMENT_POSITION_FOLLOWING)")
     assert tailor_tab.locator("[data-job-next-step]").evaluate("(el)=>!!(el.compareDocumentPosition(document.querySelector('[data-job-measurements]'))&Node.DOCUMENT_POSITION_FOLLOWING)")
     tailor_tab.set_viewport_size({"width":1440,"height":1000})
     print("PASS: mobile tailor job list, direct priority filters and prominent next step")
@@ -1076,9 +1086,13 @@ with sync_playwright() as pw:
         other_ctx.close()
     print("PASS: second authenticated tailor cannot search, open or fetch photo of another tailor's job")
     for stage in (2, 3, 4):
+        expect(tailor_tab.locator("[data-job-primary-action]")).to_have_count(1)
         tailor_tab.locator("form[data-production-update] button").click()
         expect(tailor_tab.locator("p[data-production-status]")).to_have_attribute("data-production-status", str(stage))
         expect(tailor_tab.locator("dialog[open]")).to_have_count(0)
+    expect(tailor_tab.locator("[data-job-primary-action]")).to_have_count(0)
+    expect(tailor_tab.locator("form[data-qc]")).to_have_count(0)
+    print("PASS: SIMPLE-04 mobile identity, photo, due date, large next action and QC permission boundary")
     # Assigned tailor takes, returns and records waste as separate stock events.
     tailor_tab.get_by_role("link",name="Material usage",exact=True).click()
     usage_url=tailor_tab.url
@@ -1170,6 +1184,7 @@ with sync_playwright() as pw:
     assert tailor_tab.goto(job_url).status == 200
     expect(tailor_tab.locator("[data-alteration-instructions]")).to_have_count(0)
     expect(tailor_tab.locator("[data-job-guidance]")).to_have_text("Work completed — QC passed.")
+    expect(tailor_tab.locator("[data-job-primary-action]")).to_have_count(0)
     assert tailor_tab.goto(BASE + "/production").status == 200
     expect(row).to_have_count(0)
     tailor_tab.locator("#job-scope").select_option("2")

@@ -1947,3 +1947,19 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 .fresh-guide-caption{font-size:.72rem;color:var(--atelier-muted);}
 .fresh-measurement-field input[type=number]{font-size:1.1rem;min-height:44px;}
 @media(max-width:420px){.fresh-measurement-visual{gap:4px;}.fresh-guide-caption{font-size:.68rem;}}
+
+/* SIMPLE-04: prioritize the assigned job, reference, due date and permitted next action. */
+.fresh-job-identity{display:grid;grid-template-columns:minmax(0,160px) minmax(0,1fr);gap:16px;align-items:start;}
+.fresh-job-reference:empty{display:none;}
+.fresh-job-identity:has(.fresh-job-reference:empty){grid-template-columns:minmax(0,1fr);}
+.fresh-job-reference figure{margin:0!important;}
+.fresh-job-reference img{width:100%;height:auto;max-height:160px!important;object-fit:contain;}
+.fresh-job-reference figcaption{font-size:.72rem;}
+.fresh-job-identity-details p{margin-bottom:.35rem;overflow-wrap:anywhere;}
+.fresh-tailor-work-card .fresh-job-product strong{font-size:1.2rem;}
+.fresh-tailor-work-card .fresh-job-due{font-size:1.05rem;}
+.fresh-tailor-work-card .fresh-job-primary-action{min-height:54px;font-weight:700;font-size:1.1rem;display:flex;align-items:center;justify-content:center;gap:10px;white-space:normal;}
+.fresh-tailor-work-card [data-job-measurements] td.fw-semibold{font-size:1.15rem;}
+.fresh-tailor-work-card [data-job-measurements] input[type=number]{min-height:44px;font-size:1.1rem;}
+.fresh-job-open-action{min-height:44px;}
+@media(max-width:575.98px){.fresh-job-identity{grid-template-columns:minmax(0,104px) minmax(0,1fr);gap:10px;}.fresh-tailor-work-card .fresh-job-product strong{font-size:1.05rem;}.fresh-tailor-work-card .fresh-job-due{font-size:1rem;}.fresh-job-reference img{max-height:128px!important;}.fresh-tailor-work-card [data-job-next-step]{padding:12px!important;}.fresh-tailor-work-card [data-job-measurements] td.fw-semibold{font-size:1.05rem;}}
