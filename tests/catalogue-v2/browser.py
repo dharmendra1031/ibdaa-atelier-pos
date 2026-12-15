@@ -920,11 +920,20 @@ with sync_playwright() as pw:
     print("PASS: product delivery estimate before cart and item-wise schedule visible before payment")
     # Explicit draft save, then recover in another tab of the same account.
     draft_key=cashier_tab.locator('#book-form input[name="requestKey"]').input_value()
-    cashier_tab.locator("#save-pos-draft").click()
-    expect(cashier_tab.locator("#pos-draft-status")).to_contain_text("Draft saved")
+    # Auto-save must finish without clicking Save.
+    expect(cashier_tab.locator("#pos-draft-status")).to_contain_text("Draft saved",timeout=15000)
     draft_response=cashier_ctx.request.get(BASE+"/pos/draft")
     assert draft_response.status==200 and draft_response.json()["draft"]["data"]["requestKey"]==draft_key
     assert "paymentMethod" not in draft_response.json()["draft"]["data"]
+    draft_revision=draft_response.json()["draft"]["revision"]
+    cashier_tab.locator("#save-pos-draft").click()
+    assert cashier_ctx.request.get(BASE+"/pos/draft").json()["draft"]["revision"]==draft_revision
+    cashier_tab.locator("#open-order-details").click()
+    cashier_tab.locator('#book-form textarea[name="notes"]').fill("CI auto-saved note")
+    expect(cashier_tab.locator("#pos-draft-status")).to_contain_text("Draft saved",timeout=15000)
+    updated_draft=cashier_ctx.request.get(BASE+"/pos/draft").json()["draft"]
+    assert updated_draft["revision"]!=draft_revision and updated_draft["data"]["notes"]=="CI auto-saved note"
+    cashier_tab.locator("#open-order-details").click()
     recovery_tab=cashier_ctx.new_page()
     assert recovery_tab.goto(BASE+"/pos").status==200
     recovery_tab.locator("#recover-pos-draft").click()
@@ -934,8 +943,10 @@ with sync_playwright() as pw:
     expect(recovery_tab.locator("#pos-draft-status")).to_contain_text("Draft recovered")
     expect(recovery_tab.locator('#book-form input[name="requestKey"]')).to_have_value(draft_key)
     expect(recovery_tab.locator("#delivery-quote-dialog")).not_to_be_visible()
+    expect(recovery_tab.locator('#book-form textarea[name="notes"]')).to_have_value("CI auto-saved note")
     recovery_tab.close()
-    print("PASS: SIMPLE-08C3B explicit draft save and same-account tab recovery without payment confirmation")
+    assert cashier_ctx.request.get(BASE+"/pos/draft").json()["draft"]["revision"]==updated_draft["revision"]
+    print("PASS: SIMPLE-08C3C automatic draft save, changed notes, unchanged manual save deduplication and recovery without payment confirmation")
 
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
     cashier_tab.locator("#new-pos-customer").click()

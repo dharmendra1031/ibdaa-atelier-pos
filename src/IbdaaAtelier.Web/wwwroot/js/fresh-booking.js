@@ -9,6 +9,7 @@
  const result=el('booking-result'), customer=el('customer-list'), products=el('product-list');
  const draftStatus=el('pos-draft-status'),draftPanel=el('pos-draft-found'),draftWorkspace=root.querySelector('.fresh-pos-workspace');
  let draftRevision=null,draftFound=null,draftBusy=false;
+ let draftReady=false,draftTimer=null,draftWrite=null,draftSaved=null,draftOwnerKey=null,draftBlocked=false;
 
  const message=x=>{if(el('item-dialog').open){el('item-error').textContent=x;return;}result.textContent=x;el('quote-result').textContent=x;}, name=x=>ar?(x.nameAr||x.name):x.name;
  function option(select,value,label){const o=document.createElement('option');o.value=value;o.textContent=label;select.append(o);}
@@ -116,7 +117,7 @@
    const remove=document.createElement('button');remove.type='button';remove.className='btn btn-sm btn-outline-danger';remove.textContent=t('Remove','حذف');remove.disabled=busy||completed||uncertain;remove.onclick=()=>{cart.splice(i,1);invalidateQuote(null,true);drawCart();};
    td.append(edit,remove);tr.append(td);rows.append(tr);
   });
-  body.replaceChildren(rows);drawCartMaterials();refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();
+  body.replaceChildren(rows);drawCartMaterials();refreshCartSchedule();scroll.scrollTop=focusLast?scroll.scrollHeight:top;sync();queueDraftSave();
  }
  const channel=el('order-channel'),fulfillment=el('order-fulfillment');
  let frozenBooking=null, quote=null, quoteVersion=0, quoteTimer=null, quoteData=null, cartEstimate=null, quoteSignature=null, bookedOrder=null, receiptTab=null, quoteAbort=null, quoteRequestOpen=false;
@@ -140,7 +141,7 @@
   if(el('delivery-quote-dialog').open&&!busy&&!uncertain)el('delivery-quote-dialog').close();
   el('cart-delivery-date').textContent=estimate?dateText(estimate.deliveryDate):!cart.length?'—':!customer.value||!channel.value?t('Select customer and channel','اختر العميل وقناة البيع'):t('Calculating…','جار الحساب…');
   if(!estimate&&cart.length&&customer.value&&channel.value&&!busy&&!completed&&!uncertain)quoteTimer=setTimeout(()=>requestQuote(false),150);
-  if(!redrawPending)sync();
+  if(!redrawPending)sync();queueDraftSave();
  }
  function refreshAddressSummary(){
   const summary=el('pos-address-summary'),fields=Array.from(el('delivery-address').querySelectorAll('input'));
@@ -936,6 +937,7 @@
  el('checkout-half').onclick=()=>presetCheckout(Math.max(1,Math.round(fils(quoteData.grandTotal)/2)));el('checkout-full').onclick=()=>presetCheckout(fils(quoteData.grandTotal));
  bookingForm.addEventListener('input',e=>{
   if(e.target.closest('#checkout-payment')||busy||uncertain)return;
+  if(['notes','websiteRef','area','block','street','house','walkInName','walkInMobile'].includes(e.target.name))queueDraftSave();
   // These fields are deliberately absent from scheduleForm. They still
   // participate in the full delivery quote and final booking validation.
   if(['notes','websiteRef','area','block','street','house'].includes(e.target.name)){
@@ -1012,7 +1014,7 @@
   showReceipt(true);
   const status=paid?t('Payment recorded. Outstanding: ','تم تسجيل الدفعة. المتبقي: ')+Number(paid.outstanding).toFixed(3)+' KWD':
    t('Unpaid: ','غير مدفوع: ')+Number(bookedOrder.grandTotal).toFixed(3)+' KWD';
-  draftRevision=null;draftFound=null;draftStatus.textContent='';draftPanel.hidden=true;
+  clearTimeout(draftTimer);draftRevision=null;draftFound=null;draftSaved=null;draftOwnerKey=null;draftBlocked=false;draftStatus.textContent='';draftPanel.hidden=true;
   resetCheckout();
   message(t('Booked: ','تم الحفظ: ')+invoice+'\n'+t('Delivery: ','التسليم: ')+due+'\n'+status);
  }
@@ -1065,13 +1067,13 @@
   // Draft data is sent to the authenticated server; no customer/measurement payload enters browser storage.
  function syncDraftButtons(){
   const locked=busy||completed||uncertain||itemDialog.open||draftBusy||el('delivery-quote-dialog').open;
-  el('save-pos-draft').disabled=locked||!cart.length||!customer.value||!channel.value;
-  el('recover-pos-draft').disabled=locked||Boolean(cart.length)||Boolean(customer.value);
-  el('continue-pos-draft').disabled=locked||Boolean(cart.length)||Boolean(customer.value);
-  el('discard-pos-draft').disabled=locked||Boolean(cart.length)||Boolean(customer.value);
+  el('save-pos-draft').disabled=locked||!!draftWrite||!cart.length||!customer.value||!channel.value;
+  el('recover-pos-draft').disabled=locked||!!draftWrite||Boolean(cart.length)||Boolean(customer.value);
+  el('continue-pos-draft').disabled=locked||!!draftWrite||Boolean(cart.length)||Boolean(customer.value);
+  el('discard-pos-draft').disabled=locked||!!draftWrite||Boolean(cart.length)||Boolean(customer.value);
  }
  function draftSetBusy(value){
-  draftBusy=value;draftWorkspace.inert=value;syncDraftButtons();
+  draftBusy=value;draftWorkspace.inert=value;syncDraftButtons();if(!value)queueDraftSave();
  }
  function draftError(error){
   draftStatus.textContent=error.status===409?t('Draft changed in another tab. Recover it from an empty POS screen.','تغيرت المسودة في نافذة أخرى. استعدها من شاشة بيع فارغة.'):
@@ -1095,20 +1097,70 @@
    payload:str('payload'),alteration:flag('alteration'),mixed:flag('mixed'),walkIn:isWalkIn(),walkInName:str('walkInName'),walkInMobile:str('walkInMobile'),
    websiteRef:str('websiteRef'),area:str('area'),block:str('block'),street:str('street'),house:str('house'),notes:str('notes'),savedAddress:flag('savedAddress')};
  }
- el('save-pos-draft').onclick=async()=>{
+ function draftSnapshot(){
+  return cart.length&&customer.value&&channel.value?JSON.stringify(draftPayload()):null;
+ }
+ function draftCanWrite(){
+  return draftReady&&!busy&&!completed&&!uncertain&&!draftBusy&&!draftFound&&document.querySelector('[data-transaction-recovery]')?.hidden===true;
+ }
+ function queueDraftSave(){
+  if(!draftReady)return;
+  clearTimeout(draftTimer);
+  if(!draftCanWrite()||draftWrite||draftBlocked)return;
+  const key=bookingForm.elements.requestKey.value,snapshot=draftSnapshot();
+  if(snapshot===null?!(draftRevision&&draftOwnerKey===key):snapshot===draftSaved)return;
+  draftStatus.textContent=t('Draft changes not yet saved','تغييرات المسودة لم تحفظ بعد');
+  draftTimer=setTimeout(()=>{void persistDraft();},800);
+ }
+ async function persistDraft(manual=false){
+  clearTimeout(draftTimer);
+  if(!draftCanWrite()||draftWrite||(!manual&&draftBlocked))return;
+  const key=bookingForm.elements.requestKey.value,snapshot=draftSnapshot();
+  if(snapshot===null&&!(draftRevision&&draftOwnerKey===key))return;
+  if(snapshot!==null&&snapshot===draftSaved){
+   if(manual)draftStatus.textContent=t('Draft saved. No order or payment recorded.','تم حفظ المسودة. لم يتم تسجيل طلب أو دفعة.');
+   return;
+  }
+  draftBlocked=false;
+  draftStatus.textContent=t('Saving draft…','جار حفظ المسودة…');
+  // Only one write at a time. Changes during a save are queued after its acknowledgement.
+  const revision=draftRevision;
+  draftWrite=(async()=>{
+   try{
+    if(snapshot===null){
+     await draftRequest(root.dataset.draftDiscard,{revision});
+     if(bookingForm.elements.requestKey.value!==key)return;
+     draftRevision=null;draftSaved=null;draftOwnerKey=null;
+     draftStatus.textContent=t('Empty cart draft cleared.','تم حذف مسودة السلة الفارغة.');
+    }else{
+     const saved=await draftRequest(root.dataset.draftSave,{revision,draft:snapshot});
+     // Checkout may have finished while this draft-only request was in flight.
+     if(bookingForm.elements.requestKey.value!==key)return;
+     draftRevision=saved.revision;draftSaved=snapshot;draftOwnerKey=key;
+     draftStatus.textContent=t('Draft saved. No order or payment recorded.','تم حفظ المسودة. لم يتم تسجيل طلب أو دفعة.');
+    }
+   }catch(e){
+    if(bookingForm.elements.requestKey.value===key){draftBlocked=true;draftError(e);}
+   }
+  })();
+  syncDraftButtons();
+  try{await draftWrite;}finally{draftWrite=null;syncDraftButtons();queueDraftSave();}
+ }
+ el('save-pos-draft').onclick=()=>{
   if(el('save-pos-draft').disabled)return;
-  draftSetBusy(true);draftStatus.textContent=t('Saving draft…','جار حفظ المسودة…');
-  try{
-   const saved=await draftRequest(root.dataset.draftSave,{revision:draftRevision,draft:JSON.stringify(draftPayload())});
-   draftRevision=saved.revision;draftStatus.textContent=t('Draft saved. No order or payment recorded.','تم حفظ المسودة. لم يتم تسجيل طلب أو دفعة.');
-  }catch(e){draftError(e);}finally{draftSetBusy(false);}
+  void persistDraft(true);
  };
+ // Retry on explicit Save only after a failed write; no hidden request loop.
+ // Payment entry is not part of the draft signature or persisted payload.
+ bookingForm.addEventListener('change',e=>{
+  if(['notes','websiteRef','area','block','street','house','walkInName','walkInMobile','fulfillment','channel'].includes(e.target.name))queueDraftSave();
+ });
  el('recover-pos-draft').onclick=async()=>{
   if(el('recover-pos-draft').disabled)return;
   draftSetBusy(true);draftPanel.hidden=true;draftFound=null;draftStatus.textContent=t('Checking draft…','جار التحقق من المسودة…');
   try{
    const data=await draftRequest(root.dataset.draftRead);draftFound=data.draft?data:null;
-   if(!draftFound){draftRevision=null;draftStatus.textContent=t('No saved draft.','لا توجد مسودة محفوظة.');return;}
+   if(!draftFound){draftRevision=null;draftSaved=null;draftOwnerKey=null;draftBlocked=false;draftStatus.textContent=t('No saved draft.','لا توجد مسودة محفوظة.');return;}
    const d=data.draft.data,lines=JSON.parse(d.payload);
    el('pos-draft-summary').textContent=(d.walkIn?name(walkInRow):data.customer?name(data.customer):t('Customer unavailable','العميل غير متاح'))+' · '+lines.length+' '+t('items · Payment not confirmed','بنود · الدفع غير مؤكد');
    draftPanel.hidden=false;draftStatus.textContent='';
@@ -1118,7 +1170,7 @@
   if(el('discard-pos-draft').disabled||!draftFound)return;
   if(!window.confirm(t('Discard this saved draft?','هل تريد حذف هذه المسودة؟')))return;
   draftSetBusy(true);
-  try{await draftRequest(root.dataset.draftDiscard,{revision:draftFound.draft.revision});draftFound=null;draftRevision=null;draftPanel.hidden=true;draftStatus.textContent=t('Draft discarded.','تم حذف المسودة.');}
+  try{await draftRequest(root.dataset.draftDiscard,{revision:draftFound.draft.revision});draftFound=null;draftRevision=null;draftSaved=null;draftOwnerKey=null;draftBlocked=false;draftPanel.hidden=true;draftStatus.textContent=t('Draft discarded.','تم حذف المسودة.');}
   catch(e){draftError(e);}finally{draftSetBusy(false);}
  };
  el('continue-pos-draft').onclick=async()=>{
@@ -1155,10 +1207,13 @@
    fulfillment.value=String(d.fulfillment);deliveryFields();
    for(const key of ['websiteRef','area','block','street','house','notes','walkInName','walkInMobile']){const field=bookingForm.elements[key];if(field)field.value=d[key]??'';}
    refreshAddressSummary();bookingForm.elements.requestKey.value=d.requestKey;
-   draftRevision=saved.revision;draftFound=null;draftPanel.hidden=true;cart=restored;invalidateQuote(null,true);drawCart();
+   draftRevision=saved.revision;draftOwnerKey=d.requestKey;draftBlocked=false;draftFound=null;draftPanel.hidden=true;cart=restored;invalidateQuote(null,true);drawCart();draftSaved=draftSnapshot();
    draftStatus.textContent=t('Draft recovered. Review every item, delivery and payment before confirming.','تمت استعادة المسودة. راجع كل بند والتسليم والدفع قبل التأكيد.');
   }catch(e){draftError(e);}finally{draftSetBusy(false);}
  };
- window.addEventListener('beforeunload',e=>{if(uncertain||draftBusy||(!completed&&(cart.length||itemDialog.open))){e.preventDefault();e.returnValue='';}});
- drawCart();initialiseCatalogue();channel.focus();
+ window.addEventListener('beforeunload',e=>{
+  const unsaved=cart.length?draftSnapshot()!==draftSaved:!!draftRevision&&draftOwnerKey===bookingForm.elements.requestKey.value;
+  if(busy||uncertain||draftBusy||draftWrite||(!completed&&(unsaved||itemDialog.open))){e.preventDefault();e.returnValue='';}
+ });
+ draftReady=true;drawCart();initialiseCatalogue();channel.focus();
 })();
