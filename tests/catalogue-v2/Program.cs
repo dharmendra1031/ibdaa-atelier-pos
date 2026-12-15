@@ -1481,6 +1481,43 @@ await pos.CancelUnpaidOrderAsync(actor,shortageOrderRow.Id,shortageOrderRow.Vers
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 cancellation before material issue leaves physical stock unchanged");
 var demandReleased=(await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],MatOverrideCart(matOverrideLine),ct,preview:true)).MaterialStock!.Single();
 Check(demandReleased.OutstandingQuantity==shortageQuote.MaterialStock![0].OutstandingQuantity&&demandReleased.UncommittedQuantity==Math.Max(0m,shortageBefore-demandReleased.OutstandingQuantity),"MAT-05C cancellation releases outstanding demand automatically");
+// MAT-05D: reconcile the existing soft demand against real issue/return operations.
+var reconcileCart=MatOverrideCart(matOverrideLine with{Quantity=1});
+async Task<FreshBookingMaterialStock> ReadReconcileDemand()
+    =>(await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],reconcileCart,ct,preview:true)).MaterialStock!.Single();
+var reconcileBefore=await ReadReconcileDemand();
+var reconcileKey=Guid.NewGuid();
+var reconcileQuote=await pos.BookWalkInAsync(actor,reconcileKey,gccIds["KW"],reconcileCart,ct,preview:true);
+var reconcileOrder=await pos.BookWalkInAsync(actor,reconcileKey,gccIds["KW"],reconcileCart,ct,confirmedQuote:reconcileQuote.Quote);
+var reconcileJob=(await jobs.ReadAsync(currentTailor,null,null,ct,search:reconcileOrder.InvoiceNumber)).Rows.Single();
+async Task CheckReconcileDemand(decimal stock,decimal demand,string label)
+{
+    var row=await ReadReconcileDemand();
+    Check(row.AvailableQuantity==stock&&row.OutstandingQuantity==demand&&row.UncommittedQuantity==Math.Max(0m,stock-demand),label);
+}
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity,reconcileBefore.OutstandingQuantity+2.25m,"MAT-05D confirmed order adds planned demand only");
+await jobs.UpdateAsync(currentTailor,reconcileJob.Id,reconcileJob.Version,2,ct);
+reconcileJob=(await jobs.ReadAsync(currentTailor,reconcileJob.Id,null,ct)).Rows.Single();
+var reconcileIssueKey=Guid.NewGuid();
+var reconcileIssue=await purchaseSvc.SaveMaterialUsageAsync(currentTailor,reconcileIssueKey,reconcileJob.Id,1,usageSource.Id,1m,0m,0m,"CI demand reconciliation issue",ct,1);
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity-1m,reconcileBefore.OutstandingQuantity+1.25m,"MAT-05D issue reduces physical stock and remaining demand equally");
+Check(await purchaseSvc.SaveMaterialUsageAsync(currentTailor,reconcileIssueKey,reconcileJob.Id,1,usageSource.Id,1m,0m,0m,"CI demand reconciliation issue",ct,1)==reconcileIssue,"MAT-05D issue retry safe");
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity-1m,reconcileBefore.OutstandingQuantity+1.25m,"MAT-05D issue retry does not change demand or stock");
+var reconcileReturnKey=Guid.NewGuid();
+var reconcileReturn=await purchaseSvc.SaveMaterialUsageAsync(currentTailor,reconcileReturnKey,reconcileJob.Id,0,0,0m,0.5m,0m,"CI demand reconciliation partial return",ct,2,reconcileIssue);
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity-0.5m,reconcileBefore.OutstandingQuantity+1.75m,"MAT-05D partial return restores physical stock and outstanding demand");
+Check(await purchaseSvc.SaveMaterialUsageAsync(currentTailor,reconcileReturnKey,reconcileJob.Id,0,0,0m,0.5m,0m,"CI demand reconciliation partial return",ct,2,reconcileIssue)==reconcileReturn,"MAT-05D return retry safe");
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity-0.5m,reconcileBefore.OutstandingQuantity+1.75m,"MAT-05D return retry does not change demand or stock");
+await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),reconcileJob.Id,0,0,0m,0.5m,0m,"CI demand reconciliation final return",ct,2,reconcileIssue);
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity,reconcileBefore.OutstandingQuantity+2.25m,"MAT-05D full return restores original physical stock and full job demand");
+foreach(byte reconcileStage in new byte[]{3,4})
+{
+    reconcileJob=(await jobs.ReadAsync(currentTailor,reconcileJob.Id,null,ct)).Rows.Single();
+    await jobs.UpdateAsync(currentTailor,reconcileJob.Id,reconcileJob.Version,reconcileStage,ct);
+}
+reconcileJob=(await jobs.ReadAsync(currentTailor,reconcileJob.Id,null,ct)).Rows.Single();
+await jobs.QualityCheckAsync(actor,reconcileJob.Id,reconcileJob.Version,true,null,ct);
+await CheckReconcileDemand(reconcileBefore.AvailableQuantity,reconcileBefore.OutstandingQuantity,"MAT-05D QC releases remaining demand without additional stock movement");
 var mobileMeasurementKey=Guid.NewGuid();
 var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
 var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);
