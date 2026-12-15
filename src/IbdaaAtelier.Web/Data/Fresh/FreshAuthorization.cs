@@ -1,3 +1,6 @@
+using System.Data;
+using Microsoft.Data.SqlClient;
+
 namespace IbdaaAtelier.Web.Data.Fresh;
 
 public enum FreshRole : byte { Owner=1, Admin=2, Manager=3, Cashier=4, Tailor=5 }
@@ -69,6 +72,24 @@ public static class FreshAuthorization
     public static bool CanAccessAssignedItem(FreshAuthIdentity actor, int? assignedTailorId, bool update)
         => actor.Role == FreshRole.Tailor && assignedTailorId == actor.UserId &&
             Can(actor, update ? FreshPermission.UpdateAssignedProduction : FreshPermission.ViewAssignedItems);
+
+    // Revalidate the live account inside the caller's transaction. HOLDLOCK
+    // preserves the permission snapshot until that transaction completes.
+    // Callers must first apply their own operation/resource permission policy.
+    internal static async Task RequireCurrentIdentityAsync(SqlConnection conn,SqlTransaction tx,
+        FreshAuthIdentity actor,CancellationToken ct)
+    {
+        await using var cmd=new SqlCommand("""
+            SELECT UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc
+            FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@id;
+            """,conn,tx);
+        cmd.Parameters.Add("@id",SqlDbType.Int).Value=actor.UserId;
+        await using var rd=await cmd.ExecuteReaderAsync(ct);
+        if(!await rd.ReadAsync(ct)||!rd.GetBoolean(5)||(!rd.IsDBNull(6)&&rd.GetDateTime(6)>DateTime.UtcNow)||
+            new FreshAuthIdentity(actor.UserId,rd.GetString(0),(FreshRole)rd.GetByte(1),(FreshPermission)rd.GetInt64(2),
+                (FreshPermission)rd.GetInt64(3),rd.GetInt32(4))!=actor)
+            throw new UnauthorizedAccessException();
+    }
 
     // This evaluates an existing target's permission change, not user creation or role changes.
     // Both actor and target must be loaded from the database inside the eventual write transaction.

@@ -280,16 +280,7 @@ internal static class CatalogueSql
     {
         if(actor.Role is not (FreshRole.Owner or FreshRole.Admin)||!FreshAuthorization.Can(actor,FreshPermission.ManageCatalog))
             throw new UnauthorizedAccessException();
-        await using var cmd=new SqlCommand("""
-            SELECT UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc
-            FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@id;
-            """,conn,tx);
-        Add(cmd,"@id",SqlDbType.Int,actor.UserId);
-        await using var rd=await cmd.ExecuteReaderAsync(ct);
-        if(!await rd.ReadAsync(ct)||!rd.GetBoolean(5)||(!rd.IsDBNull(6)&&rd.GetDateTime(6)>DateTime.UtcNow)||
-            new FreshAuthIdentity(actor.UserId,rd.GetString(0),(FreshRole)rd.GetByte(1),(FreshPermission)rd.GetInt64(2),
-                (FreshPermission)rd.GetInt64(3),rd.GetInt32(4))!=actor)
-            throw new UnauthorizedAccessException();
+        await FreshAuthorization.RequireCurrentIdentityAsync(conn,tx,actor,ct);
     }
 
     internal static void Validate(CatalogueMeasurement f)

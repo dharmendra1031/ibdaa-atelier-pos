@@ -21,12 +21,7 @@ public sealed partial class FreshProductService
     private static async Task CheckPos(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,CancellationToken ct)
     {
         if(!CanBook(actor))throw new UnauthorizedAccessException();
-        await using var cmd=new SqlCommand("SELECT UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@id",conn,tx);
-        Id(cmd,"@id",actor.UserId);
-        await using var rd=await cmd.ExecuteReaderAsync(ct);
-        if(!await rd.ReadAsync(ct)||!rd.GetBoolean(5)||(!rd.IsDBNull(6)&&rd.GetDateTime(6)>DateTime.UtcNow)||
-            new FreshAuthIdentity(actor.UserId,rd.GetString(0),(FreshRole)rd.GetByte(1),(FreshPermission)rd.GetInt64(2),(FreshPermission)rd.GetInt64(3),rd.GetInt32(4))!=actor)
-            throw new UnauthorizedAccessException();
+        await FreshAuthorization.RequireCurrentIdentityAsync(conn,tx,actor,ct);
     }
     private static FreshPosProduct PosRow(SqlDataReader rd)=>new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetByte(4),rd.GetDecimal(5));
     public async Task<IReadOnlyList<FreshPosProduct>> PosSearchAsync(FreshAuthIdentity actor,string? search,int? before,CancellationToken ct,int? categoryId=null,string? mode=null)

@@ -57,16 +57,7 @@ public sealed class FreshCustomerService
     private static async Task Check(SqlConnection conn,SqlTransaction tx,FreshAuthIdentity actor,bool write,CancellationToken ct)
     {
         if(!(write?CanCreate(actor):CanRead(actor))) throw new UnauthorizedAccessException();
-        await using var cmd=new SqlCommand("""
-            SELECT UserName,Role,PermissionMask,GrantablePermissionMask,AuthVersion,IsActive,LockedUntilUtc
-            FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@id;
-            """,conn,tx);
-        cmd.Parameters.Add("@id",SqlDbType.Int).Value=actor.UserId;
-        await using var r=await cmd.ExecuteReaderAsync(ct);
-        if(!await r.ReadAsync(ct) || !r.GetBoolean(5) || (!r.IsDBNull(6)&&r.GetDateTime(6)>DateTime.UtcNow) ||
-            new FreshAuthIdentity(actor.UserId,r.GetString(0),(FreshRole)r.GetByte(1),
-                (FreshPermission)r.GetInt64(2),(FreshPermission)r.GetInt64(3),r.GetInt32(4))!=actor)
-            throw new UnauthorizedAccessException();
+        await FreshAuthorization.RequireCurrentIdentityAsync(conn,tx,actor,ct);
     }
     public static string NormalizeMobile(string country,string input)=>FreshGccCustomerPolicy.NormalizeMobile(country,input);
     private static string? Clean(string? s)=>string.IsNullOrWhiteSpace(s)?null:s.Trim();
