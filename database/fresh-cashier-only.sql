@@ -1106,8 +1106,10 @@ BEGIN
  FROM dbo.OrderItemMeasurements m JOIN dbo.OrderItems i ON i.OrderItemId=m.OrderItemId JOIN dbo.Orders o ON o.OrderId=i.OrderId
  LEFT JOIN dbo.ProductMeasurements pm ON pm.ProductId=i.ProductId AND pm.MeasurementId=m.MeasurementId AND pm.InputType=m.InputType
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.MeasurementId;
- SELECT i.OrderItemId,i.ProductType,i.LineTotal,i.RecordedLabourCost FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
- WHERE @role=1 AND (@mask&131073)=131073 AND i.OrderId=(SELECT OrderId FROM dbo.OrderItems WHERE OrderItemId=@item) AND o.OrderStatus<>7 ORDER BY i.OrderItemId;
+ SELECT i.OrderItemId,i.ProductType,i.LineTotal,i.RecordedLabourCost,
+ (SELECT CONVERT(decimal(28,3),SUM(u.CostKwd)) FROM dbo.MaterialUsage u WHERE u.OrderItemId=i.OrderItemId) AS RecordedMaterialCost
+ FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
+ WHERE @role=1 AND (@mask&131073)=131073 AND i.OrderItemId=@item AND o.OrderStatus<>7;
  -- Only the authorized job detail receives a current catalogue reference photo.
  SELECT TOP(1) p.ImageId,p.ImagePath,p.IsPrimary,p.IsActive
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId JOIN dbo.ProductImages p ON p.ProductId=i.ProductId

@@ -6,8 +6,11 @@ namespace IbdaaAtelier.Web.Data.Fresh;
 
 public sealed record FreshJobRow(long Id,string Invoice,string Code,string Name,string NameAr,int Quantity,string? Size,string? SizeAr,string? Colour,string? ColourAr,DateTime Due,byte Status,string? Notes,string Tailor,string? TailorAr,string Customer,string? CustomerAr,string Version,byte OrderStatus,DateTime OrderDue,bool Urgent,string? AlterationReason=null,byte ProductType=2);
 public sealed record FreshJobMeasurement(string Name,string NameAr,string? Unit,decimal? Numeric,string? Text,byte? Method,int Id=0,byte InputType=0,FreshPosChoice[]? Choices=null);
-public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost);
-public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost);
+public sealed record FreshJobFinancialLine(long ItemId,byte ProductType,decimal Revenue,decimal? LabourCost,decimal? MaterialCost);
+public sealed record FreshJobFinancialSummary(decimal Revenue,decimal? LabourCost,decimal? MaterialCost)
+{
+    public decimal? RecordedDirectBalance=>LabourCost.HasValue&&MaterialCost.HasValue?Revenue-LabourCost.Value-MaterialCost.Value:null;
+}
 public sealed record FreshReassignmentTailor(int Id,string Name,string? NameAr);
 public sealed record FreshJobMaterialQuantity(string Name,string Unit,decimal Taken,decimal Returned,decimal Consumed,decimal Wasted);
 public sealed record FreshJobMaterialRequirement(string Name,string Unit,decimal PlannedQuantity);
@@ -248,7 +251,7 @@ public sealed class FreshJobCardService
                     rd.FieldCount>=9?rd.GetInt32(6):0,rd.FieldCount>=9?rd.GetByte(7):(byte)0,
                     rd.FieldCount>=9&&!rd.IsDBNull(8)?System.Text.Json.JsonSerializer.Deserialize<FreshPosChoice[]>(rd.GetString(8),new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)):null));
                 await rd.NextResultAsync(ct);
-                while(await rd.ReadAsync(ct))financials.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetDecimal(2),rd.IsDBNull(3)?null:rd.GetDecimal(3)));
+                while(await rd.ReadAsync(ct))financials.Add(new(rd.GetInt64(0),rd.GetByte(1),rd.GetDecimal(2),rd.IsDBNull(3)?null:rd.GetDecimal(3),rd.IsDBNull(4)?null:rd.GetDecimal(4)));
                 if(await rd.NextResultAsync(ct)&&await rd.ReadAsync(ct))referencePhoto=new(rd.GetInt32(0),rd.GetString(1),rd.GetBoolean(2),rd.GetBoolean(3));
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))alternates.Add(new(rd.GetInt32(0),rd.GetString(1),Optional(rd,2)));
                 if(await rd.NextResultAsync(ct))while(await rd.ReadAsync(ct))materialQuantities.Add(new(rd.GetString(0),rd.GetString(1),rd.GetDecimal(2),rd.GetDecimal(3),rd.GetDecimal(4),rd.GetDecimal(5)));
@@ -273,7 +276,7 @@ public sealed class FreshJobCardService
             await tx.CommitAsync(ct);
             var line=financials.SingleOrDefault(x=>x.ItemId==item);
             var hasMore=rows.Count>100;if(hasMore)rows.RemoveAt(100);
-            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost),hasMore,search,stage,scope,priority,before,referencePhoto,alternates,materialQuantities,materialRequirements,alterationDetails);
+            return new(rows,measures,line is null?null:new(line.Revenue,line.LabourCost,line.MaterialCost),hasMore,search,stage,scope,priority,before,referencePhoto,alternates,materialQuantities,materialRequirements,alterationDetails);
         }
         catch(SqlException ex) when(ex.Number==53502){throw new UnauthorizedAccessException();}
         catch(SqlException ex) when(ex.Number==53501){throw new KeyNotFoundException();}

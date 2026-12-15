@@ -1075,6 +1075,8 @@ with sync_playwright() as pw:
     print("PASS: assigned tailor takes and returns material, records waste and cannot view costs")
     expect(tailor_tab.locator("form[data-qc]")).to_have_count(0)
     expect(tailor_tab.locator("[data-labour-cost]")).to_have_count(0)
+    expect(tailor_tab.locator("[data-job-material-cost]")).to_have_count(0)
+    expect(tailor_tab.locator("[data-job-direct-balance]")).to_have_count(0)
     assert tailor_ctx.request.get(BASE + "/pos", max_redirects=0).status == 403
     assert tailor_ctx.request.get(BASE + "/pos/booking-alterations", max_redirects=0).status == 403
     assert tailor_ctx.request.get(BASE + "/customers", max_redirects=0).status == 403

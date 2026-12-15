@@ -537,6 +537,8 @@ var usageId=await purchaseSvc.SaveMaterialUsageAsync(actor,usageKey,pickupJob.Id
 Check(await purchaseSvc.SaveMaterialUsageAsync(actor,usageKey,pickupJob.Id,1,usageSource.Id,5m,1m,0.5m,"CI cutting waste",ct)==usageId,"Material usage retry is idempotent");
 var actualUsage=(await purchaseSvc.MaterialUsageAsync(actor,pickupJob.Id,null,ct)).Rows.Single();
 Check(actualUsage.Consumed==3.5m&&actualUsage.Returned==1m&&actualUsage.Wasted==0.5m&&actualUsage.CostKwd==1.543m,"Actual consumed, leftover, waste and receipt cost");
+var firstCostSummary=(await pickupJobs.ReadAsync(actor,pickupJob.Id,null,ct)).ItemFinancials!;
+Check(firstCostSummary.MaterialCost==1.543m&&firstCostSummary.LabourCost is null&&firstCostSummary.RecordedDirectBalance is null,"MAT-06A owner sees recorded material cost but no balance while labour is missing");
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==11m,"Material stock deducted once, returned leftover remains available");
 await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,Guid.NewGuid(),pickupJob.Id,1,usageSource.Id,12m,1m,0m,null,ct),"Material usage blocks oversell even with returned quantity");
 await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(actor,Guid.NewGuid(),pickupJob.Id,1,usageSource.Id,1m,0m,0.5m,null,ct),"Waste requires reason");
@@ -563,6 +565,15 @@ Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.Ma
 await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0.5m,0m,null,ct,2,wasteIssue),"Cannot return material already recorded as waste");
 await purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0.3m,0m,null,ct,2,wasteIssue);
 Check((await purchaseSvc.MaterialUsageAsync(currentTailor,pickupJob.Id,null,ct)).Issues.Single().Remaining==0.1m,"Remaining issued material reconciles partial return and waste");
+var pickupRecordedCost=(await purchaseSvc.MaterialUsageAsync(actor,pickupJob.Id,null,ct)).Rows.Sum(x=>x.CostKwd);
+var pickupFinancialPage=await pickupJobs.ReadAsync(actor,pickupJob.Id,null,ct);
+Check(pickupFinancialPage.ItemFinancials?.MaterialCost==pickupRecordedCost,"MAT-06A material summary matches issue return and waste ledger");
+await pickupJobs.RecordLabourAsync(actor,pickupJob.Id,pickupFinancialPage.Rows.Single().Version,2m,"CI recorded direct cost",ct);
+pickupFinancialPage=await pickupJobs.ReadAsync(actor,pickupJob.Id,null,ct);
+var pickupFinancial=pickupFinancialPage.ItemFinancials!;
+Check(pickupFinancial.MaterialCost==pickupRecordedCost&&pickupFinancial.LabourCost==2m&&pickupFinancial.RecordedDirectBalance==pickupFinancial.Revenue-pickupRecordedCost-2m,"MAT-06A owner recorded direct balance matches job revenue less both costs");
+Check((await pickupJobs.ReadAsync(currentTailor,pickupJob.Id,null,ct)).ItemFinancials is null,"MAT-06A tailor cannot read recorded direct costs");
+pickupJob=pickupFinancialPage.Rows.Single();
 await pickupJobs.QualityCheckAsync(actor,pickupJob.Id,pickupJob.Version,true,null,ct);
 Check((await purchaseSvc.MaterialUsageAsync(currentTailor,pickupJob.Id,null,ct)).Issues.Count==0,"QC closes outstanding issued material");
 await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(currentTailor,Guid.NewGuid(),pickupJob.Id,0,0,0m,0.1m,0m,null,ct,2,wasteIssue),"Closed issue cannot return after QC");
@@ -625,6 +636,7 @@ await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(currentTail
 await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI labour",ct);
 var costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
 Check(costPage.ItemFinancials?.LabourCost==2m,"V2 owner labour cost persisted");
+Check(costPage.ItemFinancials?.MaterialCost is null&&costPage.ItemFinancials?.RecordedDirectBalance is null,"MAT-06A missing material records are not represented as zero cost or profit");
 Check((await jobs.ReadAsync(currentTailor,job.Id,null,ct)).ItemFinancials is null,"Tailor cannot read labour or margin");
 job=costPage.Rows.Single();
 var oldDue=DateOnly.FromDateTime(job.OrderDue);

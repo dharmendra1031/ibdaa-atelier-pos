@@ -159,7 +159,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 }
 
 @if(Model.ItemFinancials is { } financial){
-<section class="border rounded p-3 mt-3 d-print-none"><h2 class="h5">@(ar?"تكلفة العمل":"Labour cost")</h2>
+<section class="border rounded p-3 mt-3 d-print-none"><h2 class="h5">@(ar?"التكاليف المباشرة المسجلة":"Recorded direct costs")</h2>
 @if(r.OrderStatus is >=1 and <=3 && r.Status is >=3 and <=5){
 <form method="post" asp-action="RecordLabour" asp-antiforgery="true" data-labour="true" class="d-print-none mb-3">
 <input type="hidden" name="id" value="@r.Id"/><input type="hidden" name="expected" value="@r.Version"/>
@@ -171,9 +171,13 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 <table class="table table-sm"><tbody>
 <tr><th>@(ar?"إيراد البند":"Item revenue")</th><td dir="ltr">@financial.Revenue.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>
 <tr><th>@(ar?"تكلفة العمل":"Labour cost")</th><td dir="ltr" data-labour-cost="@(financial.LabourCost?.ToString("0.000",CultureInfo.InvariantCulture))">@(financial.LabourCost?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+<tr><th>@(ar?"تكلفة المواد المسجلة (د.ك)":"Recorded material cost (KWD)")</th><td dir="ltr" data-job-material-cost="@(financial.MaterialCost?.ToString("0.000",CultureInfo.InvariantCulture))">@(financial.MaterialCost?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+<tr><th>@(ar?"المتبقي بعد التكاليف المباشرة المسجلة (د.ك)":"Revenue less recorded direct costs (KWD)")</th><td dir="ltr" data-job-direct-balance="@(financial.RecordedDirectBalance?.ToString("0.000",CultureInfo.InvariantCulture))">@(financial.RecordedDirectBalance?.ToString("0.000",CultureInfo.InvariantCulture)??"—")</td></tr>
+
 
 
 </tbody></table>
+<p class="small text-secondary mb-0">@(ar?"القيمة تقديرية حسب التكاليف المسجلة فقط، وليست صافي الربح. الشرطة تعني أن التكلفة لم تسجل.":"Based only on recorded costs, not net profit. A dash means a cost has not been recorded.")</p>
 </section>}
 </section>
 <script src="~/js/fresh-job-card.js" asp-append-version="true"></script>
