@@ -1550,8 +1550,13 @@ with sync_playwright() as pw:
     page.locator("#customer-search").fill("55501235")
     page.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
     timings['customer_select_ms']=round((perf_counter()-started)*1000)
+    # A tile can already be visible on the first page. Wait for the actual
+    # filtered request AND its render, not merely an existing matching tile.
+    from urllib.parse import urlparse, parse_qs
     started=perf_counter()
-    page.locator("#product-search").fill("CI-TAILOR-SIMPLE")
+    with page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-products" and parse_qs(urlparse(r.url).query).get("search")==["CI-TAILOR-SIMPLE"] and r.status==200,timeout=15000):
+        page.locator("#product-search").fill("CI-TAILOR-SIMPLE")
+    expect(page.locator("#product-grid")).to_have_attribute("aria-busy","false")
     product_tile=page.locator(".fresh-product-tile").filter(has_text="CI-TAILOR-SIMPLE")
     expect(product_tile).to_be_visible(timeout=15000)
     timings['product_search_ms']=round((perf_counter()-started)*1000)
@@ -1620,24 +1625,31 @@ with sync_playwright() as pw:
     advance=(total/2).quantize(Decimal("0.001"))
     assert 0<advance<total
     paid_request=dict(paid_body,confirmedQuote=paid_quote["quote"],paymentMethod=2,paymentKey=str(uuid.uuid4()),paymentAmount=str(advance),paymentReference="CI-MIXED-ADVANCE")
+    started=perf_counter()
     paid_response=ctx.request.post(BASE+"/pos/book",form=paid_request)
     assert paid_response.status==200,paid_response.text()
     paid_order=paid_response.json()
+    timings['mixed_advance_booking_api_ms']=round((perf_counter()-started)*1000)
     assert Decimal(str(paid_order["payment"]["outstanding"]))==total-advance
+    started=perf_counter()
     goto("/pos/receipt?id="+str(paid_order["id"]))
     receipt=page.locator('[data-receipt]')
     expect(receipt).to_have_attribute("data-receipt",paid_order["invoiceNumber"])
+    timings['mixed_html_receipt_ms']=round((perf_counter()-started)*1000)
     expect(receipt.get_by_role("row").filter(has_text=product["name"])).to_have_count(1)
     expect(receipt.get_by_role("row").filter(has_text=service["name"])).to_have_count(1)
     expect(receipt.locator("[data-receipt-total]")).to_have_attribute("data-receipt-total",f"{total:.3f}")
     expect(receipt.locator("[data-receipt-balance]")).to_have_attribute("data-receipt-balance",f"{total-advance:.3f}")
+    started=perf_counter()
     remaining=ctx.request.post(BASE+"/payments/collect",form=dict(__RequestVerificationToken=token,requestKey=str(uuid.uuid4()),orderId=paid_order["id"],amount=str(total-advance),method=2,reference="CI-MIXED-BALANCE"))
     assert remaining.status==200,remaining.text()
     assert remaining.json()["outstanding"]==0
+    timings['mixed_balance_collection_api_ms']=round((perf_counter()-started)*1000)
     goto("/pos/receipt?id="+str(paid_order["id"]))
     expect(receipt.locator("[data-receipt-paid]")).to_have_attribute("data-receipt-paid",f"{total:.3f}")
     expect(receipt.locator("[data-receipt-balance]")).to_have_attribute("data-receipt-balance","0.000")
     print("PASS: mixed order advance, balance collection and both lines in one saved receipt")
+    print("POS EXTENDED BENCHMARK (CI, one sample per operation; HTML receipt is not PDF): "+json.dumps(timings),flush=True)
 
     # Guest setting must govern mixed orders too; no new customer registration.
     guest_body=dict(paid_body,requestKey=str(uuid.uuid4()),customerId=0,walkIn="true")
