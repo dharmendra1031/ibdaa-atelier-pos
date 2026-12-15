@@ -233,13 +233,22 @@ public sealed class PosController(FreshProductService products):Controller
     }
 
     [HttpGet("/payments")]
-    public async Task<IActionResult> Payment(string? invoice,CancellationToken ct)
+    public async Task<IActionResult> Payment(string? invoice,CancellationToken ct,string? search=null,long? before=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
-        if(string.IsNullOrWhiteSpace(invoice))return View("Payment",null);
-        try{ViewData["PaymentMethods"]=await products.EnabledPaymentMethodsAsync(actor,ct);ViewData["CanHandover"]=FreshProductService.CanHandover(actor);ViewData["CanShip"]=FreshProductService.CanShip(actor);ViewData["CanPrintReceipt"]=FreshProductService.CanPrintReceipt(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);}
+        ViewData["PaymentContactSearch"]=FreshAuthorization.Can(actor,FreshPermission.ViewCustomerContact);
+        try
+        {
+            if(string.IsNullOrWhiteSpace(invoice))
+            {
+                if(!string.IsNullOrWhiteSpace(search))
+                    ViewData["PaymentSearch"]=await products.OrderRegisterAsync(actor,search,null,null,null,before,ct);
+                return View("Payment",null);
+            }
+            ViewData["PaymentMethods"]=await products.EnabledPaymentMethodsAsync(actor,ct);ViewData["CanHandover"]=FreshProductService.CanHandover(actor);ViewData["CanShip"]=FreshProductService.CanShip(actor);ViewData["CanPrintReceipt"]=FreshProductService.CanPrintReceipt(actor);var row=await products.PaymentOrderAsync(actor,invoice,ct);return row is null?NotFound():View(row);
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(ArgumentException){return BadRequest();}
     }

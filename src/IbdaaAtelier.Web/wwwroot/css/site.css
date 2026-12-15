@@ -1970,3 +1970,10 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 .fresh-usage-action-icon{font-size:1.6rem;line-height:1;}
 .fresh-usage-quantity{font-size:1.3rem;min-height:48px;font-weight:600;}
 .fresh-usage-save{min-height:48px;font-weight:700;}
+
+/* SIMPLE-06: search on the existing payments route, one explicit order choice. */
+.fresh-payment-search input,.fresh-payment-search button,.fresh-payment-confirm{min-height:48px;}
+.fresh-payment-result-list{display:grid;gap:10px;}
+.fresh-payment-result{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:12px;overflow-wrap:anywhere;}
+.fresh-payment-result .btn{min-height:44px;display:flex;align-items:center;justify-content:center;}
+@media(max-width:575.98px){.fresh-payment-result{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}.fresh-payment-result .btn{grid-column:1/-1;}.fresh-payment-confirm{width:100%;}}

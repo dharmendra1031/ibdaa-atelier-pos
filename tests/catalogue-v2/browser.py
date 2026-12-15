@@ -1210,7 +1210,23 @@ with sync_playwright() as pw:
     print("PASS: tailor dashboard counters, RTL, assigned rework notification and clearance after QC")
     print("PASS: tailor sees QC rework in English and Arabic, resubmits and sees work completed after QC")
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
+    # SIMPLE-06: search uses the same scoped order register and opens only an explicit match.
+    assert cashier_tab.goto(BASE+"/payments").status==200
+    for term in ("55501235","CI KW",invoice):
+        cashier_tab.locator("#payment-search").fill(term)
+        cashier_tab.locator("[data-payment-search] button").click()
+        match=cashier_tab.locator(f'[data-payment-search-invoice="{invoice}"]')
+        expect(match).to_be_visible()
+        expect(match.locator("[data-payment-search-balance]")).to_have_attribute("data-payment-search-balance","0.000")
+        expect(match.locator("[data-payment-search-mobile]")).to_contain_text("55501235")
+    expect(cashier_tab.locator("#fresh-payment")).to_have_count(0)
+    match.locator("[data-payment-search-open]").click()
+    expect(cashier_tab.locator("[data-selected-payment-invoice]")).to_have_text(invoice)
+    assert cashier_tab.goto(BASE+"/payments?search=CI-NO-MATCH-987654321").status==200
+    expect(cashier_tab.locator("[data-payment-search-empty]")).to_be_visible()
+    assert tailor_ctx.request.get(BASE+"/payments?search=55501235",max_redirects=0).status==403
     assert cashier_tab.goto(BASE + "/payments?invoice=" + invoice).status == 200
+    print("PASS: SIMPLE-06 mobile, name and invoice search, explicit selection, paid order and unauthorized denial")
     expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("WAMD")
     expect(cashier_tab.locator("[data-payment-history]")).to_contain_text("KNET")
     expect(cashier_tab.locator("[data-payment-entry]")).to_have_count(2)
