@@ -1066,6 +1066,16 @@ Check((await pos.ReceiptAsync(actor,splitOrder.Id,ct))!.Payments.Select(x=>x.Met
 Console.WriteLine("V2 SPLIT CHECKOUT ACCEPTANCE PASS");
 
  // Shop-level configuration is enforced by the existing payment procedure, including stale clients.
+var brandSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+var customBrand=brandSetup.Brand with {Website="https://example.com/atelier",WhatsApp="+96550001234"};
+await pos.ShopSetupAsync(actor,5,brandSetup.Version,null,ct,brand:customBrand);
+var savedBrand=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
+Check(savedBrand.Brand==customBrand,"SET-02A business contacts persisted");
+await Reject<ArgumentException>(()=>pos.ShopSetupAsync(actor,5,savedBrand.Version,null,ct,brand:customBrand with {Website="javascript:alert(1)"}),"SET-02A invalid website denied");
+await Reject<ArgumentException>(()=>pos.ShopSetupAsync(actor,5,savedBrand.Version,null,ct,brand:customBrand with {WhatsApp="1234"}),"SET-02A invalid WhatsApp denied");
+await Reject<UnauthorizedAccessException>(()=>pos.ShopSetupAsync(cashier,5,savedBrand.Version,null,ct,brand:customBrand),"SET-02A unauthorized contact change denied");
+await Reject<FreshProductConflictException>(()=>pos.ShopSetupAsync(actor,5,brandSetup.Version,null,ct,brand:customBrand),"SET-02A stale contact change denied");
+await pos.ShopSetupAsync(actor,5,savedBrand.Version,null,ct,brand:brandSetup.Brand);
 var paymentSettings=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 Check(paymentSettings.PaymentMethods.SequenceEqual(new[]{1,2,3,4,5,6}),"Existing databases default all payment methods on");
 await pos.ShopSetupAsync(actor,6,paymentSettings.Version,null,ct,paymentMethods:[1,2]);

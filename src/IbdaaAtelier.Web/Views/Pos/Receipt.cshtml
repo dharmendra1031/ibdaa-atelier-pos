@@ -7,6 +7,8 @@
 <header class="mb-3" data-receipt-shop="true"><h1 class="h3">@Model.Brand.Name / @Model.Brand.NameAr</h1>
 <p class="mb-1">@Model.Brand.Address @Model.Brand.AddressAr</p>
 <p class="mb-1" dir="ltr">@Model.Brand.Mobile @Model.Brand.Email</p>
+@if(!string.IsNullOrEmpty(Model.Brand.Website)||!string.IsNullOrEmpty(Model.Brand.WhatsApp)){
+<p class="mb-1" dir="ltr" data-receipt-contacts>@Model.Brand.Website @if(!string.IsNullOrEmpty(Model.Brand.WhatsApp)){<span>WhatsApp @Model.Brand.WhatsApp</span>}</p>}
 <strong dir="ltr">@Model.Invoice</strong></header>
 <p>@Model.Customer / @Model.CustomerAr · <span dir="ltr">@Model.Mobile</span></p>
 <p>Order / الطلب: @Model.Created.AddHours(3).ToString("dd-MM-yyyy") · Due / الموعد: @Model.Due.ToString("dd-MM-yyyy")</p>

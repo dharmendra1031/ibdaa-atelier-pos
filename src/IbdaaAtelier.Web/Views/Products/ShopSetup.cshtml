@@ -28,6 +28,8 @@
 <div class="col-md-6"><label class="w-100">@(ar?"العنوان بالعربية":"Address (Arabic)")<textarea dir="rtl" name="addressAr" class="form-control" maxlength="500">@Model.Brand.AddressAr</textarea></label></div>
 <div class="col-md-6"><label class="w-100">@(ar?"الهاتف":"Shop phone")<input dir="ltr" name="mobile" value="@Model.Brand.Mobile" class="form-control" maxlength="25"/></label></div>
 <div class="col-md-6"><label class="w-100">@(ar?"البريد الإلكتروني":"Shop email")<input dir="ltr" type="email" name="email" value="@Model.Brand.Email" class="form-control" maxlength="150"/></label></div>
+<div class="col-md-6"><label class="w-100">@T("Website URL","رابط الموقع")<input dir="ltr" type="url" name="website" value="@Model.Brand.Website" class="form-control" maxlength="200" placeholder="https://example.com"/></label><small class="text-secondary">@T("HTTPS only. Leave blank to omit the website.","HTTPS فقط. اتركه فارغاً لإخفاء الموقع.")</small></div>
+<div class="col-md-6"><label class="w-100">@T("WhatsApp number","رقم واتساب")<input dir="ltr" type="tel" name="whatsApp" value="@Model.Brand.WhatsApp" class="form-control" maxlength="16" placeholder="+96598713551"/></label><small class="text-secondary">@T("International format. Contact display only.","الصيغة الدولية. للعرض فقط.")</small></div>
 <div class="col-12"><label class="w-100">@(ar?"تذييل الإيصال":"Receipt footer")<textarea name="footer" class="form-control" maxlength="500">@Model.Brand.Footer</textarea></label></div>
 </div>
 <label class="d-block mt-3"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد بيانات المتجر للطباعة":"I confirm these shop details for printing")</label>

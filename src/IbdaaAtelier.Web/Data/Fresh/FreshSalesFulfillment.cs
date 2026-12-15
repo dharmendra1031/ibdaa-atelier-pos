@@ -49,6 +49,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         header["ReceiptPaymentMethod"]=methods.Length==0?"Not recorded":string.Join(" / ",methods);
         var methodsAr=Payments.Where(p=>p.Kind is 1 or 4).Select(p=>Method(p.Method).Split(" / ").Last()).Distinct().ToArray();
         header["ReceiptPaymentMethodAr"]=methodsAr.Length==0?"غير مسجل":string.Join(" / ",methodsAr);
+        header["Website"]=Brand.Website;header["WhatsApp"]=Brand.WhatsApp;
         header["Logo"]=DBNull.Value;data.Header.Rows.Add(header);
         int n=0;
         foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item",string.IsNullOrWhiteSpace(l.SizeAr)?l.Size:l.SizeAr,string.IsNullOrWhiteSpace(l.ColourAr)?l.Colour:l.ColourAr);
@@ -140,7 +141,7 @@ public sealed partial class FreshProductService
             {
                 if(await r.ReadAsync(ct))
                 {
-                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11),SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21),CashierNameAr=r.GetString(22),TailorNamesAr=r.GetString(23)};
+                    receipt=new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetDateTime(4),r.GetDateTime(5),r.GetDecimal(6),r.GetDecimal(7),r.GetDecimal(8),r.GetDecimal(9),r.GetByte(10),lines,payments){Brand=FreshReceiptBrand.Read(r,11) with {Website=r.GetString(24),WhatsApp=r.GetString(25)},SalesChannel=r.GetString(18),CashierName=r.GetString(19),VisitArea=r.GetString(20),TailorNames=r.GetString(21),CashierNameAr=r.GetString(22),TailorNamesAr=r.GetString(23)};
                     await r.NextResultAsync(ct);
                     while(await r.ReadAsync(ct))lines.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt32(4),r.GetDecimal(5),r.GetDecimal(6)){SizeAr=r.GetString(7),ColourAr=r.GetString(8)});
                     await r.NextResultAsync(ct);

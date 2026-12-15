@@ -103,7 +103,13 @@ var settled = fresh with {
 };
 if (settled.Received != 77.500m || settled.Outstanding != 0m)
     throw new Exception("Fresh settled receipt reconciliation failed.");
-foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "settled", Receipt: settled) })
+var branded=fresh with {Brand=fresh.Brand with {Website="https://example.com/atelier",WhatsApp="+96550001234"}};
+using(var brandData=branded.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd")))
+{
+    if((string)brandData.Header.Rows[0]["Website"]!=branded.Brand.Website||(string)brandData.Header.Rows[0]["WhatsApp"]!=branded.Brand.WhatsApp)
+        throw new Exception("SET-02A contact dataset mismatch");
+}
+foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "settled", Receipt: settled), (Name:"branding",Receipt:branded) })
 {
     using var mapped = scenario.Receipt.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"));
     var h = mapped.Header.Rows[0];
