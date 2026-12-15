@@ -1062,6 +1062,9 @@ END;';
  -- Restore the existing owner-only labour cost field required by job cards.
  IF COL_LENGTH(N'dbo.OrderItems',N'RecordedLabourCost') IS NULL
   ALTER TABLE dbo.OrderItems ADD RecordedLabourCost decimal(18,3) NULL CONSTRAINT CK_OrderItem_LabourCost CHECK(RecordedLabourCost>=0);
+ -- Explicit owner confirmation is distinct from absent material ledger entries.
+ IF COL_LENGTH(N'dbo.OrderItems',N'NoMaterialConfirmed') IS NULL
+  ALTER TABLE dbo.OrderItems ADD NoMaterialConfirmed bit NOT NULL CONSTRAINT DF_OrderItems_NoMaterialConfirmed DEFAULT(0) WITH VALUES;
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshJobCards @actor int,@version int,@item bigint=NULL,@before bigint=NULL,@search nvarchar(120)=NULL,@stage tinyint=NULL,@scope tinyint=0,@priority tinyint=0
 AS
@@ -1107,7 +1110,8 @@ BEGIN
  LEFT JOIN dbo.ProductMeasurements pm ON pm.ProductId=i.ProductId AND pm.MeasurementId=m.MeasurementId AND pm.InputType=m.InputType
  WHERE i.OrderItemId=@item AND i.ProductType IN(2,3) AND i.AssignedTailorId IS NOT NULL AND (@role<>5 OR i.AssignedTailorId=@actor) AND (@role<>4 OR (@mask&1)=1 OR o.CashierId=@actor) AND o.OrderStatus<>7 ORDER BY m.MeasurementId;
  SELECT i.OrderItemId,i.ProductType,i.LineTotal,i.RecordedLabourCost,
- (SELECT CONVERT(decimal(28,3),SUM(u.CostKwd)) FROM dbo.MaterialUsage u WHERE u.OrderItemId=i.OrderItemId) AS RecordedMaterialCost
+ COALESCE((SELECT CONVERT(decimal(28,3),SUM(u.CostKwd)) FROM dbo.MaterialUsage u WHERE u.OrderItemId=i.OrderItemId),CASE WHEN i.NoMaterialConfirmed=1 THEN CONVERT(decimal(28,3),0) END) AS RecordedMaterialCost,
+ i.NoMaterialConfirmed
  FROM dbo.OrderItems i JOIN dbo.Orders o ON o.OrderId=i.OrderId
  WHERE @role=1 AND (@mask&131073)=131073 AND i.OrderItemId=@item AND o.OrderStatus<>7;
  -- Only the authorized job detail receives a current catalogue reference photo.
@@ -1197,22 +1201,24 @@ END;';
 
 
 
- EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshRecordLabourCost @actor int,@version int,@item bigint,@expected binary(8),@amount decimal(18,3),@reason nvarchar(300)
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshRecordLabourCost @actor int,@version int,@item bigint,@expected binary(8),@amount decimal(18,3),@reason nvarchar(300),@noMaterialConfirmed bit=NULL
 AS
 BEGIN
  SET NOCOUNT ON;SET XACT_ABORT ON;
  SET @reason=NULLIF(LTRIM(RTRIM(@reason)),N'''');
  IF @@TRANCOUNT=0 OR @item IS NULL OR @expected IS NULL OR @amount IS NULL OR @amount<0 OR @reason IS NULL THROW 53501,''Invalid recorded labour cost'',1;
  IF NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&131073)=131073 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53502,''Owner financial permission required'',1;
- DECLARE @order bigint,@rv binary(8),@old decimal(18,3);
- SELECT @order=i.OrderId,@rv=i.RowVersion,@old=i.RecordedLabourCost FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
+ DECLARE @order bigint,@rv binary(8),@old decimal(18,3),@stage tinyint,@oldNoMaterial bit,@nextNoMaterial bit;
+ SELECT @order=i.OrderId,@rv=i.RowVersion,@old=i.RecordedLabourCost,@stage=i.ProductionStatus,@oldNoMaterial=i.NoMaterialConfirmed FROM dbo.OrderItems i WITH(UPDLOCK,HOLDLOCK) JOIN dbo.Orders o WITH(HOLDLOCK) ON o.OrderId=i.OrderId
  WHERE i.OrderItemId=@item AND i.AssignedTailorId IS NOT NULL AND i.ProductType IN(2,3) AND i.ProductionStatus IN(3,4,5) AND o.OrderStatus IN(1,2,3);
  IF @order IS NULL THROW 53504,''Job unavailable'',1;
  IF @rv<>@expected THROW 53503,''Stale labour cost'',1;
- IF @old=@amount RETURN;
- UPDATE dbo.OrderItems SET RecordedLabourCost=@amount WHERE OrderItemId=@item;
+ IF @noMaterialConfirmed IS NOT NULL AND (@stage<>5 OR EXISTS(SELECT 1 FROM dbo.MaterialUsage WITH(UPDLOCK,HOLDLOCK) WHERE OrderItemId=@item)) THROW 53501,''No-material confirmation requires approved QC and no material movements'',1;
+ SET @nextNoMaterial=COALESCE(@noMaterialConfirmed,@oldNoMaterial);
+ IF @old=@amount AND @oldNoMaterial=@nextNoMaterial RETURN;
+ UPDATE dbo.OrderItems SET RecordedLabourCost=@amount,NoMaterialConfirmed=@nextNoMaterial WHERE OrderItemId=@item;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,Remarks,ChangesJson)
- VALUES(@actor,141,7,@order,@order,@item,N''Production.LabourCostRecorded'',(SELECT @old AS previousCost,@amount AS recordedCost,@reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
+ VALUES(@actor,141,7,@order,@order,@item,N''Production.LabourCostRecorded'',(SELECT @old AS previousCost,@amount AS recordedCost,@oldNoMaterial AS previousNoMaterialConfirmed,@nextNoMaterial AS noMaterialConfirmed,@reason AS reason FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));
 END;';
 
  EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshChangeDeliveryDate
@@ -2211,7 +2217,7 @@ BEGIN
      WHERE NOT EXISTS(SELECT 1 FROM dbo.ProductionReservations r WHERE r.OrderItemId=@item AND r.TailorId=@tailor AND r.WorkDate=p.day AND r.Status=1);
  END;
  IF @pass=1 UPDATE dbo.MaterialUsage SET Closed=1 WHERE OrderItemId=@item AND MovementKind=1 AND Closed=0;
- UPDATE dbo.OrderItems SET ProductionStatus=@next,QcByUserId=CASE WHEN @pass=1 THEN @actor ELSE NULL END,QcAtUtc=CASE WHEN @pass=1 THEN SYSUTCDATETIME() ELSE NULL END WHERE OrderItemId=@item;
+ UPDATE dbo.OrderItems SET ProductionStatus=@next,QcByUserId=CASE WHEN @pass=1 THEN @actor ELSE NULL END,QcAtUtc=CASE WHEN @pass=1 THEN SYSUTCDATETIME() ELSE NULL END,NoMaterialConfirmed=CASE WHEN @pass=0 THEN 0 ELSE NoMaterialConfirmed END WHERE OrderItemId=@item;
  INSERT dbo.ActivityLogs(UserId,EventType,EntityType,EntityId,OrderId,OrderItemId,OldStatus,NewStatus,Remarks,ChangesJson)
  VALUES(@actor,139,7,@order,@order,@item,@old,@next,CASE WHEN @pass=1 THEN N''Production.QCPassed'' ELSE N''Production.Alteration'' END,
  (SELECT @reason AS reason,CASE WHEN @pass=0 THEN @reworkMinutes END AS reworkMinutes,JSON_QUERY((SELECT day AS workDate,minutes FROM @reworkPlan ORDER BY day FOR JSON PATH)) AS reworkPlan FOR JSON PATH,INCLUDE_NULL_VALUES,WITHOUT_ARRAY_WRAPPER));

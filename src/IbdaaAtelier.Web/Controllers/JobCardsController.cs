@@ -118,12 +118,12 @@ public sealed class JobCardsController(FreshJobCardService jobs):Controller
     }
 
     [HttpPost("/production/record-labour"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> RecordLabour(long id,string expected,decimal? amount,string? reason,bool confirmed,CancellationToken ct)
+    public async Task<IActionResult> RecordLabour(long id,string expected,decimal? amount,string? reason,bool confirmed,CancellationToken ct,bool? noMaterialConfirmed=null)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshJobCardService.CanViewCosts(actor))return StatusCode(403);
         if(!ModelState.IsValid||!confirmed||amount is null)return BadRequest();
-        try{await jobs.RecordLabourAsync(actor,id,expected,amount.Value,reason,ct);return RedirectToAction(nameof(Card),new{id});}
+        try{await jobs.RecordLabourAsync(actor,id,expected,amount.Value,reason,ct,noMaterialConfirmed);return RedirectToAction(nameof(Card),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(KeyNotFoundException){return NotFound();}
         catch(FreshProductConflictException){return Conflict("Labour cost changed. Reload.");}

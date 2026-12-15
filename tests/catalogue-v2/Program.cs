@@ -600,6 +600,7 @@ foreach(byte stage in new byte[]{2,3,4})
     Check(job.Status==stage,"V2 production stage "+stage);
 }
 await Reject<UnauthorizedAccessException>(()=>jobs.QualityCheckAsync(currentTailor,job.Id,job.Version,true,null,ct),"Tailor cannot approve own QC");
+await Reject<ArgumentException>(()=>jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI premature no material",ct,true),"MAT-06A.1 no-material confirmation requires approved QC");
 await Reject<ArgumentException>(()=>jobs.QualityCheckAsync(actor,job.Id,job.Version,false,null,ct),"QC rework requires reason");
 async Task<int> ReservedForJob(long item)
 {
@@ -639,6 +640,29 @@ Check(costPage.ItemFinancials?.LabourCost==2m,"V2 owner labour cost persisted");
 Check(costPage.ItemFinancials?.MaterialCost is null&&costPage.ItemFinancials?.RecordedDirectBalance is null,"MAT-06A missing material records are not represented as zero cost or profit");
 Check((await jobs.ReadAsync(currentTailor,job.Id,null,ct)).ItemFinancials is null,"Tailor cannot read labour or margin");
 job=costPage.Rows.Single();
+await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(cashier,job.Id,job.Version,2m,"CI denied",ct,true),"MAT-06A.1 cashier cannot confirm zero cost");
+await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(revokedAdmin,job.Id,job.Version,2m,"CI denied",ct,true),"MAT-06A.1 admin cannot confirm zero cost");
+await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(currentTailor,job.Id,job.Version,2m,"CI denied",ct,true),"MAT-06A.1 tailor cannot confirm zero cost");
+var limitedCostOwner=actor with {Permissions=FreshPermission.ViewAllOrders,Grantable=FreshPermission.None};
+Check((await jobs.ReadAsync(limitedCostOwner,job.Id,null,ct)).ItemFinancials is null,"MAT-06A.1 owner without financial claim cannot see costs");
+await Reject<UnauthorizedAccessException>(()=>jobs.RecordLabourAsync(limitedCostOwner,job.Id,job.Version,2m,"CI denied",ct,true),"MAT-06A.1 owner without financial claim cannot record costs");
+await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI no material used",ct,true);
+costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
+Check(costPage.ItemFinancials is {NoMaterialConfirmed:true,MaterialCost:0m,LabourCost:2m} zeroCost&&zeroCost.RecordedDirectBalance==zeroCost.Revenue-2m,"MAT-06A.1 explicit zero material cost and direct balance");
+job=costPage.Rows.Single();
+await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI correction",ct,false);
+costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
+Check(costPage.ItemFinancials is {NoMaterialConfirmed:false,MaterialCost:null,RecordedDirectBalance:null},"MAT-06A.1 owner can undo mistaken confirmation");
+job=costPage.Rows.Single();
+await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI confirmed no material",ct,true);
+costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
+job=costPage.Rows.Single();
+await jobs.RecordLabourAsync(actor,job.Id,job.Version,costPage.ItemFinancials!.Revenue+1m,"CI negative balance",ct);
+costPage=await jobs.ReadAsync(actor,job.Id,null,ct);
+Check(costPage.ItemFinancials?.RecordedDirectBalance==-1m,"MAT-06A.1 negative direct balance remains visible");
+job=costPage.Rows.Single();
+await jobs.RecordLabourAsync(actor,job.Id,job.Version,2m,"CI restore labour",ct);
+job=(await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single();
 var oldDue=DateOnly.FromDateTime(job.OrderDue);
 await jobs.ChangeDeliveryAsync(actor,job.Id,job.Version,oldDue,oldDue.AddDays(1),"CI revised promise",ct);
 Check((await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single().OrderDue==oldDue.AddDays(1).ToDateTime(TimeOnly.MinValue),"V2 revised delivery date persisted");
@@ -713,6 +737,8 @@ Check(homeQuote.DeliveryDate==todayKuwait.AddDays(10)&&homeQuote.ShippingCharge=
 var homeOrder=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],simpleTailoringCart,ct,channel:2,fulfillment:2,
     area:"CI area",block:"1",street:"CI street",house:"1234",confirmedQuote:homeQuote.Quote);
 Check(homeOrder.InvoiceNumber.StartsWith("IBD-H-"),"V2 home visit booking");
+var cashierCostJob=(await jobs.ReadAsync(cashier,null,null,ct,search:homeOrder.InvoiceNumber)).Rows.Single();
+Check((await jobs.ReadAsync(cashier,cashierCostJob.Id,null,ct)).ItemFinancials is null,"MAT-06A.1 cashier can read own job but not costing");
 var cashKey=Guid.NewGuid();
 await Reject<ArgumentException>(()=>pos.CollectAsync(cashier,cashKey,homeOrder.Id,2m,1,5m,null,ct),"Cash payment requires own open register");
 var openKey=Guid.NewGuid();
