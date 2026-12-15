@@ -1,4 +1,5 @@
 using IbdaaAtelier.Web.Data.Fresh;
+using IbdaaAtelier.Web.Models.Booking;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 namespace IbdaaAtelier.Web.Controllers;
@@ -171,18 +172,18 @@ public sealed class PosController(FreshProductService products):Controller
         {return BadRequest(new{error="pdf-read"});}
     }
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
-    public async Task<IActionResult> Book(Guid requestKey,long customerId,string payload,CancellationToken ct,byte channel=1,byte fulfillment=1,string? websiteRef=null,string? area=null,string? block=null,string? street=null,string? house=null,string? notes=null,bool savedAddress=false,bool preview=false,string? confirmedQuote=null,byte paymentMethod=0,Guid? paymentKey=null,decimal? paymentAmount=null,decimal? paymentTendered=null,string? paymentReference=null,byte secondMethod=0,Guid? secondKey=null,decimal? secondAmount=null,decimal? secondTendered=null,string? secondReference=null,bool scheduleOnly=false,int? optionsLine=null,bool alteration=false,bool walkIn=false,string? walkInName=null,string? walkInMobile=null,bool mixed=false)
+    public async Task<IActionResult> Book([Bind(Prefix="")] BookingRequest request,CancellationToken ct)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest("Invalid booking.");
-        if(paymentMethod==0&&(paymentKey.HasValue||paymentAmount.HasValue||paymentTendered.HasValue||!string.IsNullOrWhiteSpace(paymentReference))||
-           paymentMethod!=0&&(paymentKey is null||paymentAmount is null))return BadRequest("Invalid checkout payment.");
-        var payment=paymentMethod==0?null:new FreshCheckoutPayment(paymentKey!.Value,paymentAmount!.Value,paymentMethod,paymentTendered,paymentReference);
-        if(secondMethod==0&&(secondKey.HasValue||secondAmount.HasValue||secondTendered.HasValue||!string.IsNullOrWhiteSpace(secondReference))||
-           secondMethod!=0&&(payment is null||secondKey is null||secondAmount is null))return BadRequest("Invalid split payment.");
-        var secondPayment=secondMethod==0?null:new FreshCheckoutPayment(secondKey!.Value,secondAmount!.Value,secondMethod,secondTendered,secondReference);
-        try{return Json(await products.BookWalkInAsync(actor,requestKey,customerId,payload,ct,channel,fulfillment,websiteRef,area,block,street,house,notes,savedAddress,preview,confirmedQuote,payment,secondPayment,scheduleOnly,optionsLine,alteration,walkIn,walkInName,walkInMobile,mixed));}
+        if(request.PaymentMethod==0&&(request.PaymentKey.HasValue||request.PaymentAmount.HasValue||request.PaymentTendered.HasValue||!string.IsNullOrWhiteSpace(request.PaymentReference))||
+           request.PaymentMethod!=0&&(request.PaymentKey is null||request.PaymentAmount is null))return BadRequest("Invalid checkout payment.");
+        var payment=request.PaymentMethod==0?null:new FreshCheckoutPayment(request.PaymentKey!.Value,request.PaymentAmount!.Value,request.PaymentMethod,request.PaymentTendered,request.PaymentReference);
+        if(request.SecondMethod==0&&(request.SecondKey.HasValue||request.SecondAmount.HasValue||request.SecondTendered.HasValue||!string.IsNullOrWhiteSpace(request.SecondReference))||
+           request.SecondMethod!=0&&(payment is null||request.SecondKey is null||request.SecondAmount is null))return BadRequest("Invalid split payment.");
+        var secondPayment=request.SecondMethod==0?null:new FreshCheckoutPayment(request.SecondKey!.Value,request.SecondAmount!.Value,request.SecondMethod,request.SecondTendered,request.SecondReference);
+        try{return Json(await products.BookWalkInAsync(actor,request.RequestKey,request.CustomerId,request.Payload,ct,request.Channel,request.Fulfillment,request.WebsiteRef,request.Area,request.Block,request.Street,request.House,request.Notes,request.SavedAddress,request.Preview,request.ConfirmedQuote,payment,secondPayment,request.ScheduleOnly,request.OptionsLine,request.Alteration,request.WalkIn,request.WalkInName,request.WalkInMobile,request.Mixed));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingQuoteException){return StatusCode(412,"Delivery quote changed or missing; preview and confirm again.");}
         catch(FreshBookingConflictException){return Conflict("Booking request already used with different data.");}
