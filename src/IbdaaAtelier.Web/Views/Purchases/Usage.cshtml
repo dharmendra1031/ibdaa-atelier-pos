@@ -9,7 +9,7 @@
  ViewData["Title"]=T("Material usage","استهلاك المواد");
 }
 <section class="card p-3">
- <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"] — @Model.Invoice</h1><a asp-controller="JobCards" asp-action="Card" asp-route-id="@Model.Item" class="btn btn-outline-secondary">@T("Job card","بطاقة العمل")</a></div>
+ <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"] — @Model.Invoice</h1><a asp-controller="JobCards" asp-action="Card" asp-route-id="@Model.Item" data-ui-action="back" class="btn btn-outline-secondary">@T("Job card","بطاقة العمل")</a></div>
  <p>@Model.ProductName</p>
  <p class="small text-secondary">@T("Customer-owned material? No shop stock entry needed.","مواد العميل؟ لا تحتاج إلى حركة في مخزون المتجر.")</p>
  @if(TempData["UsageError"] is string error){<p role="alert" class="text-danger">@error</p>}
@@ -28,7 +28,7 @@
  <div class="col-12" data-issue-field hidden><label for="usage-issue" class="form-label">@T("Choose material already taken","اختر المادة المأخوذة سابقاً")</label><select id="usage-issue" name="issue" class="form-select" disabled><option value="">@T("Select previously taken material","اختر المادة المأخوذة")</option>@foreach(var s in Model.Issues){<option value="@s.Id" data-places="@s.DecimalPlaces" data-unit="@s.Unit" data-available="@Q(s.Remaining)">@s.Name — #@s.Id — @Q(s.Remaining) @s.Unit</option>}</select></div>
  <div class="col-12"><label for="usage-quantity" class="form-label">@T("Quantity","الكمية") <strong data-usage-unit dir="auto"></strong></label><input id="usage-quantity" name="quantity" dir="ltr" inputmode="decimal" type="number" min="0.001" step="0.001" required class="form-control fresh-usage-quantity" aria-describedby="usage-available"/><p id="usage-available" class="small text-secondary mt-1 mb-0" role="status"></p></div>
  <div class="col-12"><label for="usage-notes" class="form-label" data-usage-notes-label>@T("Notes / waste reason","ملاحظات / سبب الهدر")</label><input id="usage-notes" name="notes" maxlength="300" class="form-control"/></div>
- </div><button class="btn btn-success mt-3 w-100 fresh-usage-save" type="submit" data-save-usage>@T("Save material entry","حفظ حركة المواد")</button>
+ </div><button data-ui-action="save" class="btn btn-success mt-3 w-100 fresh-usage-save" type="submit" data-save-usage>@T("Save material entry","حفظ حركة المواد")</button>
  </form>
  }else{<p>@T("No material entry available for this job stage or stock.","لا توجد حركة مواد متاحة لهذه المرحلة أو المخزون.")</p>}
  <h2 class="h5 mt-4">@T("Usage history","سجل الاستهلاك")</h2>

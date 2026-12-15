@@ -788,6 +788,14 @@ with sync_playwright() as pw:
     guided=cashier_tab.locator("#fresh-booking")
     expect(guided).to_have_attribute("data-next-step","source")
     expect(cashier_tab.locator("#pos-next-step")).to_contain_text("Choose where the order came from")
+    for selector,kind,color in (("#find-product","search","rgb(29, 78, 216)"),("#new-pos-customer","add","rgb(29, 78, 216)"),("#book-submit","save","rgb(22, 101, 52)")):
+        control=cashier_tab.locator(selector)
+        expect(control).to_have_attribute("data-ui-action",kind)
+        assert control.evaluate("(el)=>getComputedStyle(el).backgroundColor")==color
+        assert control.evaluate("(el)=>getComputedStyle(el,'::before').maskImage")!="none"
+    expect(cashier_tab.locator("#book-submit")).to_be_disabled()
+    expect(cashier_tab.locator("#pos-tailoring")).not_to_have_attribute("data-ui-action",re.compile(".+"))
+    print("PASS: SIMPLE-07 shared action colors and icons, disabled confirmation and unchanged toggle semantics")
     expect(cashier_tab.locator("#order-channel")).to_have_value("")
     expect(cashier_tab.locator("#new-pos-customer")).to_be_disabled()
     cashier_tab.locator("#order-channel").select_option("1")
@@ -1212,6 +1220,8 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("dialog[open]")).to_have_count(0)
     # SIMPLE-06: search uses the same scoped order register and opens only an explicit match.
     assert cashier_tab.goto(BASE+"/payments").status==200
+    expect(cashier_tab.locator("[data-payment-search] button")).to_have_attribute("data-ui-action","search")
+    assert cashier_tab.locator("[data-payment-search] button").evaluate("(el)=>el.getBoundingClientRect().height")>=44
     for term in ("55501235","CI KW",invoice):
         cashier_tab.locator("#payment-search").fill(term)
         cashier_tab.locator("[data-payment-search] button").click()

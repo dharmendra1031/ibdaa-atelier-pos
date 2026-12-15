@@ -7,7 +7,7 @@
 <input asp-for="CustomerId" type="hidden"/><input asp-for="Version" type="hidden"/>
 <div asp-validation-summary="All" class="text-danger" role="alert"></div>
 <partial name="~/Views/Customers/_CustomerFields.cshtml" model="Model"/>
-<button type="submit" class="btn btn-primary mt-3">@(ar?"حفظ التغييرات":"Save changes")</button>
-<a asp-action="Index" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
+<button type="submit" data-ui-action="save" class="btn btn-primary mt-3">@(ar?"حفظ التغييرات":"Save changes")</button>
+<a asp-action="Index" data-ui-action="back" class="btn btn-outline-secondary mt-3">@(ar?"إلغاء":"Cancel")</a>
 </form></section>
 <script src="~/js/fresh-customer-form.js" asp-append-version="true"></script>

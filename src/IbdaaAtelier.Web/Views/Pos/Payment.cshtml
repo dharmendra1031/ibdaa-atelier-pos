@@ -6,7 +6,7 @@
 <div class="fresh-pos-toolbar"><h1 class="h3 mb-0">@ViewData["Title"]</h1><a asp-action="Orders" class="btn btn-outline-primary">@(ar?"سجل الطلبات":"Order register")</a></div>
 <form method="get" asp-action="Payment" class="fresh-payment-search mb-3" data-payment-search>
 <label for="payment-search" class="form-label fw-semibold">@(contactSearch?(ar?"رقم الهاتف أو اسم العميل أو الفاتورة":"Mobile number, customer name or invoice"):(ar?"رقم الفاتورة":"Invoice number"))</label>
-<div class="d-flex gap-2"><input id="payment-search" name="search" class="form-control" maxlength="100" placeholder="@(contactSearch?(ar?"ابحث عن طلب":"Find an order"):"IBD-S-...")" value="@(searchPage?.Search??Model?.Invoice)" required/><button class="btn btn-primary" type="submit">@(ar?"بحث":"Find")</button></div>
+<div class="d-flex gap-2"><input id="payment-search" name="search" class="form-control" maxlength="100" placeholder="@(contactSearch?(ar?"ابحث عن طلب":"Find an order"):"IBD-S-...")" value="@(searchPage?.Search??Model?.Invoice)" required/><button data-ui-action="search" class="btn btn-primary" type="submit">@(ar?"بحث":"Find")</button></div>
 </form>
 @if(searchPage is not null){
 <div data-payment-results>
@@ -39,7 +39,7 @@
 <label for="method">@(ar?"طريقة الدفع":"Payment method")</label><select name="method" id="method" class="form-select">@foreach(var method in methods){var label=FreshReceipt.Method((byte)method).Split(" / ");<option value="@method">@(ar?label.Last():label[0])</option>}</select>
 <div id="cash-input"><label for="tendered">@(ar?"المبلغ المستلم":"Cash received")</label><input id="tendered" name="tendered" dir="ltr" inputmode="decimal" type="number" min="0.001" step="0.001" class="form-control" value="@Money(Model.Outstanding)" required/><p class="mt-2 mb-0">@(ar?"الباقي للعميل":"Change to return"): <strong id="cash-change" dir="ltr">0.000 KWD</strong></p></div>
 <div id="reference-input" hidden><label for="reference">@(ar?"مرجع الدفع المؤكد":"Confirmed external payment reference")</label><input id="reference" name="reference" class="form-control" maxlength="100" disabled/><p>@(ar?"سجل عملية دفع مؤكدة فقط.":"Record only a payment already confirmed outside the POS.")</p></div>
-<button class="btn btn-success mt-3 fresh-payment-confirm" id="collect-submit">@(ar?"تسجيل الدفعة":"Record payment")</button>
+<button data-ui-action="save" class="btn btn-success mt-3 fresh-payment-confirm" id="collect-submit">@(ar?"تسجيل الدفعة":"Record payment")</button>
 </form>
 <p id="payment-result" role="status" style="white-space:pre-wrap"></p>
 }else{<p>@(Model.Status==7?(ar?"ملغى":"Cancelled"):Model.Outstanding==0?(ar?"مدفوع بالكامل":"Paid in full"):(ar?"لا توجد طرق دفع مفعلة. راجع المسؤول.":"No payment methods enabled. Ask the administrator."))</p>}
@@ -61,8 +61,8 @@ else{<div class="table-responsive"><table class="table table-sm" data-payment-hi
 @if(ViewData["CanHandover"] is true && Model.AllReady && Model.Outstanding==0 && Model.Status is >=1 and <=3 && Model.Fulfillment==1){
 <form method="post" asp-action="Handover" asp-antiforgery="true" data-handover="true" class="border rounded p-3 mb-2">
 <input type="hidden" name="orderId" value="@Model.Id"/>
-<label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد تسليم الطلب للعميل":"Confirm physical handover to customer")</label>
-<button class="btn btn-success d-block mt-2">@(ar?"تم التسليم":"Complete shop handover")</button>
+<label><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد تسليم الطلب للعميل":"Confirm the customer has received the order")</label>
+<button data-ui-action="save" class="btn btn-success d-block mt-2">@(ar?"تم التسليم":"Complete shop handover")</button>
 </form>}else if(Model.Status is >=1 and <=3 && Model.Fulfillment==1){
 <p class="small text-secondary">@(ViewData["CanHandover"] is not true?(ar?"تحتاج إلى صلاحية تسليم الطلب.":"Handover permission required."):!Model.AllReady?(ar?"أكمل الإنتاج وفحص الجودة قبل التسليم.":"Complete production and quality check before handover."):(ar?"حصّل المبلغ المتبقي قبل التسليم.":"Collect the outstanding balance before handover."))</p>
 }}
@@ -80,6 +80,6 @@ else{<div class="table-responsive"><table class="table table-sm" data-payment-hi
 <label id="refund-reference" class="d-block mt-2">@(ar?"مرجع الاسترداد المؤكد":"Confirmed external refund reference")<input name="reference" maxlength="100" class="form-control"/></label>
 <label class="d-block mt-3"><input type="checkbox" name="confirmed" value="true" required/> <span id="refund-confirm-label">@(ar?"أؤكد رد المبلغ للعميل بالفعل.":"I confirm the money has been returned to the customer.")</span></label>
 <p class="small text-secondary" id="refund-help">@(ar?"يسجل هذا الإجراء الاسترداد فقط، ولا يرسل الأموال إلكترونياً.":"This records a completed refund; it does not send money electronically.")</p>
-<div class="d-flex gap-2"><button type="button" id="refund-back" class="btn btn-outline-primary flex-fill">@(ar?"رجوع":"Back")</button><button id="refund-submit" type="submit" class="btn btn-danger flex-fill">@(ar?"تأكيد الاسترداد":"Confirm refund")</button></div>
+<div class="d-flex gap-2"><button type="button" id="refund-back" data-ui-action="back" class="btn btn-outline-primary flex-fill">@(ar?"رجوع":"Back")</button><button id="refund-submit" type="submit" data-ui-action="danger" class="btn btn-danger flex-fill">@(ar?"تأكيد الاسترداد":"Confirm refund")</button></div>
 </form></dialog>}
 <script src="~/js/fresh-payment.js" asp-append-version="true"></script>

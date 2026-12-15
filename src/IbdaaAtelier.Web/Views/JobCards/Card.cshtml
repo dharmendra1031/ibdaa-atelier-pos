@@ -7,7 +7,7 @@
  string Stage(byte s)=>s switch{1=>ar?"جديد":"New",2=>ar?"مستلم":"Received",3=>ar?"قيد الخياطة":"In tailoring",4=>ar?"جاهز للفحص":"Ready for QC",5=>ar?"جاهز":"Ready",_=>ar?"مرحلة لاحقة":"Later stage"};
 }
 <section class="card p-3 @(isTailor?"fresh-tailor-work-card":"")" data-job-card="@r.Id">
-<div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>
+<div class="d-print-none mb-2"><a asp-action="Index">@(ar?"قائمة الأعمال":"Job list")</a> · <button type="button" data-ui-action="print" class="btn btn-outline-secondary" id="print-job-card">@(ar?"طباعة":"Print")</button></div>
 <h1 class="h3">@ViewData["Title"] — @r.Invoice</h1>
 @if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date<DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-danger" data-overdue-job="true">@(ar?"تجاوز العمل موعد التسليم":"Overdue — delivery date has passed")</p>}
 else if(r.OrderStatus is >=1 and <=3 && r.Status is >=1 and <=3 && r.Due.Date==DateTime.UtcNow.AddHours(3).Date){<p class="alert alert-warning" data-due-today="true">@(ar?"موعد التسليم اليوم":"Due today")</p>}
@@ -92,7 +92,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 }else{<input name="value" class="form-control" value="@m.Text" maxlength="500" required/>}
 </label>
 <label class="d-block mt-2">@(ar?"سبب التصحيح":"Correction reason")<input name="reason" maxlength="300" class="form-control" required/></label>
-<button class="btn btn-primary mt-2 w-100">@(ar?"حفظ القياس":"Save measurement")</button>
+<button data-ui-action="save" class="btn btn-primary mt-2 w-100">@(ar?"حفظ القياس":"Save measurement")</button>
 </form></details></td></tr>
 }
 }
@@ -111,7 +111,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 <input id="qc-rework-minutes" name="reworkMinutes" type="number" min="1" max="1440" step="1" inputmode="numeric" class="form-control mb-2" aria-describedby="qc-guidance"/>
 <p class="small text-secondary">@(ar?"تُحجز الدقائق الإضافية ضمن التقويم الحالي من الغد وحتى موعد التسليم.":"Additional minutes are reserved from tomorrow through the confirmed delivery date.")</p>
 <p id="qc-guidance" role="status" class="small text-secondary mb-2"></p>
-@if(r.Status==4){<button class="btn btn-success mb-2" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
+@if(r.Status==4){<button data-ui-action="save" class="btn btn-success mb-2" name="pass" value="true">@(ar?"اجتاز الفحص":"Pass QC — Ready")</button>}
 <button class="btn btn-outline-warning mb-2" name="pass" value="false">@(ar?"إعادة للخياط":"Return to tailor for alteration")</button>
 </form>}
 
@@ -138,7 +138,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 <label class="d-block mt-2">@(ar?"السبب":"Reason")<input name="reason" maxlength="300" class="form-control" required/></label>
 <p class="small text-secondary mt-2">@(ar?"يبقى موعد التسليم كما هو. يتم التحقق من الطاقة المتاحة عند الحفظ.":"Delivery date stays unchanged. Available capacity is checked on save.")</p>
 <label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد نقل العمل إلى الخياط الجديد.":"Confirm transfer of the job to the new tailor.")</label>
-<button class="btn btn-primary mt-2">@(ar?"تأكيد التغيير":"Confirm change")</button>
+<button data-ui-action="save" class="btn btn-primary mt-2">@(ar?"تأكيد التغيير":"Confirm change")</button>
 </form>
 }else{<p class="text-secondary mb-0">@(ar?"لا يوجد خياط بديل مؤهل.":"No alternate skilled tailor available.")</p>}
 </section>}
@@ -179,7 +179,7 @@ else{<p class="small text-secondary d-print-none">@(ar?"الطلب ليس في �
 }
 <label class="d-block">@(ar?"سبب التسجيل":"Cost basis / reason")<input name="reason" maxlength="300" class="form-control" required/></label>
 <label class="d-block"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"تأكيد التكلفة المسجلة":"Confirm recorded cost (not a wage payment)")</label>
-<button class="btn btn-primary mt-2">@(ar?"حفظ تكلفة العمل":"Save labour cost")</button>
+<button data-ui-action="save" class="btn btn-primary mt-2">@(ar?"حفظ تكلفة العمل":"Save labour cost")</button>
 </form>}
 <table class="table table-sm"><tbody>
 <tr><th>@(ar?"إيراد البند":"Item revenue")</th><td dir="ltr">@financial.Revenue.ToString("0.000",CultureInfo.InvariantCulture)</td></tr>

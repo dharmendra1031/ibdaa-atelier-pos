@@ -13,7 +13,7 @@
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="store">
 <input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="1"/>
 <label>@(ar?"رمز المتجر":"Store code")<input name="store" class="form-control" value="@Model.StoreCode" maxlength="20" required/></label>
-<button class="btn btn-primary">@(ar?"حفظ":"Save")</button>
+<button data-ui-action="save" class="btn btn-primary">@(ar?"حفظ":"Save")</button>
 </form>
 <p class="small mt-2">@(ar?"تغيير رمز المتجر لا يغير الفواتير السابقة.":"Store code is shop metadata; existing invoices and numbering remain unchanged.")</p>
 </div>
@@ -43,7 +43,7 @@
 <div class="col-12"><label class="w-100">@(ar?"تذييل الإيصال":"Receipt footer")<textarea name="footer" class="form-control" maxlength="500">@Model.Brand.Footer</textarea></label></div>
 </div>
 <label class="d-block mt-3"><input type="checkbox" name="confirmed" value="true" required/> @(ar?"أؤكد بيانات المتجر للطباعة":"I confirm these shop details for printing")</label>
-<button class="btn btn-primary mt-2">@(ar?"حفظ بيانات الإيصال":"Save receipt details")</button>
+<button data-ui-action="save" class="btn btn-primary mt-2">@(ar?"حفظ بيانات الإيصال":"Save receipt details")</button>
 <p class="small text-secondary mt-2">@(ar?"تستخدم الطباعة بيانات المتجر الحالية دون تغيير مبالغ الطلبات السابقة.":"Prints use current shop details; historical order amounts remain unchanged.")</p>
 </form>
 </div>
@@ -57,7 +57,7 @@
 <option value="false" selected="@(!Model.AllowWalkInCustomer)">@T("No","لا")</option>
 </select>
 <p class="small text-secondary mt-1">@T("Shop pickup and full payment without registration.","استلام من المحل ودفع كامل دون تسجيل.")</p>
-<button class="btn btn-primary">@T("Save POS settings","حفظ إعدادات نقطة البيع")</button>
+<button data-ui-action="save" class="btn btn-primary">@T("Save POS settings","حفظ إعدادات نقطة البيع")</button>
 </form>
 </div>
 }else{
@@ -70,7 +70,7 @@
 var label=IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(method).Split(" / ");
 <div class="form-check form-switch mb-2"><input class="form-check-input" type="checkbox" id="payment-method-@method" name="paymentMethods" value="@method" checked="@Model.PaymentMethods.Contains(method)"/><label class="form-check-label" for="payment-method-@method">@(ar?label.Last():label[0])</label></div>
 }
-<button class="btn btn-primary mt-2">@T("Save payment methods","حفظ طرق الدفع")</button>
+<button data-ui-action="save" class="btn btn-primary mt-2">@T("Save payment methods","حفظ طرق الدفع")</button>
 </form>
 </div>
 }
