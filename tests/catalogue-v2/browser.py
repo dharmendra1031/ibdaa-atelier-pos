@@ -1162,6 +1162,21 @@ with sync_playwright() as pw:
         for url in ("/reports","/reports?export=pdf","/reports?export=xlsx"):
             assert restricted.request.get(BASE+url,max_redirects=0).status==403
     print("PASS: owner order follow-up, stage filter and unauthorized report/export access rejected")
+    # Profitability route, real job filter and independent role restrictions.
+    goto("/reports/job-profitability?search="+invoice)
+    expect(page.locator('[data-report="job-profitability"]')).to_be_visible()
+    profit_rows=page.locator("tr[data-profitability-job]")
+    expect(profit_rows).to_have_count(1)
+    expect(profit_rows.first).to_contain_text(invoice)
+    expect(profit_rows.first).to_contain_text("Pending")
+    page.locator('select[name="costing"]').select_option("2")
+    page.locator('form[method="get"] button[type="submit"]').click()
+    expect(profit_rows).to_have_count(1)
+    expect(profit_rows.first.locator("a")).to_have_attribute("href",re.compile(r"/production/card\?id=\d+"))
+    for restricted in (admin_ctx,cashier_ctx,tailor_ctx):
+        for url in ("/reports/job-profitability","/reports/job-profitability?export=pdf","/reports/job-profitability?export=xlsx"):
+            assert restricted.request.get(BASE+url,max_redirects=0).status==403
+    print("PASS: MAT-07 owner profitability browser, pending filter, job link and restricted exports")
 
     print("PASS: assigned Tailor browser stages, Cashier QC and physical handover recording")
 

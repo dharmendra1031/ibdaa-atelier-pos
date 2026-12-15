@@ -668,26 +668,20 @@ await jobs.ChangeDeliveryAsync(actor,job.Id,job.Version,oldDue,oldDue.AddDays(1)
 Check((await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single().OrderDue==oldDue.AddDays(1).ToDateTime(TimeOnly.MinValue),"V2 revised delivery date persisted");
 Check((await pos.ReceiptAsync(actor,simpleTailoringBooking.Id,ct))!.TailorNamesAr=="خياط","V2 Arabic receipt reads assigned tailor");
 
-var profitToday=DateTime.UtcNow.AddHours(3).Date;
-var profitPage=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,null,null,null,null,ct);
-var profitPickup=profitPage.Rows.Single(x=>x.Id==pickupJob.Id);
-Check(profitPickup.Costs==pickupFinancial,"MAT-06B delivered job report matches recorded job card costs");
-var profitZero=profitPage.Rows.Single(x=>x.Id==job.Id);
-Check(profitZero.Costs.NoMaterialConfirmed&&profitZero.Costs.MaterialCost==0m&&profitZero.Costs.RecordedDirectBalance.HasValue,"MAT-06B explicit zero stays distinct from missing material");
-Check(profitPage.PendingCount>0&&profitPage.Rows.Any(x=>x.Costs.RecordedDirectBalance is null),"MAT-06B pending costing kept visible");
-var profitRecorded=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,null,2,null,1,ct);
-Check(profitRecorded.Rows.All(x=>x.Kind==2&&x.Costs.RecordedDirectBalance.HasValue),"MAT-06B recorded filter");
-var profitPending=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,null,null,null,2,ct);
-Check(profitPending.Rows.All(x=>x.Costs.RecordedDirectBalance is null)&&profitPending.RecordedCount==0,"MAT-06B pending filter");
-var profitSearch=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,tailorId,2,pickupJob.Invoice,null,ct);
-Check(profitSearch.Rows.Count==1&&profitSearch.Rows[0].Id==pickupJob.Id,"MAT-06B invoice and tailor filter");
-Check(profitPage.RecordedBalance==profitPage.Rows.Where(x=>x.Costs.RecordedDirectBalance.HasValue).Sum(x=>x.Costs.RecordedDirectBalance!.Value),"MAT-06B aggregate uses only paired recorded costs");
-await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(currentTailor,null,null,null,null,null,null,ct),"MAT-06B tailor report denied");
-await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(cashier,null,null,null,null,null,null,ct),"MAT-06B cashier report denied");
-await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(revokedAdmin,null,null,null,null,null,null,ct),"MAT-06B admin report denied");
-await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(limitedCostOwner,null,null,null,null,null,null,ct),"MAT-06B restricted owner denied");
-await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(actor with {AuthVersion=actor.AuthVersion+1},null,null,null,null,null,null,ct),"MAT-06B stale SQL identity denied");
-await Reject<ArgumentException>(()=>pos.JobProfitabilityAsync(actor,profitToday,profitToday.AddDays(-1),null,null,null,null,ct),"MAT-06B invalid date range denied");
+// MAT-07: an approved job can return to production; the previous zero confirmation must not survive.
+job=(await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single();
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,false,"CI confirmed zero rework",ct,1);
+var reopenedCost=await jobs.ReadAsync(actor,job.Id,null,ct);
+Check(reopenedCost.Rows.Single().Status==3&&reopenedCost.ItemFinancials is {NoMaterialConfirmed:false,MaterialCost:null,RecordedDirectBalance:null},"MAT-07 rework invalidates confirmed zero material cost");
+var reopenedReport=await pos.JobProfitabilityAsync(actor,DateTime.UtcNow.AddHours(3).Date,DateTime.UtcNow.AddHours(3).Date,null,null,job.Invoice,2,ct);
+Check(reopenedReport.Rows.Single(x=>x.Id==job.Id).Costs.RecordedDirectBalance is null,"MAT-07 reopened job appears as pending costing in report");
+await jobs.UpdateAsync(currentTailor,job.Id,reopenedCost.Rows.Single().Version,4,ct);
+job=(await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single();
+await jobs.QualityCheckAsync(actor,job.Id,job.Version,true,null,ct);
+var reapprovedCost=await jobs.ReadAsync(actor,job.Id,null,ct);
+Check(reapprovedCost.ItemFinancials is {NoMaterialConfirmed:false,MaterialCost:null,RecordedDirectBalance:null},"MAT-07 QC reapproval does not silently restore zero material cost");
+await jobs.RecordLabourAsync(actor,job.Id,reapprovedCost.Rows.Single().Version,2m,"CI no material after rework",ct,true);
+job=(await jobs.ReadAsync(actor,job.Id,null,ct)).Rows.Single();
 
 Console.WriteLine("V2 PRODUCTION ACCEPTANCE PASS");
 
@@ -761,6 +755,28 @@ var homeOrder=await pos.BookWalkInAsync(cashier,homeKey,gccIds["KW"],simpleTailo
 Check(homeOrder.InvoiceNumber.StartsWith("IBD-H-"),"V2 home visit booking");
 var cashierCostJob=(await jobs.ReadAsync(cashier,null,null,ct,search:homeOrder.InvoiceNumber)).Rows.Single();
 Check((await jobs.ReadAsync(cashier,cashierCostJob.Id,null,ct)).ItemFinancials is null,"MAT-06A.1 cashier can read own job but not costing");
+// The home visit is a real uncosted job, unlike the two already costed jobs above.
+var profitToday=DateTime.UtcNow.AddHours(3).Date;
+var profitPage=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,null,null,null,null,ct);
+var profitPickup=profitPage.Rows.Single(x=>x.Id==pickupJob.Id);
+Check(profitPickup.Costs==pickupFinancial,"MAT-06B delivered job report matches recorded job card costs");
+var profitZero=profitPage.Rows.Single(x=>x.Id==job.Id);
+Check(profitZero.Costs.NoMaterialConfirmed&&profitZero.Costs.MaterialCost==0m&&profitZero.Costs.RecordedDirectBalance.HasValue,"MAT-06B explicit zero stays distinct from missing material");
+Check(profitPage.PendingCount>0&&profitPage.Rows.Single(x=>x.Id==cashierCostJob.Id).Costs is {MaterialCost:null,LabourCost:null,RecordedDirectBalance:null},"MAT-06B pending costing kept visible for actual new home visit job");
+var profitRecorded=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,null,2,null,1,ct);
+Check(profitRecorded.Rows.All(x=>x.Kind==2&&x.Costs.RecordedDirectBalance.HasValue),"MAT-06B recorded filter");
+var profitPending=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,null,null,null,2,ct);
+Check(profitPending.Rows.Any(x=>x.Id==cashierCostJob.Id)&&profitPending.Rows.All(x=>x.Costs.RecordedDirectBalance is null)&&profitPending.RecordedCount==0,"MAT-06B pending filter");
+var profitSearch=await pos.JobProfitabilityAsync(actor,profitToday,profitToday,tailorId,2,pickupJob.Invoice,null,ct);
+Check(profitSearch.Rows.Count==1&&profitSearch.Rows[0].Id==pickupJob.Id,"MAT-06B invoice and tailor filter");
+Check(profitPage.RecordedBalance==profitPage.Rows.Where(x=>x.Costs.RecordedDirectBalance.HasValue).Sum(x=>x.Costs.RecordedDirectBalance!.Value),"MAT-06B aggregate uses only paired recorded costs");
+await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(currentTailor,null,null,null,null,null,null,ct),"MAT-06B tailor report denied");
+await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(cashier,null,null,null,null,null,null,ct),"MAT-06B cashier report denied");
+await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(revokedAdmin,null,null,null,null,null,null,ct),"MAT-06B admin report denied");
+await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(limitedCostOwner,null,null,null,null,null,null,ct),"MAT-06B restricted owner denied");
+await Reject<UnauthorizedAccessException>(()=>pos.JobProfitabilityAsync(actor with {AuthVersion=actor.AuthVersion+1},null,null,null,null,null,null,ct),"MAT-06B stale SQL identity denied");
+await Reject<ArgumentException>(()=>pos.JobProfitabilityAsync(actor,profitToday,profitToday.AddDays(-1),null,null,null,null,ct),"MAT-06B invalid date range denied");
+
 var cashKey=Guid.NewGuid();
 await Reject<ArgumentException>(()=>pos.CollectAsync(cashier,cashKey,homeOrder.Id,2m,1,5m,null,ct),"Cash payment requires own open register");
 var openKey=Guid.NewGuid();

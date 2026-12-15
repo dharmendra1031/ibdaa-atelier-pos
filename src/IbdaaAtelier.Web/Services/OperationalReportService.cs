@@ -34,8 +34,9 @@ public static class OperationalReportService
                 FreshJobProfitabilityPage.StatusLabel(row.Costs,ar));
         string Money(decimal v)=>v.ToString("0.000",System.Globalization.CultureInfo.InvariantCulture);
         var period=$"{FreshOrderFollowupPage.DateText(page.From)} — {FreshOrderFollowupPage.DateText(page.To)} (Kuwait)";
-        var summary=ar?$"إجمالي البنود {Money(page.GrossRevenue)} | تكاليف مسجلة {Money(page.RecordedDirectCost)} | رصيد مسجل {Money(page.RecordedBalance)} | مكتمل {page.RecordedCount} | معلق {page.PendingCount}"
-            :$"Gross item revenue {Money(page.GrossRevenue)} | Paired direct costs {Money(page.RecordedDirectCost)} | Recorded balance {Money(page.RecordedBalance)} | Recorded {page.RecordedCount} | Pending {page.PendingCount}";
+        var balance=page.RecordedCount==0?"—":Money(page.RecordedBalance);
+        var summary=ar?$"إجمالي البنود {Money(page.GrossRevenue)} | إيراد بتكاليف مسجلة {Money(page.RecordedRevenue)} | تكاليف مسجلة {Money(page.RecordedDirectCost)} | رصيد مسجل {balance} | مكتمل {page.RecordedCount} | معلق {page.PendingCount}"
+            :$"Gross item revenue {Money(page.GrossRevenue)} | Revenue with both costs {Money(page.RecordedRevenue)} | Paired direct costs {Money(page.RecordedDirectCost)} | Recorded balance {balance} | Recorded {page.RecordedCount} | Pending {page.PendingCount}";
         data.ReportMeta.AddReportMetaRow(period+" | "+summary+"\n"+(ar?"قبل الخصومات والشحن والتسويات والمصاريف العامة؛ ليس صافي الربح.":"Before discounts, shipping, refunds and overhead; not net profit."));
         using var definition=File.OpenRead(Path.Combine(contentRoot,"Reports","JobProfitability.rdlc"));
         using var report=new LocalReport();
