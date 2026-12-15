@@ -450,9 +450,10 @@ with sync_playwright() as pw:
     page.get_by_role("row").filter(has_text="CI-TAILOR-SIMPLE").get_by_role("link",name="Edit",exact=True).click()
     # MAT-01A: exercise the real owner form, including a mobile edit and one bulk save.
     product_edit_url=page.url
-    page.get_by_role("link",name="Material requirements",exact=True).click()
+    from urllib.parse import urlparse, parse_qs
     import json
-    mapping_path=page.url.removeprefix(BASE)
+    mapping_id=parse_qs(urlparse(product_edit_url).query)["id"][0]
+    goto("/products/material-requirements?product="+mapping_id)
     state=json.loads(page.locator("[data-requirement-state]").text_content())
     assert not state["rows"], "The simple tailoring fixture must start without standard materials."
     fabric_ref=next(m for m in state["materials"] if m["name"]=="CI opening fabric")
@@ -489,6 +490,30 @@ with sync_playwright() as pw:
     page.set_viewport_size(original_viewport)
     assert page.goto(product_edit_url,wait_until="domcontentloaded").status==200
     print("PASS: MAT-01A owner browser search, unit, bulk save, edit, remove, empty mapping and mobile viewport")
+    # MAT-01B: same editor embedded in the product form; no second save action.
+    expect(page.locator("[data-inline-materials]")).to_be_visible()
+    expect(page.locator("[data-requirement-save]")).to_have_count(0)
+    for material,quantity in ((fabric_ref,"3.5"),(buttons_ref,"10")):
+        page.locator("#material-search").fill(material["code"])
+        page.locator("#requirement-material").select_option(str(material["id"]))
+        page.locator("[data-requirement-add]").click()
+        page.locator(f'[data-requirement-row="{material["id"]}"] input').fill(quantity)
+    name_input=page.locator('[data-field-key="name"]').first
+    previous_name=name_input.input_value()
+    name_input.fill(previous_name+" mapped")
+    save("/products")
+    assert page.goto(product_edit_url,wait_until="domcontentloaded").status==200
+    expect(page.locator('[data-field-key="name"]').first).to_have_value(previous_name+" mapped")
+    saved_materials=json.loads(page.locator("[data-requirement-state]").text_content())["rows"]
+    assert {m["materialId"]:m["quantity"] for m in saved_materials}=={fabric_ref["id"]:3.5,buttons_ref["id"]:10}
+    # Restore the simple product for later POS and photo acceptance.
+    page.locator('[data-field-key="name"]').first.fill(previous_name)
+    for _ in range(2):
+        page.locator("[data-requirement-row]").first.get_by_role("button",name="Remove").click()
+    save("/products")
+    assert page.goto(product_edit_url,wait_until="domcontentloaded").status==200
+    expect(page.locator("[data-requirement-empty]")).to_be_visible()
+    print("PASS: MAT-01B one product save persists name and materials; empty mapping restored")
     page.locator("#newCataloguePhotos").set_input_files({"name":"job-reference.png","mimeType":"image/png","buffer":PNG})
     save("/products")
     # Use separate authenticated browser sessions and real saved V2 data.
