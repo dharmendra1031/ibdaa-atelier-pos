@@ -1909,6 +1909,63 @@ with sync_playwright() as pw:
     expect(page.locator("[data-order-status]")).to_have_attribute("data-order-status","7")
     print("PASS: common unpaid mixed order cancellation")
 
+    # API-08: synchronized read-only HTTP workload, same authorized cashier
+    # identity, five independent HTTP clients. No fake orders or payments.
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from time import perf_counter
+    from statistics import median
+    from math import ceil
+    from urllib.parse import urlencode
+    from urllib.request import build_opener, HTTPSHandler, HTTPRedirectHandler, Request
+    from http.cookiejar import CookieJar
+    import json
+    cookie_header="; ".join(c["name"]+"="+c["value"] for c in cashier_ctx.cookies(BASE))
+    assert cookie_header
+    cashier_probe=cashier_ctx.request.get(BASE+"/pos/booking-products",params={"search":"CI-TAILOR-SIMPLE"})
+    assert cashier_probe.status==200
+    load_product=next(x for x in cashier_probe.json() if x["code"]=="CI-TAILOR-SIMPLE")
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):
+            return None
+    endpoints=[
+        ("categories","/pos/booking-categories"),
+        ("catalogue","/pos/booking-products?search="),
+        ("product_search","/pos/booking-products?"+urlencode({"search":"CI-TAILOR-SIMPLE"})),
+        ("product_details","/pos/booking-item?"+urlencode({"id":load_product["id"],"autoSize":"true"})),
+        ("customer_search","/pos/booking-customers?"+urlencode({"search":"55501235","channel":1})),
+        ("alteration_catalogue","/pos/booking-alterations?includePolicy=true"),
+    ]
+    workers=5
+    rounds=5
+    barrier=Barrier(workers)
+    def cashier_workload():
+        opener=build_opener(HTTPSHandler(context=raw_tls),NoRedirect())
+        timings=[]
+        for _ in range(rounds):
+            for label,endpoint in endpoints:
+                barrier.wait(timeout=30)
+                start=perf_counter()
+                with opener.open(Request(BASE+endpoint,headers={"Cookie":cookie_header,"Accept-Encoding":"identity","Accept":"application/json"}),timeout=30) as response:
+                    assert response.status==200 and "application/json" in response.headers.get("Content-Type",""),label
+                    data=json.load(response)
+                    if label=="product_search": assert any(x["id"]==load_product["id"] for x in data)
+                    elif label=="product_details": assert data["product"]["id"]==load_product["id"]
+                    elif label=="customer_search": assert isinstance(data,list) and any(x["countryCode"]=="KW" for x in data)
+                    elif label=="alteration_catalogue": assert isinstance(data.get("services"),list)
+                    else: assert isinstance(data,list)
+                timings.append((label,round((perf_counter()-start)*1000)))
+        return timings
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        results=list(executor.map(lambda _:cashier_workload(),range(workers)))
+    samples=[sample for worker in results for sample in worker]
+    assert len(samples)==workers*rounds*len(endpoints)
+    metrics={}
+    for label,_ in endpoints:
+        values=sorted(ms for name,ms in samples if name==label)
+        metrics[label]={"samples":len(values),"p50_ms":median(values),"p95_ms":values[ceil(.95*len(values))-1],"max_ms":max(values)}
+    print("POS CONCURRENT READ BENCHMARK: "+json.dumps({"clients":workers,"rounds":rounds,"successful_requests":len(samples),"metrics":metrics,"scope":"same authorized cashier identity; parallel HTTP reads only; no concurrent writes"}),flush=True)
+    print("PASS: concurrent POS read workload")
     assert not errors, errors
     admin_ctx.close()
     tailor_ctx.close()
