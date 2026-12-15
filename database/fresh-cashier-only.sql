@@ -383,7 +383,28 @@ BEGIN
      SET @automatic=@productAutomatic;
      IF @optionsLine IS NOT NULL AND EXISTS(SELECT 1 FROM @altMap WHERE n=@optionsLine) SET @automatic=@altAutomatic;
    END;
-   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,COALESCE(@candidateJson,N''[]'');
+   -- MAT-05A: informational stock snapshot on full checkout preview only.
+   -- Use the same planned quantities as the saved job and the existing receipt/usage view.
+   -- No reservation or stock mutation; a schedule-only estimate does not read inventory.
+   DECLARE @materialStockJson nvarchar(max)=N''[]'';
+   IF @scheduleOnly=0
+   BEGIN
+     ;WITH required AS (
+       SELECT r.MaterialId,SUM(CONVERT(decimal(28,3),COALESCE(x.quantity,r.QuantityPerPiece))*l.qty) AS RequiredQuantity
+       FROM @productLines l JOIN dbo.Products p ON p.ProductId=l.product AND p.ProductType=2
+       JOIN dbo.ProductMaterialRequirements r ON r.ProductId=l.product
+       LEFT JOIN @materialInput x ON x.n=l.n AND x.material=r.MaterialId
+       WHERE COALESCE(x.quantity,r.QuantityPerPiece)>0
+       GROUP BY r.MaterialId
+     )
+     SELECT @materialStockJson=COALESCE((SELECT r.MaterialId AS materialId,m.Name AS name,m.NameAr AS nameAr,u.UnitCode AS unitCode,u.DecimalPlaces AS decimalPlaces,
+       CONVERT(decimal(28,3),r.RequiredQuantity) AS requiredQuantity,
+       CONVERT(decimal(28,3),COALESCE(s.AvailableQuantity,0)) AS availableQuantity
+       FROM required r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId
+       OUTER APPLY(SELECT SUM(CONVERT(decimal(28,3),src.Available)) AS AvailableQuantity FROM dbo.FreshMaterialSources src WHERE src.MaterialId=r.MaterialId) s
+       ORDER BY r.MaterialId FOR JSON PATH),N''[]'');
+   END;
+   SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,COALESCE(@candidateJson,N''[]''),@materialStockJson;
    RETURN;
  END;
  IF @confirmedQuote IS NULL OR @confirmedQuote<>@quote THROW 52507,''Delivery quote requires fresh confirmation'',1;

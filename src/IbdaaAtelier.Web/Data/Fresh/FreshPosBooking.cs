@@ -23,7 +23,8 @@ public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int
 public sealed record FreshMixedBookingLine(string Kind,JsonElement Line);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
 public sealed record FreshTailorCandidate(int LineIndex,int TailorId,string TailorName,string? TailorNameAr,DateOnly FirstWorkDate,int AvailableMinutes,int RequiredMinutes,DateOnly DeliveryDate);
-public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null,bool AutomaticTailorAssignment=true,FreshTailorCandidate[]? TailorCandidates=null);
+public sealed record FreshBookingMaterialStock(int MaterialId,string Name,string? NameAr,string UnitCode,byte DecimalPlaces,decimal RequiredQuantity,decimal AvailableQuantity);
+public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null,bool AutomaticTailorAssignment=true,FreshTailorCandidate[]? TailorCandidates=null,FreshBookingMaterialStock[]? MaterialStock=null);
 public sealed class FreshBookingQuoteException:Exception{}
 public sealed class FreshBookingConflictException:Exception{}
 public sealed partial class FreshProductService
@@ -132,7 +133,7 @@ public sealed partial class FreshProductService
             await using(var rd=await cmd.ExecuteReaderAsync(ct)){
                 if(!await rd.ReadAsync(ct))throw new InvalidOperationException("Booking result unavailable.");
                 result=new(rd.GetInt64(0),rd.GetString(1),DateOnly.FromDateTime(rd.GetDateTime(2)),rd.GetDecimal(3),rd.GetBoolean(4),preview?rd.GetString(5):null,preview?JsonSerializer.Deserialize<FreshBookingLineDate[]>(rd.GetString(6),BookingJson):null,preview?rd.GetDecimal(7):null,preview?rd.GetDecimal(8):null);
-                if(preview)result=result with{AutomaticTailorAssignment=rd.GetBoolean(9),TailorCandidates=rd.IsDBNull(10)?[]:JsonSerializer.Deserialize<FreshTailorCandidate[]>(rd.GetString(10),BookingJson)??[]};
+                if(preview)result=result with{AutomaticTailorAssignment=rd.GetBoolean(9),TailorCandidates=rd.IsDBNull(10)?[]:JsonSerializer.Deserialize<FreshTailorCandidate[]>(rd.GetString(10),BookingJson)??[],MaterialStock=rd.FieldCount>11&&!rd.IsDBNull(11)?JsonSerializer.Deserialize<FreshBookingMaterialStock[]>(rd.GetString(11),BookingJson)??[]:null};
             }
             if(walkIn&&!preview&&((payment?.Amount??0)+(secondPayment?.Amount??0)!=result.GrandTotal))throw new ArgumentException("Walk-in requires full payment.");
             if(payment is not null)

@@ -1430,6 +1430,12 @@ foreach(var overrideQuantity in new[]{2.25m,0m})
     var overrideKey=Guid.NewGuid();
     var overrideCart=MatOverrideCart(matOverrideLine with{Materials=[new(matId,overrideQuantity)]});
     var overrideQuote=await pos.BookWalkInAsync(actor,overrideKey,gccIds["KW"],overrideCart,ct,preview:true);
+    if(overrideQuantity==0)Check(overrideQuote.MaterialStock is {Length:0},"MAT-05 zero shop requirement has no stock row");
+    else
+    {
+        var available=(await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity;
+        Check(overrideQuote.MaterialStock is {Length:1}&&overrideQuote.MaterialStock[0].MaterialId==matId&&overrideQuote.MaterialStock[0].RequiredQuantity==4.5m&&overrideQuote.MaterialStock[0].AvailableQuantity==available,"MAT-05 full preview uses existing stock and edited quantity");
+    }
     var overrideOrder=await pos.BookWalkInAsync(actor,overrideKey,gccIds["KW"],overrideCart,ct,confirmedQuote:overrideQuote.Quote);
     await using(var db=new SqlConnection(bootstrap))
     {
@@ -1444,6 +1450,17 @@ foreach(var overrideQuantity in new[]{2.25m,0m})
     await pos.CancelUnpaidOrderAsync(actor,overrideRow.Id,overrideRow.Version,"CI release material override fixture",ct);
 }
 Check((await purchaseSvc.RequirementsAsync(actor,id,ct)).Rows.Single().Quantity==4m,"MAT-03 master mapping unchanged");
+// Stock availability must consolidate identical material IDs across cart lines.
+// A large shortage is informational and must not change physical stock or capacity.
+var shortageLine=matOverrideLine with{Quantity=1,Materials=[new(matId,1000000m)]};
+var shortageCart=System.Text.Json.JsonSerializer.Serialize(new[]{shortageLine,shortageLine},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+var shortageKey=Guid.NewGuid();
+var shortageBefore=(await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity;
+var shortageEstimate=await pos.BookWalkInAsync(actor,shortageKey,gccIds["KW"],shortageCart,ct,preview:true,scheduleOnly:true);
+Check(shortageEstimate.MaterialStock is {Length:0},"MAT-05 schedule-only skips material stock response");
+var shortageQuote=await pos.BookWalkInAsync(actor,shortageKey,gccIds["KW"],shortageCart,ct,preview:true);
+Check(shortageQuote.MaterialStock is {Length:1}&&shortageQuote.MaterialStock[0].RequiredQuantity==2000000m&&shortageQuote.MaterialStock[0].AvailableQuantity==shortageBefore&&shortageBefore<2000000m,"MAT-05 consolidated shortage is informational");
+Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 preview never mutates physical stock");
 var mobileMeasurementKey=Guid.NewGuid();
 var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
 var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);
