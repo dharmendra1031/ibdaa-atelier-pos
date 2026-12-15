@@ -25,7 +25,11 @@ if (string.IsNullOrWhiteSpace(imageDirectory))
 if (!Path.IsPathFullyQualified(imageDirectory))
     imageDirectory = Path.GetFullPath(imageDirectory, builder.Environment.ContentRootPath);
 Directory.CreateDirectory(imageDirectory);
-builder.Configuration["FreshAuth:ImageDirectory"] = imageDirectory;
+// Keep the resolved absolute path when a file-based configuration provider reloads.
+builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["FreshAuth:ImageDirectory"] = imageDirectory
+});
 // The application uses the same single database setting in every environment.
 var connection = builder.Configuration.GetConnectionString("AtelierDb");
 if (string.IsNullOrWhiteSpace(connection))

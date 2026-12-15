@@ -203,7 +203,7 @@ BEGIN
  DECLARE @materialInput TABLE(n int,material int NULL,quantity decimal(38,18) NULL);
  INSERT @materialLines SELECT i.n FROM @input i WHERE i.isAlt=0 AND EXISTS(SELECT 1 FROM OPENJSON(i.body) p WHERE p.[key]=''materials'');
  IF EXISTS(SELECT 1 FROM @materialLines l JOIN @input i ON i.n=l.n
-   WHERE ISNULL(ISJSON(JSON_QUERY(i.body,''$.materials''),ARRAY),0)<>1)
+   CROSS APPLY OPENJSON(i.body) p WHERE p.[key]=''materials'' AND p.[type]<>4)
  THROW 52501,''Invalid order materials'',1;
  IF EXISTS(SELECT 1 FROM @materialLines l JOIN @input i ON i.n=l.n CROSS APPLY OPENJSON(i.body,''$.materials'') a
    WHERE a.[type]<>5 OR (SELECT COUNT(*) FROM OPENJSON(a.value) p WHERE p.[key] IN(''materialId'',''quantityPerPiece'') AND p.[type]=2)<>2
@@ -1913,7 +1913,10 @@ BEGIN
  OR @currency IS NULL OR @currency NOT IN(''KWD'',''MAD'',''SAR'',''AED'',''BHD'',''QAR'',''OMR'',''INR'',''USD'',''EUR'')
  OR @rate IS NULL OR @rate<=0 OR @rate>10000 OR (@currency=''KWD'' AND @rate<>1)
  OR @agent IS NULL OR @shipping IS NULL OR @other IS NULL OR @agent<0 OR @shipping<0 OR @other<0 OR @agent>1000000000 OR @shipping>1000000000 OR @other>1000000000
- OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL)) OR ISNULL(ISJSON(@lines,ARRAY),0)<>1 THROW 53962,''Invalid purchase details'',1;
+ OR (@id IS NULL AND @expected IS NOT NULL) OR (@id IS NOT NULL AND (@id<=0 OR @expected IS NULL))
+ -- SQL Server 2019 ISJSON accepts both objects and arrays. Reject objects after JSON whitespace.
+ OR ISNULL(ISJSON(@lines),0)<>1 OR LEFT(TRIM(NCHAR(9)+NCHAR(10)+NCHAR(13)+NCHAR(32) FROM @lines),1)<>N''[''
+ THROW 53962,''Invalid purchase details'',1;
  DECLARE @supplierName nvarchar(120);
  SELECT @supplierName=Name FROM dbo.Suppliers WITH(UPDLOCK,HOLDLOCK) WHERE SupplierId=@supplier AND IsActive=1;
  IF @supplierName IS NULL THROW 53964,''Supplier unavailable'',1;
