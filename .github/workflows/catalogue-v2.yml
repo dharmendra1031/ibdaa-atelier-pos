@@ -183,3 +183,8 @@ jobs:
           done
           curl -kfsS https://127.0.0.1:5443/login >/dev/null
           python tests/catalogue-v2/restored-image.py verify
+          # Read-only search plan observations against rolled-back synthetic fixtures.
+          if [[ -z "$ORIGINAL_RUN_ID" ]]; then
+            docker cp tests/catalogue-v2/search-performance.sql catalogue-v2-ci:/tmp/search-performance.sql
+            docker exec -e "SQLCMDPASSWORD=$password" catalogue-v2-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -d IbdaaCatalogueV2_CI -w 1000 -i /tmp/search-performance.sql
+          fi
