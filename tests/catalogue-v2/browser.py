@@ -1058,13 +1058,13 @@ with sync_playwright() as pw:
     expect(approval).to_be_visible()
     assert cashier_tab.evaluate("(k)=>JSON.parse(localStorage.getItem(k)).key",storage_key)==unresolved_key
     approval.locator('[name="approverName"]').fill("ci-cashier")
-    approval.locator('[name="password"]').fill(password)
+    approval.locator('[name="password"]').fill(os.environ["IBDAA_CATALOGUE_CI_LOGIN"])
     approval.locator('[name="reviewed"]').check()
     approval.locator('button[type="submit"]').click()
     expect(recovery.locator("[data-recovery-message]")).to_contain_text("Authorized owner or admin approval required")
     assert cashier_tab.evaluate("(k)=>JSON.parse(localStorage.getItem(k)).key",storage_key)==unresolved_key
     approval.locator('[name="approverName"]').fill("catalogue-owner")
-    approval.locator('[name="password"]').fill(password)
+    approval.locator('[name="password"]').fill(os.environ["IBDAA_CATALOGUE_CI_LOGIN"])
     with cashier_tab.expect_navigation(wait_until="domcontentloaded"):
         approval.locator('button[type="submit"]').click()
     expect(recovery).not_to_be_visible()
