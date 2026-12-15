@@ -977,9 +977,9 @@ with sync_playwright() as pw:
     # Recreate only the opaque interrupted-request marker, not the financial payload.
     recovery=cashier_tab.locator("[data-transaction-recovery]")
     actor_id=recovery.get_attribute("data-actor")
-    storage_key="ibdaa:pending:v1:"+actor_id
-    assert cashier_tab.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
-    cashier_tab.evaluate("([k,key])=>sessionStorage.setItem(k,JSON.stringify({kind:1,key}))",[storage_key,booking_key])
+    storage_key="ibdaa:pending:v2:"+actor_id
+    assert cashier_tab.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
+    cashier_tab.evaluate("([k,key])=>localStorage.setItem(k,JSON.stringify({kind:1,key}))",[storage_key,booking_key])
     cashier_tab.reload()
     expect(recovery).to_be_visible()
     recovery.locator("[data-recovery-check]").click()
@@ -988,31 +988,53 @@ with sync_playwright() as pw:
     expect(recovery.locator("[data-recovery-dismiss]")).not_to_be_visible()
     recovery.locator("[data-recovery-open]").click()
     expect(cashier_tab.locator("[data-selected-payment-invoice]")).to_have_text(invoice)
-    assert cashier_tab.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
+    assert cashier_tab.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
     print("PASS: SIMPLE-08 restored opaque request marker, authorized committed booking lookup and no second booking")
     # Block a new request if its recovery marker cannot be persisted.
-    blocked=cashier_tab.evaluate("""(k)=>{
+    blocked=cashier_tab.evaluate("""async (k)=>{
       const original=Storage.prototype.setItem, key=crypto.randomUUID();
       Storage.prototype.setItem=function(name,value){
-        if(this===sessionStorage&&name===k)throw new DOMException('Storage disabled','QuotaExceededError');
+        if(this===localStorage&&name===k)throw new DOMException('Storage disabled','QuotaExceededError');
         return original.call(this,name,value);
       };
-      try{return {booking:window.atelierRecovery.begin(1,key),payment:window.atelierRecovery.begin(2,key),stored:sessionStorage.getItem(k)};}
+      try{return {booking:await window.atelierRecovery.begin(1,key),payment:await window.atelierRecovery.begin(2,key),stored:localStorage.getItem(k)};}
       finally{Storage.prototype.setItem=original;}
     }""",storage_key)
     assert blocked=={"booking":False,"payment":False,"stored":None},blocked
     expect(recovery).to_be_visible()
     expect(recovery.locator("[data-recovery-message]")).to_contain_text("Recovery storage is unavailable")
     # Once storage works, begin and complete must retain/clear the same marker.
-    restored=cashier_tab.evaluate("""(k)=>{
-      const key=crypto.randomUUID(),allowed=window.atelierRecovery.begin(1,key);
-      const saved=JSON.parse(sessionStorage.getItem(k)||"null");
-      window.atelierRecovery.complete(1,key);
-      return {allowed,matched:saved?.key===key,cleared:sessionStorage.getItem(k)===null};
+    restored=cashier_tab.evaluate("""async (k)=>{
+      const key=crypto.randomUUID(),allowed=await window.atelierRecovery.begin(1,key);
+      const saved=JSON.parse(localStorage.getItem(k)||"null");
+      await window.atelierRecovery.complete(1,key);
+      return {allowed,matched:saved?.key===key,cleared:localStorage.getItem(k)===null};
     }""",storage_key)
     assert restored=={"allowed":True,"matched":True,"cleared":True},restored
     expect(recovery).not_to_be_visible()
     print("PASS: SIMPLE-08C storage failure blocks new booking/payment before submission")
+    # A different tab must see the same opaque key and refuse another transaction.
+    first_key=cashier_tab.evaluate("""async ()=>{
+      const key=crypto.randomUUID();
+      if(!await window.atelierRecovery.begin(1,key))throw Error("First claim failed");
+      return key;
+    }""")
+    other_tab=cashier_ctx.new_page()
+    assert other_tab.goto(BASE + "/pos").status == 200
+    other_recovery=other_tab.locator("[data-transaction-recovery]")
+    expect(other_recovery).to_be_visible()
+    assert other_tab.evaluate("async ()=>await window.atelierRecovery.begin(2,crypto.randomUUID())") is False
+    assert other_tab.evaluate("(k)=>JSON.parse(localStorage.getItem(k))",storage_key)=={"kind":1,"key":first_key}
+    # Closing/reopening a tab must not erase the shared marker.
+    other_tab.close()
+    reopened=cashier_ctx.new_page()
+    assert reopened.goto(BASE + "/pos").status == 200
+    expect(reopened.locator("[data-transaction-recovery]")).to_be_visible()
+    assert reopened.evaluate("(k)=>JSON.parse(localStorage.getItem(k))",storage_key)=={"kind":1,"key":first_key}
+    assert reopened.evaluate("async key=>await window.atelierRecovery.complete(1,key)",first_key) is True
+    reopened.close()
+    assert cashier_tab.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
+    print("PASS: SIMPLE-08C2 shared opaque marker, second tab blocked and reopened tab recovery")
     assert cashier_tab.goto(BASE + "/orders?search=" + invoice).status == 200
     order_row = cashier_tab.locator(f'[data-register-invoice="{invoice}"]')
     expect(order_row.locator("[data-urgent-open]")).to_have_count(0)
@@ -2265,7 +2287,7 @@ with sync_playwright() as pw:
     expect(page.locator("#amount")).to_have_value(f"{total-advance:.3f}")
     payment_key=page.locator('#fresh-payment input[name="requestKey"]').input_value()
     recovery=page.locator("[data-transaction-recovery]")
-    storage_key="ibdaa:pending:v1:"+recovery.get_attribute("data-actor")
+    storage_key="ibdaa:pending:v2:"+recovery.get_attribute("data-actor")
     received=[]
     def drop_payment_reply(route):
         response=route.fetch(timeout=30000)
@@ -2277,7 +2299,7 @@ with sync_playwright() as pw:
     page.locator("#collect-submit").click()
     expect(page.locator("#payment-result")).to_contain_text("Connection interrupted",timeout=35000)
     assert len(received)==1 and received[0]["outstanding"]==0
-    assert page.evaluate("(k)=>JSON.parse(sessionStorage.getItem(k))",storage_key)=={"kind":2,"key":payment_key}
+    assert page.evaluate("(k)=>JSON.parse(localStorage.getItem(k))",storage_key)=={"kind":2,"key":payment_key}
     page.unroute("**/payments/collect",drop_payment_reply)
     def accept_reload(dialog):
         dialog.accept()
@@ -2290,7 +2312,7 @@ with sync_playwright() as pw:
     expect(recovery.locator("[data-recovery-message]")).to_contain_text(paid_order["invoiceNumber"])
     recovery.locator("[data-recovery-open]").click()
     expect(page.locator("[data-payment-history] tbody tr")).to_have_count(2)
-    assert page.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
+    assert page.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
     timings['mixed_balance_collection_recovery_ms']=round((perf_counter()-started)*1000)
     print("PASS: SIMPLE-08B real payment commit, lost reply, refresh, recovery and exactly two ledger entries")
     goto("/pos/receipt?id="+str(paid_order["id"]))

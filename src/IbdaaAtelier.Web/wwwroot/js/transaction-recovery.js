@@ -2,17 +2,35 @@
  "use strict";
  const panel=document.querySelector("[data-transaction-recovery]");if(!panel)return;
  const ar=document.documentElement.lang.startsWith("ar"),t=(en,a)=>ar?a:en;
- const storageKey="ibdaa:pending:v1:"+panel.dataset.actor;
+ const storageKey="ibdaa:pending:v2:"+panel.dataset.actor;
+ const legacyKey="ibdaa:pending:v1:"+panel.dataset.actor;
+ const lockName=storageKey+":lock";
  const message=panel.querySelector("[data-recovery-message]"),check=panel.querySelector("[data-recovery-check]"),open=panel.querySelector("[data-recovery-open]"),dismiss=panel.querySelector("[data-recovery-dismiss]");
  let pending=null,destination=null,checking=false;
  const valid=x=>x&&[1,2].includes(x.kind)&&typeof x.key==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x.key);
  const same=(kind,key)=>pending?.kind===kind&&pending?.key===key;
- function read(){
-  const raw=sessionStorage.getItem(storageKey);
+ function parse(raw){
   if(raw===null)return null;
   const stored=JSON.parse(raw);
   if(!valid(stored))throw Error("Invalid recovery marker");
   return {kind:stored.kind,key:stored.key};
+ }
+ function read(){return parse(localStorage.getItem(storageKey));}
+ function readAndMigrate(){
+  const current=read(),legacy=parse(sessionStorage.getItem(legacyKey));
+  if(!legacy)return current;
+  if(current&&(current.kind!==legacy.kind||current.key!==legacy.key))throw Error("Conflicting recovery markers");
+  if(!current&&!store(legacy))throw Error("Cannot migrate recovery marker");
+  sessionStorage.removeItem(legacyKey);
+  return current||legacy;
+ }
+ // Web Locks serialize claim and release across tabs on the same browser origin.
+ // Do not fall back to a racy read/write sequence.
+ async function locked(action){
+  try{
+   if(!navigator.locks?.request)throw Error("Browser lock unavailable");
+   return await navigator.locks.request(lockName,{mode:"exclusive"},action);
+  }catch{storageProblem();return false;}
  }
  function storageProblem(){
   panel.hidden=false;open.hidden=dismiss.hidden=true;check.hidden=!pending;destination=null;
@@ -21,11 +39,11 @@
  function store(next){
   try{
    if(next){
-    sessionStorage.setItem(storageKey,JSON.stringify(next));
+    localStorage.setItem(storageKey,JSON.stringify(next));
     const saved=read();
     return saved?.kind===next.kind&&saved?.key===next.key;
    }
-   sessionStorage.removeItem(storageKey);return sessionStorage.getItem(storageKey)===null;
+   localStorage.removeItem(storageKey);return localStorage.getItem(storageKey)===null;
   }catch{return false;}
  }
  function show(){
@@ -33,27 +51,27 @@
   panel.hidden=false;open.hidden=dismiss.hidden=true;check.hidden=false;destination=null;
   message.textContent=pending.kind===1?t("The last order result is unknown. Check it before making another order.","نتيجة الطلب السابق غير مؤكدة. تحقق منها قبل إنشاء طلب آخر."):t("The last payment result is unknown. Check it before taking or recording money again.","نتيجة الدفعة السابقة غير مؤكدة. تحقق منها قبل استلام أو تسجيل المبلغ مرة أخرى.");
  }
- function clear(){
-  if(!store(null)){storageProblem();return false;}
-  pending=null;destination=null;panel.hidden=true;return true;
+ function clear(kind,key){
+  return locked(()=>{
+   const saved=readAndMigrate();
+   if(saved&&(saved.kind!==kind||saved.key!==key)){pending=saved;show();return false;}
+   if(saved&&!store(null)){storageProblem();return false;}
+   pending=null;destination=null;panel.hidden=true;return true;
+  });
  }
  window.atelierRecovery={
   begin(kind,key){
-   if(!valid({kind,key}))return false;
-   try{
-    const saved=read();
-    if(saved){
-     if(pending&&!same(saved.kind,saved.key)){storageProblem();return false;}
-     pending=saved;
-    }
-   }catch{storageProblem();return false;}
-   if(pending&&!same(kind,key)){show();return false;}
-   const next={kind,key};
-   // Never transmit a new financial request without a recoverable marker.
-   if(!store(next)){storageProblem();return false;}
-   pending=next;panel.hidden=true;return true;
+   if(!valid({kind,key}))return Promise.resolve(false);
+   return locked(()=>{
+    pending=readAndMigrate();
+    if(pending&&!same(kind,key)){show();return false;}
+    const next={kind,key};
+    // Never transmit a new financial request without a recoverable marker.
+    if(!store(next)){storageProblem();return false;}
+    pending=next;panel.hidden=true;return true;
+   });
   },
-  complete(kind,key){if(same(kind,key))clear();},
+  complete(kind,key){return clear(kind,key);},
   unknown(kind,key){if(same(kind,key))show();}
  };
  check.onclick=async()=>{
@@ -77,7 +95,16 @@
   }catch{message.textContent=t("Unable to check. Try again when the connection is available.","تعذر التحقق. حاول مجدداً عند توفر الاتصال.");}
   finally{clearTimeout(timeout);checking=false;check.disabled=false;}
  };
- open.onclick=()=>{const target=destination||location.href;if(clear())location.assign(target);};
- dismiss.onclick=()=>{if(clear())location.reload();};
- try{pending=read();if(pending)show();}catch{storageProblem();}
+ open.onclick=async()=>{const target=destination||location.href,snapshot=pending;if(snapshot&&await clear(snapshot.kind,snapshot.key))location.assign(target);};
+ dismiss.onclick=async()=>{const snapshot=pending;if(snapshot&&await clear(snapshot.kind,snapshot.key))location.reload();};
+ window.addEventListener("storage",event=>{
+  if(event.key!==storageKey&&event.key!==null)return;
+  try{
+   const saved=read();
+   if(saved&&same(saved.kind,saved.key))return;
+   pending=saved;destination=null;
+   if(pending)show();else panel.hidden=true;
+  }catch{storageProblem();}
+ });
+ locked(()=>{pending=readAndMigrate();if(pending)show();return true;});
 })();

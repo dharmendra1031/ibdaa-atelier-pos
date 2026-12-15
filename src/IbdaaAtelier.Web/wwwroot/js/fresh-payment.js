@@ -15,8 +15,9 @@
  e.preventDefault();if(busy)return;
  const retry=payload!==null;if(!payload)payload=new FormData(form);
  const key=String(payload.get('requestKey'));
- if(window.atelierRecovery&&!window.atelierRecovery.begin(2,key)){payload=null;result.textContent=t('Check the previous transaction before recording another payment.','تحقق من العملية السابقة قبل تسجيل دفعة أخرى.');return;}
- busy=true;btn.disabled=true;half.disabled=full.disabled=true;result.textContent=t('Recording payment…','جار تسجيل الدفعة…');
+ busy=true;btn.disabled=true;
+ if(!window.atelierRecovery||!await window.atelierRecovery.begin(2,key)){busy=false;btn.disabled=false;if(!retry)payload=null;result.textContent=t('Check the previous transaction before recording another payment.','تحقق من العملية السابقة قبل تسجيل دفعة أخرى.');return;}
+ half.disabled=full.disabled=true;result.textContent=t('Recording payment…','جار تسجيل الدفعة…');
  for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=true;
  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),60000);
  try{
@@ -26,14 +27,14 @@
    if(!retry&&response.status===400&&response.headers.get('content-type')?.includes('text/plain')){
     const detail=(await response.text()).trim();
     result.textContent=detail==='Invalid payment.'?t('Check the payment amount and method.','تحقق من مبلغ الدفعة وطريقتها.'):detail;
-    window.atelierRecovery?.complete(2,key);
+    await window.atelierRecovery?.complete(2,key);
     payload=null;half.disabled=full.disabled=false;for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=false;sync();
    }else{window.atelierRecovery?.unknown(2,key);result.textContent=t('Payment result unknown. Retry the same payment or check the saved result. Do not take money again.','نتيجة الدفعة غير مؤكدة. أعد محاولة الدفعة نفسها أو تحقق من الحفظ. لا تستلم المبلغ مجدداً.');}
    return;
   }
   if(!response.headers.get('content-type')?.includes('application/json'))throw Error('unknown result');
   const payment=await response.json();if(!payment.transactionId)throw Error('unknown result');
-  window.atelierRecovery?.complete(2,key);payload=null;
+  await window.atelierRecovery?.complete(2,key);payload=null;
   result.textContent=t('Payment recorded: ','تم تسجيل الدفعة: ')+payment.transactionId;location.replace(location.href);
  }catch{window.atelierRecovery?.unknown(2,key);result.textContent=t('Connection interrupted. Retry the same payment. Do not take money again.','انقطع الاتصال. أعد محاولة الدفعة نفسها. لا تستلم المبلغ مجدداً.');}
  finally{clearTimeout(timeout);busy=false;btn.disabled=false;}
