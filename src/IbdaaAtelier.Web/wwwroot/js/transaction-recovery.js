@@ -6,20 +6,52 @@
  const message=panel.querySelector("[data-recovery-message]"),check=panel.querySelector("[data-recovery-check]"),open=panel.querySelector("[data-recovery-open]"),dismiss=panel.querySelector("[data-recovery-dismiss]");
  let pending=null,destination=null,checking=false;
  const valid=x=>x&&[1,2].includes(x.kind)&&typeof x.key==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x.key);
- try{const stored=JSON.parse(sessionStorage.getItem(storageKey)||"null");if(valid(stored))pending={kind:stored.kind,key:stored.key};}catch{}
  const same=(kind,key)=>pending?.kind===kind&&pending?.key===key;
- function store(){try{if(pending)sessionStorage.setItem(storageKey,JSON.stringify(pending));else sessionStorage.removeItem(storageKey);}catch{}}
+ function read(){
+  const raw=sessionStorage.getItem(storageKey);
+  if(raw===null)return null;
+  const stored=JSON.parse(raw);
+  if(!valid(stored))throw Error("Invalid recovery marker");
+  return {kind:stored.kind,key:stored.key};
+ }
+ function storageProblem(){
+  panel.hidden=false;open.hidden=dismiss.hidden=true;check.hidden=!pending;destination=null;
+  message.textContent=t("Recovery storage is unavailable. Do not start another order or take money again. Ask the manager to check the previous transaction and restore browser storage.","تخزين الاستعادة غير متاح. لا تبدأ طلباً آخر ولا تستلم المال مجدداً. اطلب من المسؤول مراجعة العملية السابقة وإعادة تفعيل تخزين المتصفح.");
+ }
+ function store(next){
+  try{
+   if(next){
+    sessionStorage.setItem(storageKey,JSON.stringify(next));
+    const saved=read();
+    return saved?.kind===next.kind&&saved?.key===next.key;
+   }
+   sessionStorage.removeItem(storageKey);return sessionStorage.getItem(storageKey)===null;
+  }catch{return false;}
+ }
  function show(){
   if(!pending)return;
   panel.hidden=false;open.hidden=dismiss.hidden=true;check.hidden=false;destination=null;
   message.textContent=pending.kind===1?t("The last order result is unknown. Check it before making another order.","نتيجة الطلب السابق غير مؤكدة. تحقق منها قبل إنشاء طلب آخر."):t("The last payment result is unknown. Check it before taking or recording money again.","نتيجة الدفعة السابقة غير مؤكدة. تحقق منها قبل استلام أو تسجيل المبلغ مرة أخرى.");
  }
- function clear(){pending=null;destination=null;store();panel.hidden=true;}
+ function clear(){
+  if(!store(null)){storageProblem();return false;}
+  pending=null;destination=null;panel.hidden=true;return true;
+ }
  window.atelierRecovery={
   begin(kind,key){
    if(!valid({kind,key}))return false;
+   try{
+    const saved=read();
+    if(saved){
+     if(pending&&!same(saved.kind,saved.key)){storageProblem();return false;}
+     pending=saved;
+    }
+   }catch{storageProblem();return false;}
    if(pending&&!same(kind,key)){show();return false;}
-   pending={kind,key};store();panel.hidden=true;return true;
+   const next={kind,key};
+   // Never transmit a new financial request without a recoverable marker.
+   if(!store(next)){storageProblem();return false;}
+   pending=next;panel.hidden=true;return true;
   },
   complete(kind,key){if(same(kind,key))clear();},
   unknown(kind,key){if(same(kind,key))show();}
@@ -45,7 +77,7 @@
   }catch{message.textContent=t("Unable to check. Try again when the connection is available.","تعذر التحقق. حاول مجدداً عند توفر الاتصال.");}
   finally{clearTimeout(timeout);checking=false;check.disabled=false;}
  };
- open.onclick=()=>{const target=destination||location.href;clear();location.assign(target);};
- dismiss.onclick=()=>{clear();location.reload();};
- if(pending)show();
+ open.onclick=()=>{const target=destination||location.href;if(clear())location.assign(target);};
+ dismiss.onclick=()=>{if(clear())location.reload();};
+ try{pending=read();if(pending)show();}catch{storageProblem();}
 })();

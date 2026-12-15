@@ -990,6 +990,29 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("[data-selected-payment-invoice]")).to_have_text(invoice)
     assert cashier_tab.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
     print("PASS: SIMPLE-08 restored opaque request marker, authorized committed booking lookup and no second booking")
+    # Block a new request if its recovery marker cannot be persisted.
+    blocked=cashier_tab.evaluate("""(k)=>{
+      const original=Storage.prototype.setItem, key=crypto.randomUUID();
+      Storage.prototype.setItem=function(name,value){
+        if(this===sessionStorage&&name===k)throw new DOMException('Storage disabled','QuotaExceededError');
+        return original.call(this,name,value);
+      };
+      try{return {booking:window.atelierRecovery.begin(1,key),payment:window.atelierRecovery.begin(2,key),stored:sessionStorage.getItem(k)};}
+      finally{Storage.prototype.setItem=original;}
+    }""",storage_key)
+    assert blocked=={"booking":False,"payment":False,"stored":None},blocked
+    expect(recovery).to_be_visible()
+    expect(recovery.locator("[data-recovery-message]")).to_contain_text("Recovery storage is unavailable")
+    # Once storage works, begin and complete must retain/clear the same marker.
+    restored=cashier_tab.evaluate("""(k)=>{
+      const key=crypto.randomUUID(),allowed=window.atelierRecovery.begin(1,key);
+      const saved=JSON.parse(sessionStorage.getItem(k)||"null");
+      window.atelierRecovery.complete(1,key);
+      return {allowed,matched:saved?.key===key,cleared:sessionStorage.getItem(k)===null};
+    }""",storage_key)
+    assert restored=={"allowed":True,"matched":True,"cleared":True},restored
+    expect(recovery).not_to_be_visible()
+    print("PASS: SIMPLE-08C storage failure blocks new booking/payment before submission")
     assert cashier_tab.goto(BASE + "/orders?search=" + invoice).status == 200
     order_row = cashier_tab.locator(f'[data-register-invoice="{invoice}"]')
     expect(order_row.locator("[data-urgent-open]")).to_have_count(0)
