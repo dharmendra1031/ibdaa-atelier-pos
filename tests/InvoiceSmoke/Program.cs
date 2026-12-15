@@ -126,7 +126,8 @@ using(var brandData=branded.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet
 }
 foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "settled", Receipt: settled), (Name:"branding",Receipt:branded), (Name:"no-website",Receipt:noWebsite) })
 {
-    using var mapped = scenario.Receipt.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"));
+    using var mapped = scenario.Receipt.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"),
+        scenario.Name=="branding"?(byte[])header["Logo"]:null,scenario.Name=="branding"?"image/png":null);
     var h = mapped.Header.Rows[0];
     if ((string)h["OrderNumber"] != scenario.Receipt.Invoice ||
         (string)h["Total"] != "77.500" ||
@@ -188,6 +189,27 @@ foreach (var channel in new[] { "S", "H", "W" })
 
 // Verify the actual culture-based renderer with the shared saved receipt dataset.
 var previousCulture=System.Globalization.CultureInfo.CurrentUICulture;
+try
+{
+    foreach(var culture in new[]{"en-US","ar-KW"})
+    {
+        System.Globalization.CultureInfo.CurrentUICulture=new System.Globalization.CultureInfo(culture);
+        foreach(var scenario in new[]{branded,noWebsite})
+        {
+            using var brandedData=scenario.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd"),(byte[])header["Logo"],"image/png");
+            foreach(var paper in new[]{"a4","80mm"})
+            {
+                var brandedPdf=InvoiceReportService.RenderPdf(brandedData,paper,Directory.GetParent(root)!.FullName);
+                if(brandedPdf.Length<500||System.Text.Encoding.ASCII.GetString(brandedPdf.AsSpan(0,4))!="%PDF")
+                    throw new Exception("SET-02B/C native branded PDF failed "+culture+" "+paper);
+                var count=System.Text.RegularExpressions.Regex.Matches(System.Text.Encoding.Latin1.GetString(brandedPdf),@"/Type\s*/Page\b").Count;
+                if(count!=1)throw new Exception("SET-02B/C native branded PDF pagination failed "+culture+" "+paper);
+                Console.WriteLine($"SET-02B/C NATIVE BRANDED PDF PASS: {culture}, {paper}, website={(scenario.Brand.Website.Length>0?"set":"blank")}");
+            }
+        }
+    }
+}
+finally{System.Globalization.CultureInfo.CurrentUICulture=previousCulture;}
 try
 {
     System.Globalization.CultureInfo.CurrentUICulture=System.Globalization.CultureInfo.GetCultureInfo("ar-KW");

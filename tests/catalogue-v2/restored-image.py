@@ -1,4 +1,5 @@
 """Read-only application checks before and after restoring the disposable V2 backup."""
+import base64
 import hashlib
 import json
 import os
@@ -41,11 +42,15 @@ with sync_playwright() as pw:
     material_photo=ctx.request.get(BASE+"/materials/image",params={"id":material_id})
     assert material_photo.status==200
     data["material"]={"id":material_id,"sha256":hashlib.sha256(material_photo.body()).hexdigest()}
+    assert page.goto(BASE+"/settings").status==200
+    logo=page.locator("[data-brand-logo]").get_attribute("src")
+    assert logo and logo.startswith("data:image/png;base64,"),"Active shop logo missing"
+    data["shopLogoSha256"]=hashlib.sha256(base64.b64decode(logo.split(",",1)[1])).hexdigest()
     assert page.goto(BASE+"/orders").status==200
     assert page.goto(BASE+"/cash-register").status==200
     if mode=="capture":
         snapshot.write_text(json.dumps(data),encoding="utf-8")
     else:
-        assert data==json.loads(snapshot.read_text(encoding="utf-8")),"Restored product or photo differs"
-        print("V2 RESTORED APPLICATION PASS: restricted SQL account, login, orders, register, product identity and image bytes")
+        assert data==json.loads(snapshot.read_text(encoding="utf-8")),"Restored product, photo or active shop logo differs"
+        print("V2 RESTORED APPLICATION PASS: restricted SQL account, login, orders, register, product identity, image bytes and active shop logo")
     browser.close()
