@@ -360,6 +360,20 @@ with sync_playwright() as pw:
     expect(tile).to_have_count(1)
     expect(tile.locator("img")).to_be_visible()
     page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=tile.locator("img").element_handle())
+    pos_photo_url=BASE+tile.locator("img").get_attribute("src")
+    pos_photo=ctx.request.get(pos_photo_url)
+    assert pos_photo.status==200
+    assert "private" in pos_photo.headers["cache-control"] and "must-revalidate" in pos_photo.headers["cache-control"]
+    photo_tag=pos_photo.headers["etag"]
+    cached_photo=ctx.request.get(pos_photo_url,headers={"If-None-Match":photo_tag})
+    assert cached_photo.status==304 and cached_photo.body()==b""
+    anonymous_photo_ctx=browser.new_context(ignore_https_errors=True)
+    try:
+        denied_photo=anonymous_photo_ctx.request.get(pos_photo_url,headers={"If-None-Match":photo_tag},max_redirects=0)
+        assert denied_photo.status in (302,303,307,308,401,403),denied_photo.status
+    finally:
+        anonymous_photo_ctx.close()
+    print("PASS: product photo conditional cache and anonymous denial")
     tile.click()
     expect(page.locator("#item-dialog")).not_to_be_visible()
     expect(page.locator("#customer-search-status")).to_have_text("Please select a customer first.")

@@ -60,7 +60,19 @@ with sync_playwright() as pw:
     service.get_by_role("link",name="Edit").click()
     expect(page.locator("[data-alteration-measurement]")).to_have_count(0)
     expect(page.locator("[data-single-image-preview]")).to_be_visible()
-    old=ctx.request.get(photo_url).body()
+    initial_photo=ctx.request.get(photo_url)
+    old=initial_photo.body()
+    old_tag=initial_photo.headers["etag"]
+    cache_policy=initial_photo.headers["cache-control"]
+    assert "private" in cache_policy and "no-cache" in cache_policy and "must-revalidate" in cache_policy
+    unchanged=ctx.request.get(photo_url,headers={"If-None-Match":old_tag})
+    assert unchanged.status==304 and unchanged.body()==b""
+    anonymous=browser.new_context(ignore_https_errors=True)
+    try:
+        denied=anonymous.request.get(photo_url,headers={"If-None-Match":old_tag},max_redirects=0)
+        assert denied.status in (302,303,307,308,401,403),denied.status
+    finally:
+        anonymous.close()
     page.locator('input[name="image"]').set_input_files({"name":"bad.png","mimeType":"image/png","buffer":b"not an image"})
     page.locator("[data-alteration-save]").click()
     expect(page.locator("[data-form-feedback]")).to_contain_text("image")
@@ -76,14 +88,23 @@ with sync_playwright() as pw:
     }""")
     page.locator("[data-alteration-save]").click()
     expect(page).to_have_url(BASE+"/alteration-master")
-    assert ctx.request.get(photo_url).headers["content-type"].startswith("image/jpeg")
+    replaced=ctx.request.get(photo_url,headers={"If-None-Match":old_tag})
+    assert replaced.status==200 and replaced.headers["content-type"].startswith("image/jpeg")
+    assert replaced.headers["etag"]!=old_tag
+    new_tag=replaced.headers["etag"]
+    assert ctx.request.get(photo_url,headers={"If-None-Match":new_tag}).status==304
+    # A date-only validator must not incorrectly return 304 after replacement.
+    assert ctx.request.get(photo_url,headers={"If-Modified-Since":"Wed, 31 Dec 2099 23:59:59 GMT"}).status==200
     assert page.evaluate("""async url=>{const image=await createImageBitmap(await (await fetch(url)).blob());const width=image.width;image.close();return width;}""",photo_url)==1600
     service.get_by_role("link",name="Edit").click()
     page.locator("[data-remove-image]").check()
     page.locator("[data-alteration-save]").click()
     expect(page).to_have_url(BASE+"/alteration-master")
     expect(service.locator("[data-service-thumbnail]")).to_have_count(0)
-    assert ctx.request.get(photo_url).status==404
+    deleted=ctx.request.get(photo_url,headers={"If-None-Match":new_tag})
+    assert deleted.status==404
+    assert "no-store" in deleted.headers.get("cache-control","")
+    print("PASS: alteration photo conditional cache, anonymous denial, replacement and removal")
     service.get_by_role("link",name="Edit").click()
     page.locator('input[name="image"]').set_input_files({"name":"service.png","mimeType":"image/png","buffer":png})
     page.locator("[data-alteration-save]").click()

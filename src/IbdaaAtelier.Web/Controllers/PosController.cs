@@ -82,8 +82,7 @@ public sealed class PosController(FreshProductService products):Controller
             var name=await alterations.ImageNameAsync(actor,id,ct);
             var image=IbdaaAtelier.Web.Services.ProductImageFiles.ResolveStored(configuration["FreshAuth:ImageDirectory"],name,"alteration");
             if(image is null)return NotFound();
-            Response.Headers["X-Content-Type-Options"]="nosniff";
-            return PhysicalFile(image.Value.Path,image.Value.ContentType);
+            return RevalidatedPhoto(image.Value.Path,image.Value.ContentType);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
@@ -108,9 +107,40 @@ public sealed class PosController(FreshProductService products):Controller
             if(image?.LocalName is not string name||string.IsNullOrWhiteSpace(root)||!System.IO.Path.IsPathFullyQualified(root))return NotFound();
             var path=System.IO.Path.Combine(root,name);var file=new FileInfo(path);
             if(!file.Exists||file.Length<=0||file.Length>25L*1024*1024||file.LinkTarget is not null)return NotFound();
-            Response.Headers["X-Content-Type-Options"]="nosniff";return PhysicalFile(path,image.ContentType);
+            return RevalidatedPhoto(path,image.ContentType);
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+    // Only successfully authorized catalogue photos may be stored privately.
+    // Every use must revalidate through the existing action and SQL permissions.
+    // Use an ETag-only stream result: a date-only validator could miss an image
+    // replacement within the same second on the stable alteration-photo URL.
+    private IActionResult RevalidatedPhoto(string path,string contentType)
+    {
+        FileStream stream;
+        try
+        {
+            stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete,65536,
+                FileOptions.Asynchronous|FileOptions.SequentialScan);
+        }
+        catch(FileNotFoundException){return NotFound();}
+        catch(DirectoryNotFoundException){return NotFound();}
+        try
+        {
+            // Uploads use unique immutable names; metadata also detects ordinary
+            // external file changes without reading the whole image to hash it.
+            var version=System.IO.Path.GetFileName(path)+"|"+stream.Length+"|"+System.IO.File.GetLastWriteTimeUtc(path).Ticks;
+            var hash=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(version)));
+            var result=new FileStreamResult(stream,contentType)
+            {
+                EntityTag=new Microsoft.Net.Http.Headers.EntityTagHeaderValue("\""+hash+"\"",isWeak:true)
+            };
+            Response.Headers["X-Content-Type-Options"]="nosniff";
+            Response.Headers["Cache-Control"]="private, no-cache, max-age=0, must-revalidate";
+            Response.Headers.Append("Vary","Cookie");
+            return result;
+        }
+        catch{stream.Dispose();throw;}
     }
     [HttpGet("/pos/booking-item")]
     public async Task<IActionResult> BookingItem(int id,int? sizeId,CancellationToken ct,bool autoSize=false)
