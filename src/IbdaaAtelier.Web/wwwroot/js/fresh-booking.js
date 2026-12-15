@@ -30,7 +30,7 @@
  const isWalkIn=()=>customer.value==='0';
  const walkInRow={id:0,name:'Walk-in Customer',nameAr:'عميل عابر',mobile:'',countryCode:'KW'};
  function isGcc(){const country=customer.selectedOptions[0]?.dataset.country;return !!country&&country!=='KW';}
- function sync(){const locked=busy||completed||uncertain;el('import-website-pdf').disabled=locked||cart.length>0||alteration;for(const id of ['pos-tailoring','pos-alteration']){const b=el(id);if(b)b.disabled=locked||itemDialog.open;}for(const button of el('checkout-method-buttons').querySelectorAll('button'))button.disabled=locked;el('new-pos-customer').disabled=locked||!channel.value;el('customer-search').disabled=locked||!channel.value;el('find-customer').disabled=locked||!channel.value;el('open-order-details').disabled=locked;el('edit-order-address').disabled=locked;el('use-order-address').disabled=locked;el('order-channel').disabled=locked||(isGcc()&&cart.length>0);fulfillment.disabled=locked||isGcc();el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||(!autoTailor&&!manualReady)||((alteration||item?.product.type===1)&&!itemEstimate);}
+ function sync(){const locked=busy||completed||uncertain;el('import-website-pdf').disabled=locked||cart.length>0||alteration;for(const id of ['pos-tailoring','pos-alteration']){const b=el(id);if(b)b.disabled=locked||itemDialog.open;}for(const button of el('checkout-method-buttons').querySelectorAll('button'))button.disabled=locked;el('new-pos-customer').disabled=locked||!channel.value;el('customer-search').disabled=locked||!channel.value;el('find-customer').disabled=locked||!channel.value;el('open-order-details').disabled=locked;el('edit-order-address').disabled=locked;el('use-order-address').disabled=locked;el('order-channel').disabled=locked||(isGcc()&&cart.length>0);fulfillment.disabled=locked||isGcc();el('close-delivery-quote').disabled=busy||uncertain;el('book-submit').disabled=busy||completed||!cart.length||!customer.value||(!uncertain&&(!quote||!validCheckout()));el('preview-delivery').disabled=busy||completed||uncertain||!cart.length||!customer.value||!el('order-channel').value;el('booking-guidance').textContent=locked?'':!channel.value?t('Select Shop, Home Visit or Website.','اختر قناة البيع.'):!customer.value?t('Select a customer to continue.','اختر العميل للمتابعة.'):!cart.length?t('Add at least one item to the cart.','أضف بنداً واحداً على الأقل.'):'';el('add-line').disabled=busy||completed||uncertain||itemLoading||!item||!materialInputsValid()||(!autoTailor&&!manualReady)||((alteration||item?.product.type===1)&&!itemEstimate);}
  function drawCart(focusLast=false){
   const body=el('cart-lines'),scroll=body.closest('.fresh-cart-table'),top=scroll.scrollTop,rows=document.createDocumentFragment();
   el('cart-count').textContent=t('Items: ','العناصر: ')+cart.length;
@@ -354,6 +354,7 @@
  }
  function field(label,control,parent=el('item-fields')){const wrap=document.createElement('div');const l=document.createElement('label');l.className='d-block';l.textContent=label;control.className=control.tagName==='SELECT'?'form-select':'form-control';l.append(control);wrap.append(l);parent.append(wrap);return wrap;}
  const materialEdits=new Map();
+ function materialInputsValid(){return Array.from(el('item-materials').querySelectorAll('input')).every(c=>c.checkValidity());}
  function renderStandardMaterials(){
   const section=el('item-materials'),content=el('item-materials-content');
   section.hidden=!item||alteration||item.product.type!==2;
@@ -372,12 +373,12 @@
    const per=row.insertCell();per.dir='ltr';
    const input=document.createElement('input');input.type='number';input.inputMode='decimal';input.className='form-control form-control-sm';input.min='0';input.max='1000000';input.step=String(10**(-m.decimalPlaces));input.required=true;input.dataset.materialPerPiece='';input.setAttribute('aria-label',name(m)+' '+t('required per garment','الكمية المطلوبة لكل قطعة'));input.value=materialEdits.get(m.materialId)??Number(m.quantityPerPiece).toFixed(m.decimalPlaces);per.append(input);
    const total=row.insertCell();total.dataset.materialTotal='';total.dir='ltr';
-   const update=()=>{total.textContent=input.checkValidity()&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(Number(input.value)*1000)*qty/1000).toFixed(m.decimalPlaces):'—';};
-   input.oninput=()=>{materialEdits.set(m.materialId,input.value);update();queueItemSchedule();};update();
+   const update=()=>{input.setCustomValidity(!m.isActive&&Number(input.value)>0?t('Inactive material: enter zero or review Product Master.','المادة غير نشطة: أدخل صفراً أو راجع بيانات المنتج.'): '');total.textContent=input.checkValidity()&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(Number(input.value)*1000)*qty/1000).toFixed(m.decimalPlaces):'—';};
+   input.oninput=()=>{materialEdits.set(m.materialId,input.value);update();sync();};update();
    row.insertCell().textContent=m.unitCode;
   }
   wrap.append(table);content.append(wrap);
-  const reset=document.createElement('button');reset.type='button';reset.className='btn btn-sm btn-outline-secondary';reset.textContent=t('Reset to standard','إعادة الكميات القياسية');reset.onclick=()=>{materialEdits.clear();renderStandardMaterials();queueItemSchedule();};content.append(reset);
+  const reset=document.createElement('button');reset.type='button';reset.className='btn btn-sm btn-outline-secondary';reset.textContent=t('Reset to standard','إعادة الكميات القياسية');reset.onclick=()=>{materialEdits.clear();renderStandardMaterials();sync();};content.append(reset);
  }
  function updateLineTotal(){const qty=Number(el('line-qty')?.value),price=Number(alteration?el('alt-line-price')?.value:item?.product.price);el('item-line-total').textContent=item&&price>0&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(price*1000)*qty/1000).toFixed(3)+' KWD':'—';renderStandardMaterials();}
  function refreshMethodSummary(){
@@ -447,7 +448,7 @@
   const readyMade=item.product.type===1;manualField.hidden=readyMade||autoTailor||!canAssign;
   if(!readyMade&&!autoTailor&&!canAssign){invalidate();status.textContent=t('Ask the administrator to grant Assign Tailor permission.','اطلب من المسؤول صلاحية تعيين الخياط.');return;}
   if(!customer.value){invalidate();status.textContent=t('Select a customer to calculate delivery.','اختر العميل لحساب التسليم.');return;}
-  const invalid=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#item-fields textarea,#item-materials input')).find(c=>!c.checkValidity());
+  const invalid=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#item-fields textarea')).find(c=>!c.checkValidity());
   const missingMethod=item.fields.find(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value);
   if(!alterationPairsValid()){invalidate();status.textContent=t('Enter both measurement values, or leave an optional pair blank.','أدخل قيمتي القياس أو اترك القياس الاختياري فارغاً.');return;}
   if(invalid||missingMethod){
@@ -568,7 +569,7 @@
  // Alteration inputs already schedule on input. A delayed change on blur can
  // otherwise disable Add to cart between pointer-down and the submit click.
  el('item-fields').addEventListener('change',e=>{if(!alteration&&(!lastTypedValue.has(e.target)||lastTypedValue.get(e.target)!==e.target.value))queueItemSchedule();});
- el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading||(!autoTailor&&!manualReady)||((alteration||item.product.type===1)&&!itemEstimate))return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
+ el('item-form').onsubmit=e=>{e.preventDefault();if(!item||busy||completed||uncertain||itemLoading||!materialInputsValid()||(!autoTailor&&!manualReady)||((alteration||item.product.type===1)&&!itemEstimate))return;if(editingLine<0&&cart.length>=20){message(t('Maximum 20 lines.','الحد ٢٠ بنداً'));return;}
  const qty=Number(el('line-qty').value);
  if(!Number.isInteger(qty)||qty<1||qty>20){message(t('Enter a quantity from 1 to 20.','أدخل كمية من ١ إلى ٢٠'));return;}
  if(item.fields.some(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value)){message(t('Select measurement method','اختر طريقة القياس'));return;}
@@ -750,7 +751,9 @@
  };
 
  function payloadForm(lines=cart){const form=new FormData(bookingForm);form.set('channel',channel.value);form.set('fulfillment',fulfillment.value);form.set('customerId',customer.value);form.set('walkIn',String(isWalkIn()));if(!isWalkIn()){form.delete('walkInName');form.delete('walkInMobile');}const hasAlt=lines.some(line=>line.serviceId),hasProduct=lines.some(line=>line.productId),mixed=hasAlt&&hasProduct;form.set('alteration',String(hasAlt&&!mixed));form.set('mixed',String(mixed));form.set('payload',JSON.stringify(lines.map(({label,displaySize,displayColour,...line})=>{const isAlt=Boolean(line.serviceId);let body=line;if(isAlt){const {quotedPrice,...service}=line;body={...service,price:quotedPrice};}return mixed?{kind:isAlt?'alteration':'product',line:body}:body;})));return form;}
- function scheduleForm(lines=cart){const source=payloadForm(lines),form=new FormData();for(const key of ['__RequestVerificationToken','requestKey','channel','fulfillment','customerId','payload','alteration','mixed','walkIn','walkInName','walkInMobile'])if(source.has(key))form.set(key,source.get(key));form.set('preview','true');form.set('scheduleOnly','true');return form;}
+ // Schedule-only estimates depend on garments, measurements and capacity, not planned materials.
+ // The full quote and final booking continue to carry and validate the complete material payload.
+ function scheduleForm(lines=cart){const source=payloadForm(lines.map(({materials,...line})=>line)),form=new FormData();for(const key of ['__RequestVerificationToken','requestKey','channel','fulfillment','customerId','payload','alteration','mixed','walkIn','walkInName','walkInMobile'])if(source.has(key))form.set(key,source.get(key));form.set('preview','true');form.set('scheduleOnly','true');return form;}
  const checkoutMethod=el('checkout-method'),checkoutAmount=el('checkout-amount'),checkoutTendered=el('checkout-tendered'),checkoutReference=el('checkout-reference');
  const methodButtons=el('checkout-method-buttons');
  for(const choice of checkoutMethod.options){

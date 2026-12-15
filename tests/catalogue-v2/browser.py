@@ -1545,6 +1545,38 @@ with sync_playwright() as pw:
     expect(mapped_row.locator("[data-material-per-piece]")).to_have_value("4.000")
     expect(mapped_row.locator("[data-material-total]")).to_have_text("12.000")
     print("PASS: MAT-03 editable per-garment quantity, multiplication, zero and reset")
+    # Make the tailoring draft eligible for a real estimate before checking
+    # material-only input events. An incomplete draft would give a false zero.
+    size_control=cashier_tab.locator("#line-size")
+    if not size_control.input_value():
+        size_control.select_option(index=1)
+        expect(cashier_tab.locator("#item-loading")).to_have_text("")
+    colour_control=cashier_tab.locator("#line-colour")
+    if not colour_control.input_value():
+        colour_control.select_option(index=1)
+    for control in cashier_tab.locator("#item-fields input[type=number][required][id^=measurement-]").all():
+        control.fill("101")
+    for control in cashier_tab.locator("#item-fields select[id^=method-]:not([disabled])").all():
+        control.select_option("2")
+    material_schedule=[]
+    def track_material_schedule(request):
+        if urlparse(request.url).path=="/pos/book" and request.method=="POST" and "scheduleOnly" in (request.post_data or ""):
+            material_schedule.append(request.post_data or "")
+    cashier_tab.on("request",track_material_schedule)
+    with cashier_tab.expect_response(lambda r: urlparse(r.url).path=="/pos/book" and "scheduleOnly" in (r.request.post_data or "") and r.status==200,timeout=15000):
+        cashier_tab.locator("#line-qty").fill("2")
+    cashier_tab.wait_for_load_state("networkidle",timeout=15000)
+    before_material=len(material_schedule)
+    assert before_material>0 and all("quantityPerPiece" not in body for body in material_schedule)
+    for value in ("2.250","0","3.000","-1"):
+        mapped_row.locator("[data-material-per-piece]").fill(value)
+        cashier_tab.wait_for_timeout(400)
+    expect(cashier_tab.locator("#add-line")).to_be_disabled()
+    cashier_tab.get_by_role("button",name="Reset to standard",exact=True).click()
+    cashier_tab.wait_for_timeout(400)
+    assert len(material_schedule)==before_material,"Material-only edits triggered schedule requests"
+    cashier_tab.remove_listener("request",track_material_schedule)
+    print("PASS: MAT-03P material editing and reset make zero schedule requests; garment quantity still estimates")
     cashier_tab.locator("#cancel-item").click()
     cashier_tab.locator("#product-search").fill("CI-READY")
     cashier_tab.locator(".fresh-product-tile").filter(has_text="CI-READY").click()
