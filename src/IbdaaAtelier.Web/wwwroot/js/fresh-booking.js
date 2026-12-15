@@ -188,15 +188,30 @@
   }catch(ex){err.textContent=ex.message;}
   finally{customerForm.querySelector('#NationalId').value='';creatingCustomer=false;el('pos-customer-save').disabled=false;el('pos-customer-cancel').disabled=false;}
  });
- let catalogueVersion=0, nextBefore=null, cursors=[null], appliedSearch='', appliedCategory='', catalogueAbort=null, catalogueTimer=null, catalogueRows=[], firstProductPage=null, alterationCatalogue=null;
+ let catalogueVersion=0, nextBefore=null, cursors=[null], appliedSearch='', appliedCategory='', catalogueAbort=null, catalogueTimer=null, catalogueRows=[], alterationCatalogue=null;
  const catalogueTimeoutMs=12000, catalogueTtlMs=15000;
+ // Bounded page-local display cache; price, stock and permissions are still
+ // verified by the existing server operations. Never persist across sessions.
+ const productPageCache=new Map();
+ let catalogueCacheGeneration=0;
+ function clearCatalogueCache(){productPageCache.clear();alterationCatalogue=null;catalogueCacheGeneration++;}
+ function cachedProductPage(key){
+  const entry=productPageCache.get(key);
+  if(!entry||Date.now()-entry.at>=catalogueTtlMs){productPageCache.delete(key);return null;}
+  return entry.rows;
+ }
+ function rememberProductPage(key,rows){
+  productPageCache.delete(key);
+  if(productPageCache.size>=12)productPageCache.delete(productPageCache.keys().next().value);
+  productPageCache.set(key,{at:Date.now(),rows});
+ }
  // Short-lived page-local master data only. Never cache customer measurements,
  // cart edits, stock-sensitive items or server scheduling/payment results.
  const initialItemCache=new Map();
  let itemCacheGeneration=0;
  function clearItemCache(){initialItemCache.clear();itemCacheGeneration++;}
- document.addEventListener('visibilitychange',()=>{if(document.hidden)clearItemCache();});
- window.addEventListener('pagehide',clearItemCache);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden){clearItemCache();clearCatalogueCache();}});
+ window.addEventListener('pagehide',()=>{clearItemCache();clearCatalogueCache();});
  async function initialProductDetails(args){
   const key=String(args.id),cached=initialItemCache.get(key);
   if(cached&&Date.now()-cached.at<catalogueTtlMs)return structuredClone(cached.data);
@@ -261,21 +276,22 @@
   btn.onclick=()=>{if(busy||completed||uncertain)return;products.value=String(x.id);for(const b of productGrid.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===btn));openItem();};
   productGrid.append(btn);
  }
- async function searchProducts(direction=0,reuseFirstPage=false){
+ async function searchProducts(direction=0,reuseCachedPage=false){
   if(busy||completed||uncertain)return;
+  const cacheGeneration=catalogueCacheGeneration;
   if(alteration){
    clearTimeout(catalogueTimer);catalogueAbort?.abort();const controller=new AbortController();catalogueAbort=controller;const v=++catalogueVersion;
    productGrid.setAttribute('aria-busy','true');el('catalogue-page').textContent=t('Loading services…','جار تحميل الخدمات…');
    let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},catalogueTimeoutMs);
    try{
     // Short-lived, page-local catalogue; explicit Search refreshes.
-     let data=reuseFirstPage?recentAlterations():null;
+     let data=reuseCachedPage?recentAlterations():null;
      if(!data){
       const response=await fetch(root.dataset.alterations+'?includePolicy=true',{credentials:'same-origin',signal:controller.signal});
       if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Services could not load. Use Search to retry.','تعذر تحميل الخدمات. أعد البحث.'));
       data=await response.json();
       if(v!==catalogueVersion||!alteration)return;
-      alterationCatalogue={at:Date.now(),data};
+      if(cacheGeneration===catalogueCacheGeneration)alterationCatalogue={at:Date.now(),data};
      }
      if(v!==catalogueVersion||!alteration)return;
      if(cart.some(line=>line.serviceId)&&altPolicy!==null&&data.automatic!==altPolicy){autoTailor=null;productGrid.replaceChildren();products.replaceChildren();el('catalogue-page').textContent=t('Assignment setting changed. Remove alteration items and reload POS.','تغير إعداد الإسناد. أزل بنود التعديل وأعد التحميل.');return;}
@@ -295,17 +311,16 @@
   let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},catalogueTimeoutMs);
   try{
    const args={search};if(selected)args.categoryId=selected;if(pages.at(-1))args.before=pages.at(-1);
-   let rows;
-   const firstPage=direction===0&&!search&&!selected;
-   // Reuse only a recently loaded, unfiltered first page when returning from Alteration.
-   // Explicit Search always reloads; item details and checkout still validate on the server.
-   if(reuseFirstPage&&firstPage&&firstProductPage&&Date.now()-firstProductPage.at<15000){rows=firstProductPage.rows;}
-   else{
+   const cacheKey=JSON.stringify([search,selected,pages.at(-1)]);
+   // Category revisits, pagination and tab returns can reuse a recent page.
+   // Typed product search and explicit refresh still request fresh data.
+   let rows=(reuseCachedPage||direction!==0)?cachedProductPage(cacheKey):null;
+   if(rows===null){
     const response=await fetch(root.dataset.products+'?'+new URLSearchParams(args),{credentials:'same-origin',signal:controller.signal});
     if(!response.ok||!response.headers.get('content-type')?.includes('application/json'))throw Error(t('Catalogue could not load. Use Search to retry.','تعذر تحميل الكتالوج. أعد البحث.'));
     rows=await response.json();
     if(v!==catalogueVersion||alteration)return;
-    if(firstPage)firstProductPage={at:Date.now(),rows};
+    if(cacheGeneration===catalogueCacheGeneration)rememberProductPage(cacheKey,rows);
    }
    if(v!==catalogueVersion||alteration||busy||completed||uncertain)return;
    if(!rows.length&&direction===1){nextBefore=null;el('more-products').hidden=true;el('catalogue-page').textContent=t('Page ','صفحة ')+cursors.length+t(' · End of catalogue',' · نهاية الكتالوج');return;}
@@ -317,11 +332,11 @@
    nextBefore=rows.length===36?rows[rows.length-1].id:null;el('more-products').hidden=!nextBefore;el('previous-products').hidden=cursors.length===1;
    el('catalogue-page').textContent=t('Page ','صفحة ')+cursors.length+' · '+rows.length+t(' of up to 36 products',' منتجاً من ٣٦');
    if(!rows.length){const empty=document.createElement('p');empty.textContent=t('No active matching products. Check the search or review the catalogue in Product Master.','لا توجد منتجات نشطة مطابقة. راجع البحث أو الكتالوج.');productGrid.append(empty);}
-  }catch(e){if((timedOut||!controller.signal.aborted)&&v===catalogueVersion){firstProductPage=null;el('catalogue-page').textContent=timedOut?t('Products timed out. Use Search to retry.','انتهت مهلة تحميل المنتجات. أعد البحث.'):e.message;el('more-products').hidden=true;el('previous-products').hidden=true;}}finally{clearTimeout(timeout);if(v===catalogueVersion){productGrid.setAttribute('aria-busy','false');el('more-products').disabled=false;el('previous-products').disabled=false;}}
+  }catch(e){if((timedOut||!controller.signal.aborted)&&v===catalogueVersion){clearCatalogueCache();clearItemCache();el('catalogue-page').textContent=timedOut?t('Products timed out. Use Search to retry.','انتهت مهلة تحميل المنتجات. أعد البحث.'):e.message;el('more-products').hidden=true;el('previous-products').hidden=true;}}finally{clearTimeout(timeout);if(v===catalogueVersion){productGrid.setAttribute('aria-busy','false');el('more-products').disabled=false;el('previous-products').disabled=false;}}
  }
- el('find-product').onclick=()=>{clearItemCache();searchProducts();};category.onchange=()=>searchProducts();el('more-products').onclick=()=>searchProducts(1);el('previous-products').onclick=()=>searchProducts(-1);
+ el('find-product').onclick=()=>{clearItemCache();clearCatalogueCache();searchProducts();};category.onchange=()=>searchProducts(0,true);el('more-products').onclick=()=>searchProducts(1);el('previous-products').onclick=()=>searchProducts(-1);
  el('product-search').addEventListener('input',()=>{clearTimeout(catalogueTimer);catalogueAbort?.abort();catalogueVersion++;productGrid.setAttribute('aria-busy','true');catalogueTimer=setTimeout(()=>searchProducts(0,alteration),250);});
- el('product-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearItemCache();searchProducts();}});
+ el('product-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearItemCache();clearCatalogueCache();searchProducts();}});
  function drawCategories(){const previous=category.value;category.replaceChildren();option(category,'',t('All categories','كل الفئات'));
   for(const cat of catalogueRows)option(category,cat.id,name(cat));
   category.value=Array.from(category.options).some(o=>o.value===previous)?previous:'';}
@@ -782,7 +797,7 @@
     const plain=response.headers.get('content-type')?.includes('text/plain');
     const error=response.status===403?t('Booking permission denied. Ask the administrator.','لا توجد صلاحية للحجز. راجع المسؤول.'):plain&&(response.status===400||response.status===409||response.status===412)?await response.text():t('Delivery calculation failed. Retry or ask the administrator.','تعذر حساب موعد التسليم. أعد المحاولة أو راجع المسؤول.');
     if(version!==quoteVersion)return;
-    clearItemCache();
+    clearItemCache();clearCatalogueCache();
     el('cart-delivery-date').textContent=t('Date unavailable — review order','الموعد غير متاح — راجع الطلب');message(error);return;
    }
    const preview=await response.json(),current=open?payloadForm():scheduleForm();current.set('preview','true');
@@ -817,7 +832,7 @@
   root.dataset.paymentKey=crypto.randomUUID();
   for(const control of bookingForm.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
   frozenBooking=null;bookedOrder=null;completed=false;
-  cart=[];alterationCatalogue=null;clearItemCache();pendingPdf=null;selectedCustomer=null;customer.replaceChildren();customer.disabled=false;el('walk-in-name').value='';el('walk-in-mobile').value='';
+  cart=[];clearCatalogueCache();clearItemCache();pendingPdf=null;selectedCustomer=null;customer.replaceChildren();customer.disabled=false;el('walk-in-name').value='';el('walk-in-mobile').value='';
   closeCustomerResults();searchInput.value='';customerStatus.textContent='';
   el('selected-customer-name').textContent=t('No customer selected','لم يتم اختيار عميل');
   el('selected-customer-mobile').textContent='';
@@ -858,7 +873,7 @@
     closeReceiptTab();
     const detail=response.headers.get('content-type')?.includes('text/plain')?await response.text():t('Unable to confirm order. Review the request.','تعذر تأكيد الطلب. راجع الطلب.');
     if(response.status===400||response.status===412){
-     clearItemCache();
+     clearItemCache();clearCatalogueCache();
      uncertain=false;frozenBooking=null;customer.disabled=false;
      for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
      busy=false;deliveryFields();checkoutSync();

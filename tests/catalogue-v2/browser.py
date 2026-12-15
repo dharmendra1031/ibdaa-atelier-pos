@@ -1665,6 +1665,29 @@ with sync_playwright() as pw:
         assert operations["product_detail_after_refresh"]["requests"].get("GET /pos/booking-item",0)==1,operations
         perf_page.locator("#close-item").click()
         print("PASS: initial tailoring detail cache, repeated open without request, explicit refresh revalidation")
+        category_value=str(product["categoryId"])
+        start=begin_operation()
+        with perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-products" and parse_qs(urlparse(r.url).query).get("categoryId")==[category_value] and r.status==200,timeout=15000):
+            perf_page.locator("#pos-category").select_option(category_value)
+        catalogue_ready()
+        expect(perf_tile).to_be_visible(timeout=15000)
+        end_operation("first_category_filter",start)
+        assert operations["first_category_filter"]["requests"].get("GET /pos/booking-products",0)==1,operations
+        perf_page.locator("#pos-category").select_option("")
+        catalogue_ready()
+        start=begin_operation()
+        perf_page.locator("#pos-category").select_option(category_value)
+        catalogue_ready()
+        expect(perf_tile).to_be_visible(timeout=15000)
+        end_operation("repeat_category_filter",start)
+        assert operations["repeat_category_filter"]["requests"].get("GET /pos/booking-products",0)==0,operations
+        start=begin_operation()
+        with perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-products" and r.status==200,timeout=15000):
+            perf_page.locator("#find-product").click()
+        catalogue_ready()
+        end_operation("category_explicit_refresh",start)
+        assert operations["category_explicit_refresh"]["requests"].get("GET /pos/booking-products",0)==1,operations
+        print("PASS: repeated category filter reuses recent page; explicit refresh requests fresh data")
         print("POS NETWORK BASELINE (CI; fresh browser context, not cold server): "+json.dumps({
             "cold_browser":cold,"warm_browser_first":warm_first,
             "warm_catalogue_samples":len(times),"warm_catalogue_p50_ms":median(times),
