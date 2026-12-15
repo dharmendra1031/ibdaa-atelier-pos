@@ -1626,6 +1626,40 @@ with sync_playwright() as pw:
     cashier_tab.locator("#add-line").click()
     expect(cashier_tab.locator("#cart-lines tr")).to_have_count(2)
     expect(cashier_tab.locator("[data-cart-material-quantity]")).to_have_text("8.250 MTR")
+    # MAT-05A/B: actual cashier checkout uses the consolidated requirement
+    # and existing stock; the response must contain no supplier or cost fields.
+    def full_material_preview(response):
+        return (urlparse(response.url).path=="/pos/book" and response.request.method=="POST"
+                and "scheduleOnly" not in (response.request.post_data or "")
+                and "preview" in (response.request.post_data or ""))
+    with cashier_tab.expect_response(full_material_preview,timeout=30000) as stock_response:
+        cashier_tab.locator("#preview-delivery").click()
+    assert stock_response.value.status==200,stock_response.value.text()
+    stock_rows=stock_response.value.json()["materialStock"]
+    assert len(stock_rows)==1 and stock_rows[0]["requiredQuantity"]==8.25,stock_rows
+    assert set(stock_rows[0]) <= {"materialId","name","nameAr","unitCode","decimalPlaces","requiredQuantity","availableQuantity"},stock_rows
+    expect(cashier_tab.locator("#quote-material-stock")).to_be_visible()
+    expect(cashier_tab.locator("#quote-material-stock-list")).to_contain_text("Required: 8.250 MTR")
+    expect(cashier_tab.locator("#quote-material-stock-list")).to_contain_text(f'In stock: {stock_rows[0]["availableQuantity"]:.3f} MTR')
+    cashier_tab.locator("#close-delivery-quote").click()
+    cashier_tab.locator("#cart-lines tr").nth(1).get_by_role("button",name="Edit",exact=True).click()
+    expect(cashier_tab.locator("#item-loading")).to_have_text("")
+    material_input.fill("1000000")
+    expect(cashier_tab.locator("#add-line")).to_be_enabled(timeout=15000)
+    cashier_tab.locator("#add-line").click()
+    with cashier_tab.expect_response(full_material_preview,timeout=30000) as shortage_response:
+        cashier_tab.locator("#preview-delivery").click()
+    assert shortage_response.value.status==200,shortage_response.value.text()
+    shortage_rows=shortage_response.value.json()["materialStock"]
+    assert len(shortage_rows)==1 and shortage_rows[0]["requiredQuantity"]==1000006.75,shortage_rows
+    assert shortage_rows[0]["availableQuantity"]==stock_rows[0]["availableQuantity"],shortage_rows
+    assert shortage_rows[0]["availableQuantity"]<shortage_rows[0]["requiredQuantity"]
+    shortage=shortage_rows[0]["requiredQuantity"]-shortage_rows[0]["availableQuantity"]
+    expect(cashier_tab.locator("[data-material-shortage]")).to_have_text(f"Shortage: {shortage:.3f} MTR")
+    cashier_tab.locator('#checkout-method-buttons button[data-method="0"]').click()
+    expect(cashier_tab.locator("#book-submit")).to_be_enabled()
+    cashier_tab.locator("#close-delivery-quote").click()
+    print("PASS: MAT-05 cashier checkout consolidated stock, shortage warning, no cost fields and non-blocking preview")
     cashier_tab.locator("#cart-lines tr").nth(1).get_by_role("button",name="Remove",exact=True).click()
     expect(cashier_tab.locator("[data-cart-material-quantity]")).to_have_text("6.750 MTR")
     cashier_tab.locator("#cart-lines tr").first.get_by_role("button",name="Remove",exact=True).click()
