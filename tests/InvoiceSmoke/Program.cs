@@ -12,7 +12,7 @@ var data = new InvoiceDataSet(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd
 var header = data.Header.NewRow();
 foreach (System.Data.DataColumn column in data.Header.Columns)
 {
-    if (column.ColumnName == "Logo") header[column] = DBNull.Value;
+    if (column.ColumnName == "Logo" || column.ColumnName == "WebsiteQr") header[column] = DBNull.Value;
     else header[column] = column.ColumnName switch
     {
         "OrderNumber" => "123",
@@ -32,6 +32,8 @@ foreach (System.Data.DataColumn column in data.Header.Columns)
         "Refunded" => "0.000",
         "Balance" => "55.000",
         "LogoMime" => "image/png",
+        "Website" => "https://example.com/atelier",
+        "WhatsApp" => "+96550001234",
         "PaymentStatus" => "PARTIALLY PAID / مدفوع جزئياً",
         "ReceiptFooter" => "Thank you for visiting IBDAA Atelier / شكراً لزيارتكم",
         "SalesChannel" => "",
@@ -51,6 +53,7 @@ foreach (System.Data.DataColumn column in data.Header.Columns)
 // Small in-memory test logo; no client image or live filesystem is used.
 header["Logo"] = Convert.FromBase64String(
     "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABHUlEQVR42u3bvQnCQBjG8cuR0oAgYmXhAqYVXMHaEdI5gaXYOoBzuIAjmM5OsBYERbGKAxhzuWjg3rv/W4Z8vb978kG4REVRqJBLq8ALAAACr7jJRlmSOnvn3N4Okc36kc1TwOXGm0JoH5u3OV9jAqQ1bpsGngK+j76pD+1786Z+uARCGP2qvkgAAAAAAAAAAAAAAAAAABBkxW0fYJ3vVH80/Hk/r8dTLQYTEgAAAMLuAcvxrHR5p9dVm9P+Y/lqOlfn/EgCAAAAAAAAAAAAAAAAAAAAAABA8PeAb3W/XFWWpCQAAAAAcA/Adsq5lCrriwTYaPk2+sYE+ILAdPmKqv3LjMT5w3USrP+5M2nNWyVAShpa/WuMN0EAAPCu3ksZVtkJgHPYAAAAAElFTkSuQmCC");
+header["WebsiteQr"]=ReceiptWebsiteQr.Create((string)header["Website"])!;
 data.Header.Rows.Add(header);
 data.Lines.Rows.Add(1, "Long dress alteration with custom sleeves", "تعديل فستان بأكمام مخصصة",
     "Size: XL\nChest / الصدر: 100 cm\nWaist / الخصر: 85 cm", 2, "40.000", "80.000", "XL", "", "Item", "كبير", "");
@@ -104,13 +107,24 @@ var settled = fresh with {
 if (settled.Received != 77.500m || settled.Outstanding != 0m)
     throw new Exception("Fresh settled receipt reconciliation failed.");
 var branded=fresh with {Brand=fresh.Brand with {Website="https://example.com/atelier",WhatsApp="+96550001234"}};
+var defaultQr=ReceiptWebsiteQr.Create(fresh.Brand.Website)!;
+var changedQr=ReceiptWebsiteQr.Create(branded.Brand.Website)!;
+if(!changedQr.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})||
+   defaultQr.SequenceEqual(changedQr)||!changedQr.SequenceEqual(ReceiptWebsiteQr.Create(branded.Brand.Website)!)||
+   ReceiptWebsiteQr.Create("") is not null||ReceiptWebsiteQr.Create("javascript:alert(1)") is not null)
+    throw new Exception("SET-02C QR PNG, changed website or blank/invalid suppression failed");
+var noWebsite=fresh with {Brand=fresh.Brand with {Website=""}};
+using(var noQrData=noWebsite.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd")))
+    if(!noQrData.Header.Rows[0].IsNull("WebsiteQr"))throw new Exception("SET-02C blank website QR must be absent");
+Console.WriteLine("SET-02C QR PNG PASS: current website, changed URL, repeatability and blank/invalid suppression");
 using(var brandData=branded.Prepare(Path.Combine(root,"DataSets","InvoiceDataSet.xsd"),(byte[])header["Logo"],"image/png"))
 {
     if(!((byte[])brandData.Header.Rows[0]["Logo"]).SequenceEqual((byte[])header["Logo"])||(string)brandData.Header.Rows[0]["LogoMime"]!="image/png")throw new Exception("SET-02B typed logo mapping failed");
+    if(!((byte[])brandData.Header.Rows[0]["WebsiteQr"]).SequenceEqual(changedQr))throw new Exception("SET-02C typed QR mapping failed");
     if((string)brandData.Header.Rows[0]["Website"]!=branded.Brand.Website||(string)brandData.Header.Rows[0]["WhatsApp"]!=branded.Brand.WhatsApp)
         throw new Exception("SET-02A contact dataset mismatch");
 }
-foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "settled", Receipt: settled), (Name:"branding",Receipt:branded) })
+foreach (var scenario in new[] { (Name: "partial", Receipt: fresh), (Name: "settled", Receipt: settled), (Name:"branding",Receipt:branded), (Name:"no-website",Receipt:noWebsite) })
 {
     using var mapped = scenario.Receipt.Prepare(Path.Combine(root, "DataSets", "InvoiceDataSet.xsd"));
     var h = mapped.Header.Rows[0];

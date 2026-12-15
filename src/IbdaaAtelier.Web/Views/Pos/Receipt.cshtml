@@ -11,6 +11,10 @@
 <p class="mb-1" dir="ltr">@Model.Brand.Mobile @Model.Brand.Email</p>
 @if(!string.IsNullOrEmpty(Model.Brand.Website)||!string.IsNullOrEmpty(Model.Brand.WhatsApp)){
 <p class="mb-1" dir="ltr" data-receipt-contacts>@Model.Brand.Website @if(!string.IsNullOrEmpty(Model.Brand.WhatsApp)){<span>WhatsApp @Model.Brand.WhatsApp</span>}</p>}
+@{var websiteQr=IbdaaAtelier.Web.Services.ReceiptWebsiteQr.Create(Model.Brand.Website);}
+@if(websiteQr is not null){
+<img src="@("data:image/png;base64,"+Convert.ToBase64String(websiteQr))" alt="Scan to visit our website / امسح الرمز لزيارة موقعنا" width="104" height="104" data-receipt-website-qr/>
+}
 <strong dir="ltr">@Model.Invoice</strong></header>
 <p>@Model.Customer / @Model.CustomerAr · <span dir="ltr">@Model.Mobile</span></p>
 <p>Order / الطلب: @Model.Created.AddHours(3).ToString("dd-MM-yyyy") · Due / الموعد: @Model.Due.ToString("dd-MM-yyyy")</p>

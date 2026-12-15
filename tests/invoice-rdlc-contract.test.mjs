@@ -70,7 +70,13 @@ test("invoice uses one number, settings branding and typed payment/change fields
     assert.match(receipt, /Fields!PaymentStatus\.Value/);
     for (const prefix of ["IBD-S-", "IBD-H-", "IBD-W-"]) assert.ok(receipt.includes(prefix));
     assert.match(receipt, /<EmbeddedImage Name="ClientMonogram">/);
-    assert.match(receipt, /<EmbeddedImage Name="WebsiteQr">/);
+    for(const thermal of [receipt,read("src/IbdaaAtelier.Web/Reports/Invoice80mmAr.rdlc")]){
+        assert.match(thermal, /<Image Name="WebsiteQr"><Source>Database<\/Source>/);
+        assert.match(thermal, /Fields!WebsiteQr\.Value/);
+        assert.doesNotMatch(thermal, /<EmbeddedImage Name="WebsiteQr">/);
+    }
+    assert.match(xsd,/name="WebsiteQr" type="xs:base64Binary"/);
+    assert.match(fulfillment,/ReceiptWebsiteQr\.Create\(Brand\.Website\)/);
     for (const report of [a4, receipt, read("src/IbdaaAtelier.Web/Reports/Invoice80mmAr.rdlc")]) {
         assert.match(report, /Fields!WhatsApp\.Value/);
         assert.match(report, /Fields!Website\.Value/);

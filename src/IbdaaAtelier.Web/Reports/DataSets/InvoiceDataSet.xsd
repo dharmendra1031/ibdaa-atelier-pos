@@ -23,6 +23,7 @@
         <xs:element name="PaymentStatus" type="xs:string" minOccurs="1" />
         <xs:element name="ReceiptFooter" type="xs:string" minOccurs="1" />
         <xs:element name="Website" type="xs:string" minOccurs="0" />
+        <xs:element name="WebsiteQr" type="xs:base64Binary" minOccurs="0" />
         <xs:element name="WhatsApp" type="xs:string" minOccurs="0" />
         <xs:element name="Logo" type="xs:base64Binary" minOccurs="0" />
         <xs:element name="LogoMime" type="xs:string" minOccurs="1" />

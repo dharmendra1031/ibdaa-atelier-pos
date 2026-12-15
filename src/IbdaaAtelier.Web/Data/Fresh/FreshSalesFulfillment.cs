@@ -50,6 +50,7 @@ public sealed record FreshReceipt(string Invoice,string Customer,string Customer
         var methodsAr=Payments.Where(p=>p.Kind is 1 or 4).Select(p=>Method(p.Method).Split(" / ").Last()).Distinct().ToArray();
         header["ReceiptPaymentMethodAr"]=methodsAr.Length==0?"غير مسجل":string.Join(" / ",methodsAr);
         header["Website"]=Brand.Website;header["WhatsApp"]=Brand.WhatsApp;
+        header["WebsiteQr"]=(object?)IbdaaAtelier.Web.Services.ReceiptWebsiteQr.Create(Brand.Website)??DBNull.Value;
         header["Logo"]=(object?)logo??DBNull.Value;header["LogoMime"]=logoMime??"";data.Header.Rows.Add(header);
         int n=0;
         foreach(var l in Lines)data.Lines.Rows.Add(++n,l.Name,l.NameAr,string.Join(" / ",new[]{l.Size,l.Colour}.Where(x=>x.Length>0)),l.Quantity,Money(l.UnitPrice),Money(l.Total),l.Size,l.Colour,"Item",string.IsNullOrWhiteSpace(l.SizeAr)?l.Size:l.SizeAr,string.IsNullOrWhiteSpace(l.ColourAr)?l.Colour:l.ColourAr);
