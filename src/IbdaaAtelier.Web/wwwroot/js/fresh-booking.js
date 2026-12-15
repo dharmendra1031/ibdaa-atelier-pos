@@ -201,7 +201,7 @@
   el('item-dialog-title').textContent=next?t('Alteration details','تفاصيل التعديل'):t('Product details & measurements','تفاصيل المنتج والقياسات');
   products.replaceChildren();productGrid.replaceChildren();nextBefore=null;cursors=[null];el('previous-products').hidden=true;el('more-products').hidden=true;
   if(!next)drawCategories();
-  message('');await searchProducts(0,!next);
+  deliveryFields();sync();message('');await searchProducts(0,!next);
   if(customer.value)el('product-search').focus();
  }
  if(el('pos-tailoring')){el('pos-tailoring').onclick=()=>switchMode(false);el('pos-alteration').onclick=()=>switchMode(true);}
