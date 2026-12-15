@@ -398,7 +398,7 @@ BEGIN
        GROUP BY r.MaterialId
      ), outstanding AS (
        -- Remaining demand is per job, so over-issue on one job cannot
-       -- hide another job's requirement. QC-approved and cancelled jobs release demand.
+       -- hide the requirement of another job. QC-approved and cancelled jobs release demand.
        SELECT plan.MaterialId,SUM(CONVERT(decimal(28,3),CASE WHEN plan.PlannedQuantity>COALESCE(issued.Net,0)
          THEN plan.PlannedQuantity-COALESCE(issued.Net,0) ELSE 0 END)) AS OutstandingQuantity
        FROM dbo.OrderMaterialRequirements plan
