@@ -1530,7 +1530,7 @@ BEGIN
  ELSE
   SELECT o.OrderId,o.InvoiceNumber FROM dbo.FinancialTransactions f
   JOIN dbo.Orders o ON o.OrderId=f.OrderId
-  WHERE f.RequestId=@request AND f.LineNo=1 AND f.TransactionType=1
+  WHERE f.RequestId=@request AND f.[LineNo]=1 AND f.TransactionType=1
   AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
 END;';
  GRANT EXECUTE ON dbo.FreshTransactionRecovery TO ibdaa_runtime_guard;

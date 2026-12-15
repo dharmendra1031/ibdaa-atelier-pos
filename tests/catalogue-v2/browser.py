@@ -2176,12 +2176,31 @@ with sync_playwright() as pw:
     timings['mixed_delivery_preview_ms']=round((perf_counter()-started)*1000)
     page.locator('#checkout-method-buttons button[data-method="0"]').click()
     expect(page.locator("#book-submit")).to_be_enabled()
+    # Commit on the real server but simulate losing the reply before it reaches the cashier.
+    committed=[]
+    def drop_booking_reply(route):
+        if route.request.method=="POST" and "confirmedQuote" in (route.request.post_data or ""):
+            response=route.fetch(timeout=30000)
+            assert response.status==200,response.text()
+            committed.append(response.json())
+            route.abort("connectionreset")
+        else:
+            route.continue_()
+    page.route("**/pos/book",drop_booking_reply)
     started=perf_counter()
+    page.locator("#book-submit").click()
+    expect(page.locator("#quote-result")).to_contain_text("Connection interrupted",timeout=35000)
+    assert len(committed)==1
+    page.unroute("**/pos/book",drop_booking_reply)
+    expect(page.locator("#book-submit")).to_be_enabled()
     with page.expect_response(lambda r: "/pos/book" in r.url and "confirmedQuote" in (r.request.post_data or ""),timeout=30000) as mixed_response:
         page.locator("#book-submit").click()
     assert mixed_response.value.status==200,mixed_response.value.text()
     saved=mixed_response.value.json()
-    timings['mixed_unpaid_booking_ms']=round((perf_counter()-started)*1000)
+    assert saved["id"]==committed[0]["id"] and saved["invoiceNumber"]==committed[0]["invoiceNumber"]
+    assert saved["replayed"] is True
+    timings['mixed_unpaid_booking_recovery_ms']=round((perf_counter()-started)*1000)
+    print("PASS: SIMPLE-08B real booking commit, lost reply, same-key retry and same invoice")
     print('POS BENCHMARK (CI browser, one sample per operation): '+json.dumps(timings),flush=True)
     assert round(saved["grandTotal"],3)==round(2*product["price"]+service["price"],3),saved
     expect(page.locator("#cart-lines tr")).to_have_count(0)
@@ -2217,11 +2236,40 @@ with sync_playwright() as pw:
     expect(receipt.get_by_role("row").filter(has_text=service["name"])).to_have_count(1)
     expect(receipt.locator("[data-receipt-total]")).to_have_attribute("data-receipt-total",f"{total:.3f}")
     expect(receipt.locator("[data-receipt-balance]")).to_have_attribute("data-receipt-balance",f"{total-advance:.3f}")
+    goto("/payments?invoice="+paid_order["invoiceNumber"])
+    page.locator("#method").select_option("2")
+    page.locator("#reference").fill("CI-MIXED-BALANCE")
+    expect(page.locator("#amount")).to_have_value(f"{total-advance:.3f}")
+    payment_key=page.locator('#fresh-payment input[name="requestKey"]').input_value()
+    recovery=page.locator("[data-transaction-recovery]")
+    storage_key="ibdaa:pending:v1:"+recovery.get_attribute("data-actor")
+    received=[]
+    def drop_payment_reply(route):
+        response=route.fetch(timeout=30000)
+        assert response.status==200,response.text()
+        received.append(response.json())
+        route.abort("connectionreset")
+    page.route("**/payments/collect",drop_payment_reply)
     started=perf_counter()
-    remaining=ctx.request.post(BASE+"/payments/collect",form=dict(__RequestVerificationToken=token,requestKey=str(uuid.uuid4()),orderId=paid_order["id"],amount=str(total-advance),method=2,reference="CI-MIXED-BALANCE"))
-    assert remaining.status==200,remaining.text()
-    assert remaining.json()["outstanding"]==0
-    timings['mixed_balance_collection_api_ms']=round((perf_counter()-started)*1000)
+    page.locator("#collect-submit").click()
+    expect(page.locator("#payment-result")).to_contain_text("Connection interrupted",timeout=35000)
+    assert len(received)==1 and received[0]["outstanding"]==0
+    assert page.evaluate("(k)=>JSON.parse(sessionStorage.getItem(k))",storage_key)=={"kind":2,"key":payment_key}
+    page.unroute("**/payments/collect",drop_payment_reply)
+    def accept_reload(dialog):
+        dialog.accept()
+    page.on("dialog",accept_reload)
+    page.reload(wait_until="domcontentloaded")
+    page.remove_listener("dialog",accept_reload)
+    expect(recovery).to_be_visible()
+    expect(page.locator("#fresh-payment")).to_have_count(0)
+    recovery.locator("[data-recovery-check]").click()
+    expect(recovery.locator("[data-recovery-message]")).to_contain_text(paid_order["invoiceNumber"])
+    recovery.locator("[data-recovery-open]").click()
+    expect(page.locator("[data-payment-history] tbody tr")).to_have_count(2)
+    assert page.evaluate("(k)=>sessionStorage.getItem(k)",storage_key) is None
+    timings['mixed_balance_collection_recovery_ms']=round((perf_counter()-started)*1000)
+    print("PASS: SIMPLE-08B real payment commit, lost reply, refresh, recovery and exactly two ledger entries")
     goto("/pos/receipt?id="+str(paid_order["id"]))
     expect(receipt.locator("[data-receipt-paid]")).to_have_attribute("data-receipt-paid",f"{total:.3f}")
     expect(receipt.locator("[data-receipt-balance]")).to_have_attribute("data-receipt-balance","0.000")

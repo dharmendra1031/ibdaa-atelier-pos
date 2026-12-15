@@ -24,7 +24,9 @@
   if(response.redirected||response.status===401||response.status===403){window.atelierRecovery?.unknown(2,key);result.textContent=t('Sign in again with the same account and check the saved payment.','سجل الدخول بالحساب نفسه وتحقق من الدفعة المحفوظة.');return;}
   if(!response.ok){
    if(!retry&&response.status===400&&response.headers.get('content-type')?.includes('text/plain')){
-    result.textContent=await response.text();window.atelierRecovery?.complete(2,key);
+    const detail=(await response.text()).trim();
+    result.textContent=detail==='Invalid payment.'?t('Check the payment amount and method.','تحقق من مبلغ الدفعة وطريقتها.'):detail;
+    window.atelierRecovery?.complete(2,key);
     payload=null;half.disabled=full.disabled=false;for(const input of form.querySelectorAll('input:not([type=hidden]),select'))input.disabled=false;sync();
    }else{window.atelierRecovery?.unknown(2,key);result.textContent=t('Payment result unknown. Retry the same payment or check the saved result. Do not take money again.','نتيجة الدفعة غير مؤكدة. أعد محاولة الدفعة نفسها أو تحقق من الحفظ. لا تستلم المبلغ مجدداً.');}
    return;

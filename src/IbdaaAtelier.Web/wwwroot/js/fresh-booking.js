@@ -546,7 +546,13 @@
   const readyMade=item.product.type===1;manualField.hidden=readyMade||autoTailor||!canAssign;
   if(!readyMade&&!autoTailor&&!canAssign){invalidate();status.textContent=t('Ask the administrator to grant Assign Tailor permission.','اطلب من المسؤول صلاحية تعيين الخياط.');return;}
   if(!customer.value){invalidate();status.textContent=t('Select a customer to calculate delivery.','اختر العميل لحساب التسليم.');return;}
-  const invalid=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#item-fields textarea')).find(c=>!c.checkValidity());
+  const fields=Array.from(el('item-form').querySelectorAll('#item-fields input,#item-fields select,#item-fields textarea'));
+  const invalid=fields.find(c=>!c.checkValidity());
+  for(const field of fields){
+   const incorrect=field.willValidate&&(field.validity.badInput||!!field.value)&&!field.validity.valid;
+   field.classList.toggle('fresh-field-invalid',incorrect);
+   if(incorrect)field.setAttribute('aria-invalid','true');else field.removeAttribute('aria-invalid');
+  }
   const missingMethod=item.fields.find(m=>m.type===1&&m.methodPolicy===3&&el('measurement-'+m.id).value.trim()&&!el('method-'+m.id)?.value);
   if(!alterationPairsValid()){invalidate();status.textContent=t('Enter both measurement values, or leave an optional pair blank.','أدخل قيمتي القياس أو اترك القياس الاختياري فارغاً.');return;}
   if(invalid||missingMethod){
