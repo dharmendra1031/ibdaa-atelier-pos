@@ -115,6 +115,13 @@ def main():
     (args.output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"Original image verification: {len(valid)}/{len(items)}; {report['total_bytes']} verified bytes")
     if len(valid) != len(items):
+        # The JSON artifact is not always retained by the calling workflow.
+        # Keep per-original diagnostics in CI logs without weakening verification.
+        for row in rows:
+            if row["status"] != "verified_decode":
+                reason = str(row.get("error", "Unknown verification failure"))
+                reason = " ".join(reason.split())[:180]
+                print(f"Original verification failed: {row['filename']} | {reason}", flush=True)
         return 1
     # Candidate data only: not SQL or a publication approval.
     records = [dict(product_code=r["product_code"], image_path="uploads/ibdaa-seed/"+r["filename"],
