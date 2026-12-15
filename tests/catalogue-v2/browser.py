@@ -2113,6 +2113,31 @@ with sync_playwright() as pw:
     expect(receipt.locator("[data-receipt-paid]")).to_have_attribute("data-receipt-paid",f"{total:.3f}")
     expect(receipt.locator("[data-receipt-balance]")).to_have_attribute("data-receipt-balance","0.000")
     print("PASS: mixed order advance, balance collection and both lines in one saved receipt")
+    # SET-02A: browser round trip for both contact fields; the saved invoice totals remain unchanged.
+    goto("/settings")
+    brand_form=page.locator('form[data-setup="receipt"]')
+    original_site=brand_form.locator('input[name="website"]').input_value()
+    original_wa=brand_form.locator('input[name="whatsApp"]').input_value()
+    def save_contacts(site,wa):
+        brand_form.locator('input[name="website"]').fill(site)
+        brand_form.locator('input[name="whatsApp"]').fill(wa)
+        brand_form.locator('input[name="confirmed"]').check()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            brand_form.locator("button").click()
+        expect(brand_form.locator('input[name="website"]')).to_have_value(site)
+        expect(brand_form.locator('input[name="whatsApp"]')).to_have_value(wa)
+    save_contacts("https://example.com/atelier","+96550001234")
+    goto("/pos/receipt?id="+str(paid_order["id"]))
+    expect(page.locator("[data-receipt-contacts]")).to_contain_text("https://example.com/atelier")
+    expect(page.locator("[data-receipt-contacts]")).to_contain_text("+96550001234")
+    expect(page.locator("[data-receipt-total]")).to_have_attribute("data-receipt-total",f"{total:.3f}")
+    goto("/settings")
+    save_contacts("","")
+    goto("/pos/receipt?id="+str(paid_order["id"]))
+    expect(page.locator("[data-receipt-contacts]")).to_have_count(0)
+    goto("/settings")
+    save_contacts(original_site,original_wa)
+    print("PASS: SET-02A saved branding, optional blank contacts, receipt totals unchanged, original configuration restored")
     print("POS EXTENDED BENCHMARK (CI, one sample per operation; HTML receipt is not PDF): "+json.dumps(timings),flush=True)
 
     # Guest setting must govern mixed orders too; no new customer registration.

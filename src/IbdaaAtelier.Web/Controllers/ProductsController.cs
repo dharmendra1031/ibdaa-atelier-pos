@@ -308,7 +308,25 @@ public sealed class ProductsController(FreshProductService products,CategoryServ
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageSettings(actor))return StatusCode(403);
         if(!ModelState.IsValid||operation is not (1 or 5 or 6 or 8 or 10)||operation==10&&allowWalkInCustomer is null||operation==8&&automaticTailorAssignment is null||operation==5&&!confirmed||operation==6&&!Request.Form.ContainsKey("paymentMethodsSubmitted"))return BadRequest("Invalid setup request.");
-        try{await products.ShopSetupAsync(actor,operation,expected,store,ct,operation==5?new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??""){Website=website??FreshReceiptBrand.Default.Website,WhatsApp=whatsApp??FreshReceiptBrand.Default.WhatsApp}:null,operation==6?paymentMethods??[]:null,automaticTailorAssignment,allowWalkInCustomer);return operation==8?RedirectToAction(nameof(DeliverySettings)):operation==6?RedirectToAction(nameof(ShopProfile),new{section="payments"}):RedirectToAction(nameof(ShopProfile));}
+        try
+        {
+            FreshReceiptBrand? brand=null;
+            if(operation==5)
+            {
+                // The model binder converts an explicitly blank optional input to null.
+                // Only a legacy request that omits a field should retain its saved value.
+                var hasWebsite=Request.Form.ContainsKey("website");
+                var hasWhatsApp=Request.Form.ContainsKey("whatsApp");
+                var prior=hasWebsite&&hasWhatsApp?null:(await products.ShopSetupAsync(actor,0,null,null,ct))!.Brand;
+                brand=new FreshReceiptBrand(businessName??"",businessNameAr??"",address??"",addressAr??"",mobile??"",email??"",footer??"")
+                {
+                    Website=hasWebsite?website??"":prior!.Website,
+                    WhatsApp=hasWhatsApp?whatsApp??"":prior!.WhatsApp
+                };
+            }
+            await products.ShopSetupAsync(actor,operation,expected,store,ct,brand,operation==6?paymentMethods??[]:null,automaticTailorAssignment,allowWalkInCustomer);
+            return operation==8?RedirectToAction(nameof(DeliverySettings)):operation==6?RedirectToAction(nameof(ShopProfile),new{section="payments"}):RedirectToAction(nameof(ShopProfile));
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshProductConflictException){return Conflict("Shop settings changed. Reload.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}
