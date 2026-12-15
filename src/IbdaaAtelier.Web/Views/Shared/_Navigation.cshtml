@@ -26,7 +26,7 @@ else if(FreshProductService.CanViewJobProfitability(Model)){<a class="workspace-
 @if(book){<a class="workspace-nav-link @Active("Pos","Booking")" data-module="pos" asp-controller="Pos" asp-action="Booking">@T("New Order","طلب جديد")</a>}
  @if(orders){<a class="workspace-nav-link @Active("Pos","Orders","Shipment","Receipt")" data-module="orders" asp-controller="Pos" asp-action="Orders">@T("All Orders","كل الطلبات")</a>}
 @if(payments){<a class="workspace-nav-link @Active("Pos","Payment")" data-module="payments" asp-controller="Pos" asp-action="Payment">@T("Receive Payment","استلام دفعة")</a>}
-@if(book){<a class="workspace-nav-link @Active("Pos","Index","Item")" data-module="sales-catalogue" asp-controller="Pos" asp-action="Index">@T("Sales Catalogue","كتالوج البيع")</a>}
+@if(book&&Model.Role!=FreshRole.Cashier){<a class="workspace-nav-link @Active("Pos","Index","Item")" data-module="sales-catalogue" asp-controller="Pos" asp-action="Index">@T("Sales Catalogue","كتالوج البيع")</a>}
 @if(register&&Model.Role!=FreshRole.Cashier){<a class="workspace-nav-link @Active("Pos","Register")" data-module="cash-register" asp-controller="Pos" asp-action="Register">@T("Cash Register","الصندوق النقدي")</a>}
 @if(customers){<a class="workspace-nav-link @Active("Customers")" data-module="customers" asp-controller="Customers" asp-action="Index">@T("Customers","العملاء")</a>}
 @if(register&&Model.Role==FreshRole.Cashier){<a class="workspace-nav-link @Active("Pos","Register")" data-module="cash-register" asp-controller="Pos" asp-action="Register">@T("Cash Register","الصندوق النقدي")</a>}
@@ -45,6 +45,14 @@ else if(FreshProductService.CanViewJobProfitability(Model)){<a class="workspace-
 <a class="workspace-nav-link @Active("Products","Index","Create","Edit")" data-module="products" asp-controller="Products" asp-action="Index">@T("Products","المنتجات")</a>
 <a class="workspace-nav-link @Active("Products","Categories","CreateCategory","EditCategory")" data-module="categories" asp-controller="Products" asp-action="Categories">@T("Categories","الفئات")</a>
 <a class="workspace-nav-link @Active("Products","Measurements")" data-module="measurement-master" asp-controller="Products" asp-action="Measurements">@T("Measurement Master","دليل القياسات")</a>
+}
+@if(book&&Model.Role==FreshRole.Cashier){
+<details class="workspace-nav-group task-nav-group" data-nav-group="cashier-more" open="@(current=="Pos"&&(action=="Index"||action=="Item"))">
+<summary class="workspace-nav-link">@T("More","المزيد")</summary>
+<div class="task-nav-children">
+<a class="workspace-nav-link @Active("Pos","Index","Item")" data-module="sales-catalogue" asp-controller="Pos" asp-action="Index">@T("Sales Catalogue","كتالوج البيع")</a>
+</div>
+</details>
 }
 @if(staff||settings){
 <details class="workspace-nav-group task-nav-group" data-nav-group="administration" open="@((current=="Products"&&(action=="ShopProfile"||action=="DeliverySettings"))||current=="AlterationSettings"||current=="AlterationCapacity"||(current=="Auth"&&action=="Staff"))">

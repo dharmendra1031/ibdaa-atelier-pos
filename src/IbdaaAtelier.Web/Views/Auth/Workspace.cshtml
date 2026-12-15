@@ -17,6 +17,32 @@
  <h1 class="section-title mt-2 mb-2">@(ar?"مرحباً":"Welcome"), <span id="fresh-account">@Model.UserName</span></h1>
  <p class="mb-0" id="fresh-role">@roleLabel</p>
 </section>
+@if(Model.Role!=FreshRole.Tailor){
+<section class="mb-4" data-daily-actions>
+<h2 class="h5 mb-3">@(ar?"ماذا تريد أن تفعل؟":"What do you want to do?")</h2>
+<div class="fresh-dashboard-grid @(Model.Role==FreshRole.Cashier?"fresh-cashier-actions":"")">
+@if(FreshProductService.CanBook(Model)){
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Booking" data-daily-action="new-order"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"طلب جديد":"New order")</strong><small>@(ar?"المنتجات والقياسات":"Products and measurements")</small></a>}
+@if(FreshProductService.CanViewOrderRegister(Model)){
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Orders" data-daily-action="find-order"><span class="fresh-module-icon" aria-hidden="true">⌕</span><strong>@(ar?"بحث عن طلب":"Find order")</strong><small>@(ar?"البحث والتسليم":"Find and deliver orders")</small></a>}
+@if(FreshProductService.CanCollect(Model)){
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Payment" data-daily-action="payment"><span class="fresh-module-icon" aria-hidden="true">▣</span><strong>@(ar?"استلام دفعة":"Receive money")</strong><small>@(ar?"دفع المبلغ المتبقي":"Collect money due")</small></a>}
+@if(FreshAuthorization.Can(Model,FreshPermission.ViewOwnRegister)){
+<a class="fresh-module-card" asp-controller="Pos" asp-action="Register" data-daily-action="cash-register"><span class="fresh-module-icon" aria-hidden="true">▣</span><strong>@(ar?"الصندوق النقدي":"Cash register")</strong><small>@(ar?"فتح وإغلاق الصندوق":"Open and close register")</small></a>}
+@if(FreshJobCardService.CanRead(Model)){
+<a class="fresh-module-card" asp-controller="JobCards" asp-action="Index" data-daily-action="production"><span class="fresh-module-icon" aria-hidden="true">✂</span><strong>@(Model.Role==FreshRole.Tailor?(ar?"أعمالي":"My jobs"):(ar?"الإنتاج":"Production"))</strong><small>@(Model.Role==FreshRole.Tailor?(ar?"القياسات ومراحل الخياطة":"Measurements and tailoring stages"):(ar?"أوامر العمل وفحص الجودة":"Job cards and quality checks"))</small></a>}
+@if(FreshCustomerService.CanRead(Model)){
+<a class="fresh-module-card" asp-controller="Customers" asp-action="Index" data-daily-action="customers"><span class="fresh-module-icon" aria-hidden="true">◉</span><strong>@(ar?"العملاء":"Customers")</strong><small>@(ar?"سجل العملاء":"Customer records")</small></a>}
+@if(Model.Role==FreshRole.Cashier&&FreshCustomerService.CanCreate(Model)){
+<a class="fresh-module-card" asp-controller="Customers" asp-action="Create" data-daily-action="new-customer"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"عميل جديد":"New customer")</strong><small>@(ar?"الاسم والهاتف":"Name and mobile")</small></a>}
+@if(FreshProductService.CanManage(Model)){
+<a class="fresh-module-card" asp-controller="Products" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▦</span><strong>@(ar?"كتالوج المنتجات":"Product catalogue")</strong><small>@(ar?"الصور والمقاسات والأسعار":"Photos, sizes and prices")</small></a>}
+@if(FreshProductService.CanManageSettings(Model)){
+<a class="fresh-module-card" asp-controller="Products" asp-action="ShopProfile"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"بيانات المتجر والإيصال":"Store profile and receipt details")</small></a>}
+</div>
+</section>
+}
+
 @if(dashboard is not null && dashboard.TodayOrders is long today){
 <section class="mb-4" data-dashboard-orders="true">
 <div class="d-flex justify-content-between flex-wrap align-items-center mb-3">
@@ -61,12 +87,12 @@ else{
 <section class="mb-4" data-dashboard-tailor="true">
 <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
 <h2 class="h5 mb-0">@(ar?"مهامي":"My assigned work")</h2>
-<a asp-controller="JobCards" asp-action="Index" class="btn btn-primary" data-my-jobs-link>@(ar?"عرض أعمالي":"View my jobs")</a>
+<a asp-controller="JobCards" asp-action="Index" class="btn btn-primary btn-lg fresh-my-work" data-my-jobs-link><span aria-hidden="true">✂</span> @(ar?"عرض أعمالي":"View my jobs")</a>
 </div>
 <div role="status" class="alert @(dashboard.NewJobs>0?"alert-warning":"alert-secondary")" data-new-job-alert="true">
 <strong data-kpi="new-jobs">@dashboard.NewJobs</strong> @(ar?"أعمال جديدة بانتظار الاستلام":"New assigned jobs awaiting receipt")
 </div>
-<h3 class="h6">@(ar?"أولوية العمل":"Work priorities")</h3>
+<h3 class="h6">@(ar?"ابدأ بالعمل الأكثر إلحاحاً":"Choose urgent work first")</h3>
 <div class="fresh-kpi-grid mb-3">
 <a class="fresh-kpi fresh-kpi-link" asp-controller="JobCards" asp-action="Index" asp-route-priority="1" data-dashboard-job-priority="1"><small>@(ar?"متأخر":"Overdue")</small><strong data-kpi="tailor-overdue" class="@(dashboard.OverdueJobs>0?"text-danger":"")">@dashboard.OverdueJobs</strong></a>
 <a class="fresh-kpi fresh-kpi-link" asp-controller="JobCards" asp-action="Index" asp-route-priority="2" data-dashboard-job-priority="2"><small>@(ar?"مستحق اليوم":"Due today")</small><strong data-kpi="tailor-due-today">@dashboard.DueTodayJobs</strong></a>
@@ -81,27 +107,6 @@ else{
 <div class="fresh-kpi"><small>@(ar?"قيد الخياطة":"In tailoring")</small><strong data-kpi="tailor-in-progress">@dashboard.TailoringJobs</strong></div>
 <div class="fresh-kpi"><small>@(ar?"بانتظار الفحص":"Awaiting QC")</small><strong data-kpi="qc">@dashboard.QcJobs</strong></div>
 </div></section>}
-@if(Model.Role!=FreshRole.Tailor){
-<h2 class="h5 mb-3">@(ar?"العمليات اليومية":"Daily operations")</h2>
-<div class="fresh-dashboard-grid">
-@if(FreshProductService.CanBook(Model)){
-<a class="fresh-module-card" asp-controller="Pos" asp-action="Booking"><span class="fresh-module-icon" aria-hidden="true">＋</span><strong>@(ar?"طلب جديد":"New order")</strong><small>@(ar?"المنتجات والقياسات":"Products and measurements")</small></a>}
-@if(FreshProductService.CanViewOrderRegister(Model)){
-<a class="fresh-module-card" asp-controller="Pos" asp-action="Orders"><span class="fresh-module-icon" aria-hidden="true">◎</span><strong>@(ar?"الطلبات":"Orders")</strong><small>@(ar?"متابعة حالة الطلبات والتسليم":"Track order status and delivery")</small></a>}
-@if(FreshProductService.CanCollect(Model)){
-<a class="fresh-module-card" asp-controller="Pos" asp-action="Payment"><span class="fresh-module-icon" aria-hidden="true">K</span><strong>@(ar?"استلام دفعة":"Receive payment")</strong><small>@(ar?"تحصيل المبالغ المستحقة":"Collect outstanding balances")</small></a>}
-@if(FreshAuthorization.Can(Model,FreshPermission.ViewOwnRegister)){
-<a class="fresh-module-card" asp-controller="Pos" asp-action="Register"><span class="fresh-module-icon" aria-hidden="true">▣</span><strong>@(ar?"الصندوق النقدي":"Cash register")</strong><small>@(ar?"فتح وإغلاق الصندوق":"Open and close register")</small></a>}
-@if(FreshJobCardService.CanRead(Model)){
-<a class="fresh-module-card" asp-controller="JobCards" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">✂</span><strong>@(Model.Role==FreshRole.Tailor?(ar?"أعمالي":"My jobs"):(ar?"الإنتاج":"Production"))</strong><small>@(Model.Role==FreshRole.Tailor?(ar?"القياسات ومراحل الخياطة":"Measurements and tailoring stages"):(ar?"أوامر العمل وفحص الجودة":"Job cards and quality checks"))</small></a>}
-@if(FreshCustomerService.CanRead(Model)){
-<a class="fresh-module-card" asp-controller="Customers" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">◉</span><strong>@(ar?"العملاء":"Customers")</strong><small>@(ar?"سجل العملاء":"Customer records")</small></a>}
-@if(FreshProductService.CanManage(Model)){
-<a class="fresh-module-card" asp-controller="Products" asp-action="Index"><span class="fresh-module-icon" aria-hidden="true">▦</span><strong>@(ar?"كتالوج المنتجات":"Product catalogue")</strong><small>@(ar?"الصور والمقاسات والأسعار":"Photos, sizes and prices")</small></a>}
-@if(FreshProductService.CanManageSettings(Model)){
-<a class="fresh-module-card" asp-controller="Products" asp-action="ShopProfile"><span class="fresh-module-icon" aria-hidden="true">⚙</span><strong>@(ar?"إعدادات المتجر":"Shop setup")</strong><small>@(ar?"بيانات المتجر والإيصال":"Store profile and receipt details")</small></a>}
-</div>
-}
 
 @if(dashboard?.TodayOrders is not null){
 <section class="card p-3 mt-4">

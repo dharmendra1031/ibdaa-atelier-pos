@@ -759,6 +759,27 @@ with sync_playwright() as pw:
     import_tab.close()
     print("PASS: valid website PDF parsing, existing customer match and POS draft autofill; no order/payment saved")
     cashier_ctx, cashier_tab = role_session("ci-cashier")
+    assert cashier_tab.goto(BASE + "/dashboard").status == 200
+    actions=cashier_tab.locator("[data-daily-actions]")
+    expect(actions).to_be_visible()
+    for key,href in (("new-order","/pos"),("find-order","/orders"),("payment","/payments"),("cash-register","/cash-register"),("new-customer","/customers/create")):
+        action=actions.locator(f'[data-daily-action="{key}"]')
+        expect(action).to_be_visible()
+        # Payment route is checked against its actual endpoint below.
+        if key!="payment": expect(action).to_have_attribute("href",href)
+    expect(actions.locator('[data-daily-action="payment"]')).to_have_attribute("href","/payments")
+    overview=cashier_tab.locator("[data-dashboard-orders]")
+    if overview.count(): assert actions.bounding_box()["y"]<overview.bounding_box()["y"]
+    nav=cashier_tab.locator(".fresh-app-sidebar")
+    expect(nav.locator('[data-nav-group="cashier-more"]')).not_to_have_attribute("open","")
+    expect(nav.locator('[data-module="sales-catalogue"]')).not_to_be_visible()
+    nav.locator('[data-nav-group="cashier-more"] summary').click()
+    expect(nav.locator('[data-module="sales-catalogue"]')).to_be_visible()
+    for module in ("products","measurement-master","staff","shop"):
+        expect(nav.locator(f'[data-module="{module}"]')).to_have_count(0)
+    actions.locator('[data-daily-action="new-order"]').click()
+    expect(cashier_tab).to_have_url(BASE+"/pos")
+    print("PASS: SIMPLE-01 Cashier daily actions first, direct routes and existing restricted navigation")
     assert cashier_tab.goto(BASE + "/pos").status == 200
     expect(cashier_tab.locator("#order-channel")).to_have_value("")
     expect(cashier_tab.locator("#new-pos-customer")).to_be_disabled()
@@ -968,6 +989,9 @@ with sync_playwright() as pw:
     tailor_ctx, tailor_tab = role_session("ci-tailor-edited")
     assert tailor_tab.goto(BASE + "/dashboard").status == 200
     expect(tailor_tab.locator("[data-dashboard-tailor]")).to_be_visible()
+    expect(tailor_tab.locator("[data-daily-actions]")).to_have_count(0)
+    expect(tailor_tab.locator("[data-my-jobs-link]")).to_be_visible()
+    print("PASS: SIMPLE-01 Tailor work-first dashboard, no cashier actions")
     for key in ("new-jobs", "assigned", "qc", "tailor-received", "tailor-in-progress", "tailor-urgent", "tailor-overdue", "tailor-due-today", "tailor-rework"):
         expect(tailor_tab.locator(f'[data-kpi="{key}"]')).to_be_visible()
     expect(tailor_tab.locator("[data-dashboard-orders]")).to_have_count(0)

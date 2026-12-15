@@ -1921,3 +1921,11 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 .fresh-kpi-link:hover {border-color:var(--atelier-primary);text-decoration:none;}
 .fresh-kpi-link:focus-visible {outline:2px solid var(--atelier-primary);outline-offset:2px;}
 .fresh-kpi-link>small {text-decoration:underline;text-underline-offset:2px;}
+
+/* SIMPLE-01: task-first dashboard. Keep the same routes and role permissions. */
+.fresh-cashier-actions .fresh-module-card{min-height:128px;justify-content:center;gap:8px;padding:16px;}
+.fresh-cashier-actions .fresh-module-card strong{font-size:1.2rem;}
+.fresh-cashier-actions .fresh-module-icon{font-size:32px;}
+.fresh-cashier-actions .fresh-module-card:focus-visible,.fresh-my-work:focus-visible{outline:3px solid var(--atelier-primary);outline-offset:3px;}
+.fresh-my-work{min-height:48px;display:inline-flex;align-items:center;gap:8px;justify-content:center;}
+@media(max-width:575.98px){.fresh-cashier-actions{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;}.fresh-cashier-actions .fresh-module-card{padding:12px;min-height:120px;}.fresh-cashier-actions .fresh-module-card strong{font-size:1.05rem;}.fresh-my-work{width:100%;}}
