@@ -90,7 +90,9 @@ localization.RequestCultureProviders.Add(new CookieRequestCultureProvider());
 
 app.UseRequestLocalization(localization);
 app.UseHttpsRedirection();
-app.UseWhen(context =>
+// Select compression inside the single request pipeline, without a route or
+// environment branch. The framework middleware retains normal negotiation.
+static bool CompressResponse(HttpContext context)
 {
     if (!HttpMethods.IsGet(context.Request.Method)) return false;
     var path = context.Request.Path;
@@ -103,7 +105,13 @@ app.UseWhen(context =>
            (path == "/pos/booking-products" && (context.Request.Query.Count == 0 ||
              (context.Request.Query.Count == 1 && context.Request.Query.TryGetValue("search", out var search) &&
               search.Count == 1 && string.IsNullOrEmpty(search[0]))));
-}, branch => branch.UseResponseCompression());
+}
+app.Use(next =>
+{
+    var compression = new Microsoft.AspNetCore.ResponseCompression.ResponseCompressionMiddleware(
+        next, app.Services.GetRequiredService<Microsoft.AspNetCore.ResponseCompression.IResponseCompressionProvider>());
+    return context => CompressResponse(context) ? compression.Invoke(context) : next(context);
+});
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = context =>
