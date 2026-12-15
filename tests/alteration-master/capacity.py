@@ -167,7 +167,11 @@ with sync_playwright() as pw:
     expect(page.locator("#add-line")).to_be_enabled()
     page.locator("#add-line").click()
     expect(page.locator("#cart-lines tr")).to_have_count(1)
-    expect(page.locator("#pos-tailoring")).to_be_disabled()
+    expect(page.locator("#pos-tailoring")).to_be_enabled()
+    page.locator("#pos-tailoring").click()
+    expect(page.locator("[data-product-id]").first).to_be_visible(timeout=15000)
+    expect(page.locator("#cart-lines tr")).to_have_count(1)
+    # Edit an alteration while the tailoring catalogue is selected.
     page.locator("#cart-lines").get_by_role("button",name="Edit",exact=True).click()
     expect(page.locator("#alt-current-0")).to_have_value("60")
     expect(page.locator("#alt-target-0")).to_have_value("57")
