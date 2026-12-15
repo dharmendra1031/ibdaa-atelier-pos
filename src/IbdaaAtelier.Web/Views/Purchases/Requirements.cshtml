@@ -1,24 +1,31 @@
 @model IbdaaAtelier.Web.Data.Fresh.FreshMaterialRequirementsPage
 @using System.Globalization
+@using System.Text.Json
 @{
  var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
  string T(string en,string arabic)=>ar?arabic:en;
- string Q(decimal q)=>q.ToString("0.###",CultureInfo.InvariantCulture);
  ViewData["Title"]=T("Material requirements","متطلبات المواد");
+ var json=JsonSerializer.Serialize(new {rows=Model.Rows,materials=Model.Materials},new JsonSerializerOptions(JsonSerializerDefaults.Web));
 }
 <section class="card p-3">
  <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"] — @Model.ProductName</h1><a asp-controller="Products" asp-action="Edit" asp-route-id="@Model.ProductId" class="btn btn-outline-secondary">@T("Product","المنتج")</a></div>
- <p class="text-secondary">@T("Enter standard quantities per garment in the material base unit. Booking copies these estimates into the job card. Actual usage can differ, and customer-owned fabric is not deducted. Existing orders do not change.","أدخل الكميات القياسية لكل قطعة بوحدة المادة الأساسية. ينسخ الحجز التقديرات إلى بطاقة العمل. قد يختلف الاستهلاك الفعلي ولا يخصم قماش العميل. لا تتغير الطلبات السابقة.")</p>
+ <p class="text-secondary">@T("Set standard quantities for one garment. Existing orders are unchanged. Actual usage is recorded separately.","حدد الكميات القياسية لكل قطعة. لا تتغير الطلبات السابقة. يسجل الاستهلاك الفعلي بشكل منفصل.")</p>
  @if(TempData["RequirementError"] is string error){<p role="alert" class="text-danger">@error</p>}
  @if(TempData["RequirementSuccess"] is string success){<p role="status" class="text-success">@success</p>}
- <form method="post" asp-action="Requirements" asp-antiforgery="true" class="row g-3 align-items-end" data-requirement-form>
- <input type="hidden" name="product" value="@Model.ProductId"/><input type="hidden" name="version" value="@Model.Version"/>
- <div class="col-md-6"><label for="requirement-material" class="form-label">@T("Material","المادة")</label><select id="requirement-material" name="material" required class="form-select"><option value="">@T("Select material","اختر المادة")</option>@foreach(var x in Model.Materials){<option value="@x.Id">@x.Name — @x.UnitCode</option>}</select></div>
- <div class="col-md-3"><label for="requirement-quantity" class="form-label">@T("Quantity per garment","الكمية لكل قطعة")</label><input id="requirement-quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" required class="form-control"/></div>
- <div class="col-md-3"><button type="submit" class="btn btn-primary">@T("Save requirement","حفظ المتطلب")</button></div></form>
- <p class="small text-secondary mt-2">@T("Select an existing material and save to update its standard quantity.","اختر مادة موجودة واحفظ لتحديث كميتها القياسية.")</p>
- <div class="table-responsive"><table class="table table-hover"><thead><tr><th>@T("Material","المادة")</th><th>@T("Quantity per garment","الكمية لكل قطعة")</th><th>@T("Action","الإجراء")</th></tr></thead><tbody>
- @foreach(var x in Model.Rows){<tr data-requirement-row="@x.MaterialId"><td>@x.Name</td><td dir="ltr">@Q(x.Quantity) @x.Unit</td><td><form method="post" asp-action="Requirements" asp-antiforgery="true"><input type="hidden" name="product" value="@Model.ProductId"/><input type="hidden" name="version" value="@Model.Version"/><input type="hidden" name="material" value="@x.MaterialId"/><input type="hidden" name="quantity" value="0"/><button class="btn btn-outline-danger btn-sm" type="submit">@T("Remove","إزالة")</button></form></td></tr>}
- </tbody></table></div>
- @if(Model.Rows.Count==0){<p>@T("No standard materials configured.","لا توجد مواد قياسية محددة.")</p>}
+ <form method="post" asp-action="Requirements" asp-antiforgery="true" data-requirement-form data-ar="@(ar?"1":"0")">
+  <input type="hidden" name="product" value="@Model.ProductId"/><input type="hidden" name="version" value="@Model.Version"/>
+  <input type="hidden" name="payload" data-requirement-payload/>
+  <script type="application/json" data-requirement-state>@Html.Raw(json)</script>
+  <div class="row g-2 align-items-end mb-3">
+   <div class="col-md-5"><label class="form-label" for="material-search">@T("Search material","بحث عن مادة")</label><input id="material-search" type="search" class="form-control" autocomplete="off" placeholder="@T("Name or code","الاسم أو الرمز")"/></div>
+   <div class="col-md-5"><label class="form-label" for="requirement-material">@T("Material","المادة")</label><select id="requirement-material" class="form-select"></select></div>
+   <div class="col-md-2"><button type="button" class="btn btn-outline-primary w-100" data-requirement-add>@T("+ Add","+ إضافة")</button></div>
+  </div>
+  <div class="table-responsive"><table class="table align-middle"><thead><tr><th>@T("Material","المادة")</th><th>@T("Quantity per garment","الكمية لكل قطعة")</th><th>@T("Unit","الوحدة")</th><th>@T("Action","الإجراء")</th></tr></thead><tbody data-requirement-rows></tbody></table></div>
+  <p data-requirement-empty class="text-secondary" hidden>@T("No standard materials configured. An empty mapping is allowed.","لا توجد مواد قياسية محددة. يسمح بقائمة فارغة.")</p>
+  <p data-requirement-error role="alert" class="text-danger" hidden></p>
+  <button type="submit" class="btn btn-primary" data-requirement-save disabled>@T("Save materials","حفظ المواد")</button>
+  <noscript>@T("JavaScript is required to edit the material list.","يلزم تشغيل جافاسكربت لتعديل قائمة المواد.")</noscript>
+ </form>
 </section>
+@section Scripts {<script src="~/js/material-requirements.js" asp-append-version="true" defer></script>}

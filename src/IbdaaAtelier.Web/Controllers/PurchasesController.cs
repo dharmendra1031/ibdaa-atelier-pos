@@ -77,18 +77,28 @@ public sealed class PurchasesController(FreshPurchaseService purchases):Controll
         catch(UnauthorizedAccessException){return StatusCode(403);}catch(KeyNotFoundException){return NotFound();}catch(ArgumentException){return BadRequest();}
     }
     [HttpPost("/products/material-requirements"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> Requirements(int product,string version,int material,string quantity,CancellationToken ct)
+    public async Task<IActionResult> Requirements(int product,string version,int material,string? quantity,CancellationToken ct,string? payload=null)
     {
         try
         {
             var actor=Actor();
-            if(!ModelState.IsValid||!decimal.TryParse(quantity,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var q))throw new ArgumentException();
-            await purchases.SaveRequirementAsync(actor,product,version,material,q,ct);
-            TempData["RequirementSuccess"]=T("Material requirement saved.","تم حفظ متطلبات المواد.");
+            if(!ModelState.IsValid)throw new ArgumentException();
+            if(payload is not null)
+            {
+                if(payload.Length>32768)throw new ArgumentException();
+                var rows=JsonSerializer.Deserialize<FreshMaterialRequirementInput[]>(payload,new JsonSerializerOptions(JsonSerializerDefaults.Web){UnmappedMemberHandling=System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow})??throw new ArgumentException();
+                await purchases.SaveRequirementsAsync(actor,product,version,rows,ct);
+            }
+            else
+            {
+                if(!decimal.TryParse(quantity,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var q))throw new ArgumentException();
+                await purchases.SaveRequirementAsync(actor,product,version,material,q,ct);
+            }
+            TempData["RequirementSuccess"]=T("Material requirements saved.","تم حفظ متطلبات المواد.");
         }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshPurchaseConflictException){TempData["RequirementError"]=T("Product changed. Reload and review.","تم تغيير المنتج. أعد التحميل والتحقق.");}
-        catch(ArgumentException){TempData["RequirementError"]=T("Check material and quantity precision.","تحقق من المادة ودقة الكمية.");}
+        catch(Exception ex) when(ex is ArgumentException or JsonException){TempData["RequirementError"]=T("Check materials, duplicates and quantity precision.","تحقق من المواد والتكرار ودقة الكمية.");}
         return RedirectToAction(nameof(Requirements),new{product});
     }
     private FreshAuthIdentity UsageActor()=>FreshHttpSession.Read(User) is {} actor&&FreshPurchaseService.CanRecordUsage(actor)?actor:throw new UnauthorizedAccessException();

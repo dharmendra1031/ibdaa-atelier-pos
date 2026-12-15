@@ -441,6 +441,23 @@ await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveRequirementAsyn
 await Reject<UnauthorizedAccessException>(()=>purchaseSvc.RequirementsAsync(actor with {Role=FreshRole.Admin},id,ct),"Material requirement maintenance owner only");
 await Reject<KeyNotFoundException>(()=>purchaseSvc.RequirementsAsync(actor,legacyId,ct),"Ready-made has no tailoring material requirements");
 Check((await purchaseSvc.RequirementsAsync(actor,id,ct)).Rows.Single().Quantity==3.5m,"Product standard material quantity saved");
+// MAT-01: bulk replacement reuses the original mapping rules in a single transaction.
+var mappingButtons=await matSvc.SaveAsync(actor,new FreshMaterialForm{Name="CI mapping buttons",CategoryId=matCatId,BaseUnitId=matPieceId},ct);
+var bulkVersion=(await purchaseSvc.RequirementsAsync(actor,id,ct)).Version;
+await purchaseSvc.SaveRequirementsAsync(actor,id,bulkVersion,[new(matId,3.5m),new(mappingButtons,10m)],ct);
+var bulkPage=await purchaseSvc.RequirementsAsync(actor,id,ct);
+Check(bulkPage.Rows.Count==2&&bulkPage.Rows.Single(x=>x.MaterialId==mappingButtons).Quantity==10m,"MAT-01 multiple standard materials saved together");
+await Reject<FreshPurchaseConflictException>(()=>purchaseSvc.SaveRequirementsAsync(actor,id,bulkVersion,[new(matId,4m)],ct),"MAT-01 stale bulk save rejected");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveRequirementsAsync(actor,id,bulkPage.Version,[new(matId,4m),new(mappingButtons,1.5m)],ct),"MAT-01 invalid whole-unit quantity rejects entire bulk save");
+var afterInvalidBulk=await purchaseSvc.RequirementsAsync(actor,id,ct);
+Check(afterInvalidBulk.Version==bulkPage.Version&&afterInvalidBulk.Rows.Single(x=>x.MaterialId==matId).Quantity==3.5m,"MAT-01 failed batch rolls back prior changes and version");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveRequirementsAsync(actor,id,bulkPage.Version,[new(matId,3m),new(matId,4m)],ct),"MAT-01 duplicate material rejected");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.SaveRequirementsAsync(cashier,id,bulkPage.Version,[],ct),"MAT-01 cashier cannot change product mapping");
+await purchaseSvc.SaveRequirementsAsync(actor,id,bulkPage.Version,[],ct);
+var emptyMapping=await purchaseSvc.RequirementsAsync(actor,id,ct);
+Check(emptyMapping.Rows.Count==0,"MAT-01 empty optional mapping removes previous rows");
+await purchaseSvc.SaveRequirementsAsync(actor,id,emptyMapping.Version,[new(matId,3.5m)],ct);
+Check((await purchaseSvc.RequirementsAsync(actor,id,ct)).Rows.Single().Quantity==3.5m,"MAT-01 mapping restored for booking snapshot regression");
 var bookingKey=Guid.NewGuid();
 var deliveryQuote=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,preview:true);
 var booking=await pos.BookWalkInAsync(actor,bookingKey,bookingCustomer,cartJson,ct,confirmedQuote:deliveryQuote.Quote);

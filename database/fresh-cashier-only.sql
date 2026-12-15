@@ -2229,6 +2229,35 @@ END;';
  DENY SELECT, INSERT, UPDATE, DELETE ON dbo.OrderMaterialRequirements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshProductMaterialRequirements TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshSaveProductMaterialRequirement TO ibdaa_runtime_guard;
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshSaveProductMaterialRequirements @actor int,@version int,@product int,@expected binary(8),@rows nvarchar(max) AS
+BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role=1 AND IsActive=1 AND (PermissionMask&393216)=393216 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Material requirement access required'',1;
+ IF @product IS NULL OR @product<=0 OR @expected IS NULL OR @rows IS NULL OR DATALENGTH(@rows)>65536 OR ISJSON(@rows)<>1 OR LEFT(@rows,1)<>''['' THROW 53962,''Invalid material requirements'',1;
+ IF (SELECT COUNT(*) FROM OPENJSON(@rows))>200 OR EXISTS(SELECT 1 FROM OPENJSON(@rows) j WHERE j.[type]<>5 OR TRY_CONVERT(int,JSON_VALUE(j.value,''$.materialId'')) IS NULL OR TRY_CONVERT(int,JSON_VALUE(j.value,''$.materialId''))<=0 OR TRY_CONVERT(decimal(18,3),JSON_VALUE(j.value,''$.quantity'')) IS NULL OR TRY_CONVERT(decimal(38,10),JSON_VALUE(j.value,''$.quantity'')) IS NULL OR TRY_CONVERT(decimal(38,10),JSON_VALUE(j.value,''$.quantity''))<>TRY_CONVERT(decimal(18,3),JSON_VALUE(j.value,''$.quantity'')) OR TRY_CONVERT(decimal(18,3),JSON_VALUE(j.value,''$.quantity''))<=0 OR TRY_CONVERT(decimal(18,3),JSON_VALUE(j.value,''$.quantity''))>1000000) THROW 53962,''Invalid material requirements'',1;
+ IF EXISTS(SELECT 1 FROM OPENJSON(@rows) j GROUP BY TRY_CONVERT(int,JSON_VALUE(j.value,''$.materialId'')) HAVING COUNT(*)>1) THROW 53962,''Duplicate material requirements'',1;
+ DECLARE @actual binary(8),@material int,@quantity decimal(18,3);
+ SELECT @actual=RowVersion FROM dbo.Products WITH(UPDLOCK,HOLDLOCK) WHERE ProductId=@product AND ProductType IN(2,3);
+ IF @actual IS NULL THROW 53964,''Tailoring or alteration product required'',1;
+ IF @actual<>@expected THROW 53963,''Product changed'',1;
+ DECLARE @desired TABLE(MaterialId int PRIMARY KEY,Quantity decimal(18,3) NOT NULL);
+ INSERT @desired SELECT CONVERT(int,JSON_VALUE(j.value,''$.materialId'')),CONVERT(decimal(18,3),JSON_VALUE(j.value,''$.quantity'')) FROM OPENJSON(@rows) j;
+ -- Reuse the existing authorization, precision, concurrency and audit rules.
+ -- All changes share the caller transaction and the locked product version.
+ DECLARE @changes TABLE(MaterialId int PRIMARY KEY,Quantity decimal(18,3) NOT NULL);
+ INSERT @changes SELECT MaterialId,Quantity FROM @desired;
+ INSERT @changes SELECT r.MaterialId,0 FROM dbo.ProductMaterialRequirements r WITH(HOLDLOCK) WHERE r.ProductId=@product AND NOT EXISTS(SELECT 1 FROM @desired d WHERE d.MaterialId=r.MaterialId);
+ DECLARE material_rows CURSOR LOCAL FAST_FORWARD FOR SELECT MaterialId,Quantity FROM @changes ORDER BY MaterialId;
+ OPEN material_rows;FETCH NEXT FROM material_rows INTO @material,@quantity;
+ WHILE @@FETCH_STATUS=0
+ BEGIN
+   EXEC dbo.FreshSaveProductMaterialRequirement @actor,@version,@product,@actual,@material,@quantity;
+   SELECT @actual=RowVersion FROM dbo.Products WHERE ProductId=@product;
+   FETCH NEXT FROM material_rows INTO @material,@quantity;
+ END;
+ CLOSE material_rows;DEALLOCATE material_rows;
+END;';
+ GRANT EXECUTE ON dbo.FreshSaveProductMaterialRequirements TO ibdaa_runtime_guard;
  IF OBJECT_ID(N'dbo.SupplierPayments',N'U') IS NULL
  BEGIN
  CREATE TABLE dbo.SupplierPayments(
