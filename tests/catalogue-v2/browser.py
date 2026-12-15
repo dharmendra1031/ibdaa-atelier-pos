@@ -61,6 +61,36 @@ with sync_playwright() as pw:
     expect(page).to_have_url(BASE + "/dashboard", timeout=15000)
     expect(page.locator("dialog[open]")).to_have_count(0)
     print("PASS: native login inline error and direct dashboard without extra popup")
+    # Verify explicit negotiation on HTTPS; the test client decodes responses.
+    import gzip
+    import ssl
+    from urllib.request import Request, urlopen
+    raw_tls=ssl._create_unverified_context() # disposable localhost certificate only
+    script_url=BASE+"/js/fresh-booking.js"
+    def fetch_script(encoding):
+        with urlopen(Request(script_url,headers={"Accept-Encoding":encoding}),context=raw_tls,timeout=15) as response:
+            return response.headers,response.read()
+    identity_headers,identity_script=fetch_script("identity")
+    gzip_headers,gzip_script=fetch_script("gzip")
+    assert not identity_headers.get("Content-Encoding")
+    assert gzip_headers.get("Content-Encoding")=="gzip"
+    assert "accept-encoding" in gzip_headers.get("Vary","").lower()
+    assert gzip.decompress(gzip_script)==identity_script
+    assert len(gzip_script)<len(identity_script)
+    print(f"POS SCRIPT COMPRESSION: identity_bytes={len(identity_script)} gzip_bytes={len(gzip_script)}")
+    for catalogue_path in ("/pos/booking-categories","/pos/booking-products?search="):
+        plain=ctx.request.get(BASE+catalogue_path,headers={"Accept-Encoding":"identity"})
+        compressed=ctx.request.get(BASE+catalogue_path,headers={"Accept-Encoding":"gzip"})
+        assert plain.status==compressed.status==200
+        assert not plain.headers.get("content-encoding")
+        assert compressed.headers.get("content-encoding")=="gzip"
+        assert "accept-encoding" in compressed.headers.get("vary","").lower()
+        assert "no-store" in compressed.headers.get("cache-control","")
+        assert plain.json()==compressed.json()
+    for uncompressed_path in ("/pos","/login","/pos/booking-customers?search=55501235&channel=1","/pos/booking-products?search=CI-TAILOR-SIMPLE"):
+        uncompressed=ctx.request.get(BASE+uncompressed_path,headers={"Accept-Encoding":"gzip, br"})
+        assert not uncompressed.headers.get("content-encoding"),uncompressed_path
+    print("PASS: scoped HTTPS compression, unchanged catalogue JSON, no compression on sensitive or filtered responses")
     desktop_nav=page.locator(".fresh-app-sidebar [data-fresh-navigation]")
     expect(desktop_nav.locator('a[data-module="alteration-booking"]')).to_have_count(0)
     for module in ("pos","orders","payments","production"):

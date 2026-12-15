@@ -10,6 +10,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllersWithViews(options => options.Filters.Add<AtelierFormResultFilter>());
 builder.Services.AddScoped<ProductImageFiles>();
+// Compression is opt-in below for public scripts/styles and the initial
+// catalogue JSON only. Never compress login, customer or financial responses.
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.MimeTypes = new[] { "application/javascript", "text/javascript", "text/css", "application/json" };
+});
 
 // Package-relative image storage survives extracting the application to a new folder.
 var imageDirectory = builder.Configuration["FreshAuth:ImageDirectory"];
@@ -83,6 +90,20 @@ localization.RequestCultureProviders.Add(new CookieRequestCultureProvider());
 
 app.UseRequestLocalization(localization);
 app.UseHttpsRedirection();
+app.UseWhen(context =>
+{
+    if (!HttpMethods.IsGet(context.Request.Method)) return false;
+    var path = context.Request.Path;
+    if ((path.StartsWithSegments("/js") && string.Equals(Path.GetExtension(path.Value), ".js", StringComparison.OrdinalIgnoreCase)) ||
+        (path.StartsWithSegments("/css") && string.Equals(Path.GetExtension(path.Value), ".css", StringComparison.OrdinalIgnoreCase)))
+        return true;
+    // No user-controlled search text or customer-specific data in the
+    // compressed catalogue response. Existing authentication and no-store remain.
+    return (path == "/pos/booking-categories" && context.Request.Query.Count == 0) ||
+           (path == "/pos/booking-products" && (context.Request.Query.Count == 0 ||
+             (context.Request.Query.Count == 1 && context.Request.Query.TryGetValue("search", out var search) &&
+              search.Count == 1 && string.IsNullOrEmpty(search[0]))));
+}, branch => branch.UseResponseCompression());
 app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = context =>
