@@ -448,6 +448,47 @@ with sync_playwright() as pw:
     expect(page.get_by_role("row").filter(has_text="CI-RETIRED-ALTER")).to_have_count(0)
     goto("/products?search=CI-TAILOR-SIMPLE")
     page.get_by_role("row").filter(has_text="CI-TAILOR-SIMPLE").get_by_role("link",name="Edit",exact=True).click()
+    # MAT-01A: exercise the real owner form, including a mobile edit and one bulk save.
+    product_edit_url=page.url
+    page.get_by_role("link",name="Material requirements",exact=True).click()
+    import json
+    mapping_path=page.url.removeprefix(BASE)
+    state=json.loads(page.locator("[data-requirement-state]").text_content())
+    assert not state["rows"], "The simple tailoring fixture must start without standard materials."
+    fabric_ref=next(m for m in state["materials"] if m["name"]=="CI opening fabric")
+    buttons_ref=next(m for m in state["materials"] if m["name"]=="CI mapping buttons")
+    for material,quantity in ((fabric_ref,"3.5"),(buttons_ref,"10")):
+        page.locator("#material-search").fill(material["code"])
+        page.locator("#requirement-material").select_option(str(material["id"]))
+        page.locator("[data-requirement-add]").click()
+        row=page.locator(f'[data-requirement-row="{material["id"]}"]')
+        expect(row).to_contain_text(material["unitCode"])
+        row.locator("input").fill(quantity)
+    expect(page.locator("[data-requirement-row]")).to_have_count(2)
+    original_viewport=page.viewport_size
+    page.set_viewport_size({"width":390,"height":844})
+    expect(page.locator("[data-requirement-save]")).to_be_enabled()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-requirement-save]").click()
+    expect(page.get_by_role("status").filter(has_text="Material requirements saved.")).to_be_visible()
+    persisted=json.loads(page.locator("[data-requirement-state]").text_content())["rows"]
+    assert {m["materialId"]:m["quantity"] for m in persisted}=={fabric_ref["id"]:3.5,buttons_ref["id"]:10}
+    # Change a mapped value, remove the other material, and persist with one save.
+    page.locator(f'[data-requirement-row="{fabric_ref["id"]}"] input').fill("4")
+    page.locator(f'[data-requirement-row="{buttons_ref["id"]}"]').get_by_role("button",name="Remove").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-requirement-save]").click()
+    persisted=json.loads(page.locator("[data-requirement-state]").text_content())["rows"]
+    assert len(persisted)==1 and persisted[0]["materialId"]==fabric_ref["id"] and persisted[0]["quantity"]==4
+    # Restore the empty fixture before unrelated downstream booking tests.
+    page.locator("[data-requirement-row]").get_by_role("button",name="Remove").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        page.locator("[data-requirement-save]").click()
+    expect(page.locator("[data-requirement-empty]")).to_be_visible()
+    assert json.loads(page.locator("[data-requirement-state]").text_content())["rows"]==[]
+    page.set_viewport_size(original_viewport)
+    assert page.goto(product_edit_url,wait_until="domcontentloaded").status==200
+    print("PASS: MAT-01A owner browser search, unit, bulk save, edit, remove, empty mapping and mobile viewport")
     page.locator("#newCataloguePhotos").set_input_files({"name":"job-reference.png","mimeType":"image/png","buffer":PNG})
     save("/products")
     # Use separate authenticated browser sessions and real saved V2 data.
