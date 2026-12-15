@@ -1573,12 +1573,21 @@ with sync_playwright() as pw:
         material_input.fill(value)
         expect(material_input).to_have_value(value)
         cashier_tab.wait_for_timeout(400)
+    # The shared Kuwait numeric-input guard cancels negative beforeinput/paste
+    # when min=0. A real fill must retain the previous valid quantity.
+    material_input.fill("-1")
+    expect(material_input).to_have_value("3.000")
+    expect(cashier_tab.locator("#add-line")).to_be_enabled()
+    cashier_tab.wait_for_timeout(400)
+    # Exercise the independent draft guard as well, including a value injected
+    # without beforeinput (e.g. programmatic assignment). Do not weaken SQL checks.
     for value in ("-1","1.2345",""):
-        material_input.fill(value)
+        material_input.evaluate("(el, value) => { el.value = value; el.dispatchEvent(new Event('input', {bubbles:true})); }",value)
         expect(material_input).to_have_value(value)
         expect(mapped_row.locator("[data-material-total]")).to_have_text("—")
         expect(cashier_tab.locator("#add-line")).to_be_disabled()
         cashier_tab.wait_for_timeout(400)
+    print("PASS: MAT-03P shared negative input guard and independent invalid draft validation")
     cashier_tab.get_by_role("button",name="Reset to standard",exact=True).click()
     expect(material_input).to_have_value("4.000")
     expect(cashier_tab.locator("#add-line")).to_be_enabled()
