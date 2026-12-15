@@ -1529,10 +1529,12 @@ with sync_playwright() as pw:
     expect(cashier_tab.locator("#item-materials")).to_be_visible()
     mapped_row=cashier_tab.locator("[data-pos-material]").filter(has_text="CI fabric piece")
     expect(mapped_row).to_have_count(1)
-    expect(mapped_row.locator("[data-material-per-piece]")).to_have_text("3.500")
-    expect(mapped_row.locator("[data-material-total]")).to_have_text("3.500")
+    # The SQL acceptance deliberately changes the original 3.5 MTR BOM to 4
+    # after booking, so new POS lines must use 4 while existing jobs retain 3.5.
+    expect(mapped_row.locator("[data-material-per-piece]")).to_have_text("4.000")
+    expect(mapped_row.locator("[data-material-total]")).to_have_text("4.000")
     cashier_tab.locator("#line-qty").fill("2")
-    expect(mapped_row.locator("[data-material-total]")).to_have_text("7.000")
+    expect(mapped_row.locator("[data-material-total]")).to_have_text("8.000")
     cashier_tab.locator("#cancel-item").click()
     cashier_tab.locator("#product-search").fill("CI-READY")
     cashier_tab.locator(".fresh-product-tile").filter(has_text="CI-READY").click()
