@@ -11,22 +11,24 @@
 <section class="card p-3">
  <div class="d-flex justify-content-between flex-wrap gap-2"><h1 class="h3">@ViewData["Title"] — @Model.Invoice</h1><a asp-controller="JobCards" asp-action="Card" asp-route-id="@Model.Item" class="btn btn-outline-secondary">@T("Job card","بطاقة العمل")</a></div>
  <p>@Model.ProductName</p>
- <p class="text-secondary">@T("Take deducts stock. Return restores stock from the original issue. Waste is recorded against material already taken; no second deduction. Customer-owned material needs no shop stock entry.","الأخذ يخصم المخزون. الإرجاع يعيد المادة من الصرف الأصلي. يسجل الهدر على المادة المأخوذة دون خصم ثان. مواد العميل لا تخصم من مخزون المتجر.")</p>
+ <p class="small text-secondary">@T("Customer-owned material? No shop stock entry needed.","مواد العميل؟ لا تحتاج إلى حركة في مخزون المتجر.")</p>
  @if(TempData["UsageError"] is string error){<p role="alert" class="text-danger">@error</p>}
  @if(TempData["UsageSuccess"] is string success){<p role="status" class="text-success">@success</p>}
  @if(Model.Stage is >=2 and <=4 && Model.OrderStatus is >=1 and <=3 && (Model.Sources.Count>0||Model.Issues.Count>0)){
  <form method="post" asp-action="Usage" asp-antiforgery="true" data-material-usage>
  <input type="hidden" name="item" value="@Model.Item"/><input type="hidden" name="key" value="@Model.Key"/>
  <div class="row g-3">
- <div class="col-12"><label for="usage-movement" class="form-label">@T("Action","الإجراء")</label><select id="usage-movement" name="movement" class="form-select">
+ <div class="col-12"><div data-usage-fallback><label for="usage-movement" class="form-label">@T("Action","الإجراء")</label><select id="usage-movement" name="movement" class="form-select">
  @if(Model.Sources.Count>0){<option value="1">@T("Take material","أخذ مادة")</option>}
  @if(Model.Issues.Count>0){<option value="2">@T("Return material","إرجاع مادة")</option><option value="3">@T("Record waste","تسجيل الهدر")</option>}
  </select></div>
- <div class="col-12" data-source-field><label for="usage-source" class="form-label">@T("Material / receipt / piece","المادة / الإيصال / القطعة")</label><select id="usage-source" name="source" class="form-select"><option value="">@T("Select available material","اختر المادة المتاحة")</option>@foreach(var s in Model.Sources){<option value="@($"{s.Kind}:{s.Id}")" data-places="@s.DecimalPlaces" data-available="@Q(s.Available)">@s.Name — @(s.Kind==1?"REC-":"OPN-")@s.Id — @Q(s.Available) @s.Unit</option>}</select></div>
- <div class="col-12" data-issue-field hidden><label for="usage-issue" class="form-label">@T("Original material issue","صرف المادة الأصلي")</label><select id="usage-issue" name="issue" class="form-select" disabled><option value="">@T("Select issue","اختر الصرف")</option>@foreach(var s in Model.Issues){<option value="@s.Id" data-places="@s.DecimalPlaces" data-available="@Q(s.Remaining)">@s.Name — #@s.Id — @Q(s.Remaining) @s.Unit</option>}</select></div>
- <div class="col-6"><label for="usage-quantity" class="form-label">@T("Quantity","الكمية")</label><input id="usage-quantity" name="quantity" type="number" min="0.001" step="0.001" required class="form-control"/></div>
- <div class="col-12"><label for="usage-notes" class="form-label">@T("Notes / waste reason","ملاحظات / سبب الهدر")</label><input id="usage-notes" name="notes" maxlength="300" class="form-control"/></div>
- </div><button class="btn btn-primary mt-3" type="submit" data-save-usage>@T("Save material entry","حفظ حركة المواد")</button>
+ <div data-usage-actions hidden role="group" aria-label="@T("Choose material action","اختر حركة المواد")" class="fresh-usage-actions"></div>
+ <p class="small text-secondary mt-2 mb-0" data-usage-guidance role="status"></p></div>
+ <div class="col-12" data-source-field><label for="usage-source" class="form-label">@T("Choose material / stock piece","اختر المادة / قطعة المخزون")</label><select id="usage-source" name="source" class="form-select"><option value="">@T("Select available material","اختر المادة المتاحة")</option>@foreach(var s in Model.Sources){<option value="@($"{s.Kind}:{s.Id}")" data-places="@s.DecimalPlaces" data-unit="@s.Unit" data-available="@Q(s.Available)">@s.Name — @(s.Kind==1?"REC-":"OPN-")@s.Id — @Q(s.Available) @s.Unit</option>}</select></div>
+ <div class="col-12" data-issue-field hidden><label for="usage-issue" class="form-label">@T("Choose material already taken","اختر المادة المأخوذة سابقاً")</label><select id="usage-issue" name="issue" class="form-select" disabled><option value="">@T("Select previously taken material","اختر المادة المأخوذة")</option>@foreach(var s in Model.Issues){<option value="@s.Id" data-places="@s.DecimalPlaces" data-unit="@s.Unit" data-available="@Q(s.Remaining)">@s.Name — #@s.Id — @Q(s.Remaining) @s.Unit</option>}</select></div>
+ <div class="col-12"><label for="usage-quantity" class="form-label">@T("Quantity","الكمية") <strong data-usage-unit dir="auto"></strong></label><input id="usage-quantity" name="quantity" dir="ltr" inputmode="decimal" type="number" min="0.001" step="0.001" required class="form-control fresh-usage-quantity" aria-describedby="usage-available"/><p id="usage-available" class="small text-secondary mt-1 mb-0" role="status"></p></div>
+ <div class="col-12"><label for="usage-notes" class="form-label" data-usage-notes-label>@T("Notes / waste reason","ملاحظات / سبب الهدر")</label><input id="usage-notes" name="notes" maxlength="300" class="form-control"/></div>
+ </div><button class="btn btn-success mt-3 w-100 fresh-usage-save" type="submit" data-save-usage>@T("Save material entry","حفظ حركة المواد")</button>
  </form>
  }else{<p>@T("No material entry available for this job stage or stock.","لا توجد حركة مواد متاحة لهذه المرحلة أو المخزون.")</p>}
  <h2 class="h5 mt-4">@T("Usage history","سجل الاستهلاك")</h2>

@@ -1963,3 +1963,10 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 .fresh-tailor-work-card [data-job-measurements] input[type=number]{min-height:44px;font-size:1.1rem;}
 .fresh-job-open-action{min-height:44px;}
 @media(max-width:575.98px){.fresh-job-identity{grid-template-columns:minmax(0,104px) minmax(0,1fr);gap:10px;}.fresh-tailor-work-card .fresh-job-product strong{font-size:1.05rem;}.fresh-tailor-work-card .fresh-job-due{font-size:1rem;}.fresh-job-reference img{max-height:128px!important;}.fresh-tailor-work-card [data-job-next-step]{padding:12px!important;}.fresh-tailor-work-card [data-job-measurements] td.fw-semibold{font-size:1.05rem;}}
+
+/* SIMPLE-05: one visible set of material actions, retaining the original submitted fields. */
+.fresh-usage-actions:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+.fresh-usage-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:76px;white-space:normal;padding:8px;}
+.fresh-usage-action-icon{font-size:1.6rem;line-height:1;}
+.fresh-usage-quantity{font-size:1.3rem;min-height:48px;font-weight:600;}
+.fresh-usage-save{min-height:48px;font-weight:700;}
