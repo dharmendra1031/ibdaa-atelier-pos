@@ -5,8 +5,10 @@
 }
 <section class="card p-3">
 <h1 class="h3">@ViewData["Title"]</h1>
+<partial name="_SettingsNavigation" />
 @if(!payments){
-<h2 id="shop-profile" class="h5 mt-4">@T("Shop profile","بيانات المتجر")</h2>
+<div class="border rounded p-3 mt-3" data-settings-section="profile">
+<h2 id="shop-profile" class="h5">@T("Shop profile","بيانات المتجر")</h2>
 <p class="small">@T("Currency: KWD · Time zone: Kuwait (UTC+3)","العملة: KWD · توقيت الكويت (UTC+3)")</p>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="store">
 <input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="operation" value="1"/>
@@ -14,18 +16,9 @@
 <button class="btn btn-primary">@(ar?"حفظ":"Save")</button>
 </form>
 <p class="small mt-2">@(ar?"تغيير رمز المتجر لا يغير الفواتير السابقة.":"Store code is shop metadata; existing invoices and numbering remain unchanged.")</p>
-<h2 class="h5 mt-4">@T("POS Settings","إعدادات نقطة البيع")</h2>
-<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="walk-in">
-<input type="hidden" name="operation" value="10"/><input type="hidden" name="expected" value="@Model.Version"/>
-<label for="allow-walk-in" class="form-label">@T("Allow Walk-in Customer","السماح بالعميل العابر")</label>
-<select id="allow-walk-in" name="allowWalkInCustomer" class="form-select" required>
-<option value="true" selected="@Model.AllowWalkInCustomer">@T("Yes","نعم")</option>
-<option value="false" selected="@(!Model.AllowWalkInCustomer)">@T("No","لا")</option>
-</select>
-<p class="small text-secondary mt-1">@T("Shop pickup and full payment without registration.","استلام من المحل ودفع كامل دون تسجيل.")</p>
-<button class="btn btn-primary">@T("Save POS settings","حفظ إعدادات نقطة البيع")</button>
-</form>
-<h3 class="h6 mt-4">@(ar?"بيانات المتجر وإيصال العميل":"Business details and customer receipt")</h3>
+</div>
+<div class="border rounded p-3 mt-3" data-settings-section="receipt">
+<h2 id="receipt-details" class="h5">@(ar?"بيانات المتجر وإيصال العميل":"Business details and customer receipt")</h2>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="receipt">
 <input type="hidden" name="operation" value="5"/><input type="hidden" name="expected" value="@Model.Version"/>
 <div class="row g-3">
@@ -41,8 +34,23 @@
 <button class="btn btn-primary mt-2">@(ar?"حفظ بيانات الإيصال":"Save receipt details")</button>
 <p class="small text-secondary mt-2">@(ar?"تستخدم الطباعة بيانات المتجر الحالية دون تغيير مبالغ الطلبات السابقة.":"Prints use current shop details; historical order amounts remain unchanged.")</p>
 </form>
+</div>
+<div class="border rounded p-3 mt-3" data-settings-section="pos">
+<h2 id="pos-settings" class="h5">@T("POS Settings","إعدادات نقطة البيع")</h2>
+<form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="walk-in">
+<input type="hidden" name="operation" value="10"/><input type="hidden" name="expected" value="@Model.Version"/>
+<label for="allow-walk-in" class="form-label">@T("Allow Walk-in Customer","السماح بالعميل العابر")</label>
+<select id="allow-walk-in" name="allowWalkInCustomer" class="form-select" required>
+<option value="true" selected="@Model.AllowWalkInCustomer">@T("Yes","نعم")</option>
+<option value="false" selected="@(!Model.AllowWalkInCustomer)">@T("No","لا")</option>
+</select>
+<p class="small text-secondary mt-1">@T("Shop pickup and full payment without registration.","استلام من المحل ودفع كامل دون تسجيل.")</p>
+<button class="btn btn-primary">@T("Save POS settings","حفظ إعدادات نقطة البيع")</button>
+</form>
+</div>
 }else{
-<h2 class="h5 mt-4">@T("Payment methods","طرق الدفع")</h2>
+<div class="border rounded p-3 mt-3" data-settings-section="payments">
+<h2 id="payment-methods" class="h5">@T("Payment methods","طرق الدفع")</h2>
 <p class="small">@T("Only enabled methods are available for new payments at POS and balance collection.","تظهر طرق الدفع المفعلة فقط عند تسجيل دفعات جديدة.")</p>
 <form method="post" asp-action="SaveShopSetup" asp-antiforgery="true" data-setup="payment-methods">
 <input type="hidden" name="operation" value="6"/><input type="hidden" name="expected" value="@Model.Version"/><input type="hidden" name="paymentMethodsSubmitted" value="true"/>
@@ -52,6 +60,6 @@ var label=IbdaaAtelier.Web.Data.Fresh.FreshReceipt.Method(method).Split(" / ");
 }
 <button class="btn btn-primary mt-2">@T("Save payment methods","حفظ طرق الدفع")</button>
 </form>
-<p class="small"><a asp-action="ShopProfile">@T("Business and receipt details","بيانات المتجر والإيصال")</a></p>
+</div>
 }
 </section>

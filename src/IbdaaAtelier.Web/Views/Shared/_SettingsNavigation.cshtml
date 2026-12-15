@@ -1,0 +1,16 @@
+@using System.Globalization
+@{
+    var ar=CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    var delivery=ViewContext.RouteData.Values["action"]?.ToString()=="DeliverySettings";
+    var payments=Context.Request.Query["section"]=="payments";
+}
+<nav class="d-flex flex-wrap gap-2 mb-3" data-settings-navigation aria-label="@T("Settings sections","أقسام الإعدادات")">
+<a class="btn btn-sm @(!delivery&&!payments?"btn-primary":"btn-outline-primary")" asp-controller="Products" asp-action="ShopProfile" asp-fragment="receipt-details">@T("Business & receipt","المتجر والإيصال")</a>
+<a class="btn btn-sm btn-outline-primary" asp-controller="Products" asp-action="ShopProfile" asp-fragment="pos-settings">@T("POS & orders","نقطة البيع والطلبات")</a>
+<a class="btn btn-sm @(delivery?"btn-primary":"btn-outline-primary")" asp-controller="Products" asp-action="DeliverySettings" asp-fragment="country-policy">@T("Delivery & shipping","التسليم والشحن")</a>
+<a class="btn btn-sm btn-outline-primary" asp-controller="Products" asp-action="DeliverySettings" asp-fragment="tailoring-assignment">@T("Production","الإنتاج")</a>
+<a class="btn btn-sm btn-outline-primary" asp-controller="Products" asp-action="DeliverySettings" asp-fragment="working-calendar">@T("Calendar","التقويم")</a>
+<a class="btn btn-sm btn-outline-primary" asp-controller="Products" asp-action="DeliverySettings" asp-fragment="delivery-alerts">@T("Delivery alerts","تنبيهات التسليم")</a>
+<a class="btn btn-sm @(payments?"btn-primary":"btn-outline-primary")" asp-controller="Products" asp-action="ShopProfile" asp-route-section="payments">@T("Payment methods","طرق الدفع")</a>
+</nav>

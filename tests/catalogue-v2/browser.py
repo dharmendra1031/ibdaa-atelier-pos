@@ -1727,6 +1727,26 @@ with sync_playwright() as pw:
         assert restricted.request.get(BASE+"/inventory/opening",max_redirects=0).status==403
     print("PASS: opening stock browser adds physical fabric piece and updates balance")
 
+    # SET-01: direct links, same saved values and no duplicate forms.
+    goto("/settings")
+    settings_nav=page.locator("[data-settings-navigation]")
+    expect(settings_nav).to_have_count(1)
+    expect(page.locator('[data-settings-section="receipt"]')).to_be_visible()
+    expect(page.locator('[data-settings-section="pos"] form')).to_have_count(1)
+    settings_nav.get_by_role("link",name="Delivery & shipping",exact=True).click()
+    expect(page).to_have_url(BASE+"/settings/delivery#country-policy")
+    expect(page.locator('[data-settings-section="calendar"]')).to_be_visible()
+    expect(page.locator('[data-settings-section="production"]')).to_be_visible()
+    settings_nav.get_by_role("link",name="Payment methods",exact=True).click()
+    expect(page).to_have_url(BASE+"/settings?section=payments")
+    expect(page.locator('[data-settings-section="payments"] form')).to_have_count(1)
+    settings_nav.get_by_role("link",name="POS & orders",exact=True).click()
+    expect(page).to_have_url(BASE+"/settings#pos-settings")
+    expect(page.locator("#allow-walk-in")).to_have_value("false")
+    for restricted in (cashier_ctx,tailor_ctx):
+        for path in ("/settings","/settings/delivery","/settings?section=payments"):
+            assert restricted.request.get(BASE+path,max_redirects=0).status==403
+    print("PASS: SET-01 common settings navigation, direct sections, existing configuration and permissions")
     # Walk-in defaults off. Only the settings-authorized operator can enable it.
     goto("/settings")
     expect(page.locator("#allow-walk-in")).to_have_value("false")
