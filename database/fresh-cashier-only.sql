@@ -399,16 +399,16 @@ BEGIN
      ), outstanding AS (
        -- Remaining demand is per job, so over-issue on one job cannot
        -- hide the requirement of another job. QC-approved and cancelled jobs release demand.
-       SELECT plan.MaterialId,SUM(CONVERT(decimal(28,3),CASE WHEN plan.PlannedQuantity>COALESCE(issued.Net,0)
-         THEN plan.PlannedQuantity-COALESCE(issued.Net,0) ELSE 0 END)) AS OutstandingQuantity
-       FROM dbo.OrderMaterialRequirements plan
-       JOIN required req ON req.MaterialId=plan.MaterialId
-       JOIN dbo.OrderItems i ON i.OrderItemId=plan.OrderItemId
+       SELECT materialPlan.MaterialId,SUM(CONVERT(decimal(28,3),CASE WHEN materialPlan.PlannedQuantity>COALESCE(issued.Net,0)
+         THEN materialPlan.PlannedQuantity-COALESCE(issued.Net,0) ELSE 0 END)) AS OutstandingQuantity
+       FROM dbo.OrderMaterialRequirements materialPlan
+       JOIN required req ON req.MaterialId=materialPlan.MaterialId
+       JOIN dbo.OrderItems i ON i.OrderItemId=materialPlan.OrderItemId
        JOIN dbo.Orders o ON o.OrderId=i.OrderId
        OUTER APPLY(SELECT SUM(CONVERT(decimal(28,3),mu.Taken-mu.Returned)) AS Net
-         FROM dbo.MaterialUsage mu WHERE mu.OrderItemId=plan.OrderItemId AND mu.MaterialId=plan.MaterialId) issued
+         FROM dbo.MaterialUsage mu WHERE mu.OrderItemId=materialPlan.OrderItemId AND mu.MaterialId=materialPlan.MaterialId) issued
        WHERE o.OrderStatus IN(1,2,3) AND i.ProductionStatus IN(1,2,3,4)
-       GROUP BY plan.MaterialId
+       GROUP BY materialPlan.MaterialId
      )
      SELECT @materialStockJson=COALESCE((SELECT r.MaterialId AS materialId,m.Name AS name,m.NameAr AS nameAr,u.UnitCode AS unitCode,u.DecimalPlaces AS decimalPlaces,
        CONVERT(decimal(28,3),r.RequiredQuantity) AS requiredQuantity,
