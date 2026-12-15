@@ -2258,6 +2258,22 @@ BEGIN
  CLOSE material_rows;DEALLOCATE material_rows;
 END;';
  GRANT EXECUTE ON dbo.FreshSaveProductMaterialRequirements TO ibdaa_runtime_guard;
+ -- POS gets only standard quantities and material identity. No stock valuation
+ -- or purchasing information is granted to the runtime principal.
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPosProductMaterials @actor int,@version int,@product int AS
+BEGIN
+ SET NOCOUNT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (PermissionMask&10)=10 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Booking permission required'',1;
+ SELECT TOP(201) m.MaterialId,m.MaterialCode,m.Name,COALESCE(NULLIF(m.NameAr,N''''),m.Name),u.UnitCode,u.DecimalPlaces,r.QuantityPerPiece,
+ CAST(CASE WHEN m.IsActive=1 AND c.IsActive=1 AND u.IsActive=1 AND (m.ColourId IS NULL OR cl.IsActive=1) THEN 1 ELSE 0 END AS bit)
+ FROM dbo.ProductMaterialRequirements r
+ JOIN dbo.Products p ON p.ProductId=r.ProductId JOIN dbo.Categories pc ON pc.CategoryId=p.CategoryId
+ JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId
+ JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId
+ WHERE r.ProductId=@product AND p.ProductType=2 AND p.IsActive=1 AND pc.IsActive=1
+ ORDER BY m.Name,m.MaterialId;
+END;';
+ GRANT EXECUTE ON dbo.FreshPosProductMaterials TO ibdaa_runtime_guard;
  IF OBJECT_ID(N'dbo.SupplierPayments',N'U') IS NULL
  BEGIN
  CREATE TABLE dbo.SupplierPayments(

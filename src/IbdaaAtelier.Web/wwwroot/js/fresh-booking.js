@@ -353,7 +353,28 @@
    }catch(e){message(e.message);}
  }
  function field(label,control,parent=el('item-fields')){const wrap=document.createElement('div');const l=document.createElement('label');l.className='d-block';l.textContent=label;control.className=control.tagName==='SELECT'?'form-select':'form-control';l.append(control);wrap.append(l);parent.append(wrap);return wrap;}
- function updateLineTotal(){const qty=Number(el('line-qty')?.value),price=Number(alteration?el('alt-line-price')?.value:item?.product.price);el('item-line-total').textContent=item&&price>0&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(price*1000)*qty/1000).toFixed(3)+' KWD':'—';}
+ function renderStandardMaterials(){
+  const section=el('item-materials'),content=el('item-materials-content');
+  section.hidden=!item||alteration||item.product.type!==2;
+  content.replaceChildren();if(section.hidden)return;
+  const materials=item.materials||[],qty=Number(el('line-qty')?.value);
+  if(!materials.length){const p=document.createElement('p');p.className='small text-secondary mb-1';p.textContent=t('No standard materials configured.','لا توجد مواد قياسية محددة.');content.append(p);return;}
+  const wrap=document.createElement('div');wrap.className='table-responsive';
+  const table=document.createElement('table');table.className='table table-sm align-middle mb-1';
+  const head=table.createTHead().insertRow();
+  for(const label of [t('Material','المادة'),t('Per garment','لكل قطعة'),t('Total','الإجمالي'),t('Unit','الوحدة')]){const h=document.createElement('th');h.scope='col';h.textContent=label;head.append(h);}
+  const body=table.createTBody();
+  for(const m of materials){
+   const row=body.insertRow();row.dataset.posMaterial=String(m.materialId);
+   const label=row.insertCell();label.textContent=name(m);
+   if(!m.isActive){const warning=document.createElement('small');warning.className='d-block text-danger';warning.textContent=t('Inactive — review Product Master','غير نشطة — راجع بيانات المنتج');label.append(warning);}
+   const per=row.insertCell();per.dataset.materialPerPiece='';per.textContent=Number(m.quantityPerPiece).toFixed(m.decimalPlaces);per.dir='ltr';
+   const total=row.insertCell();total.dataset.materialTotal='';total.textContent=Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(Number(m.quantityPerPiece)*1000)*qty/1000).toFixed(m.decimalPlaces):'—';total.dir='ltr';
+   row.insertCell().textContent=m.unitCode;
+  }
+  wrap.append(table);content.append(wrap);
+ }
+ function updateLineTotal(){const qty=Number(el('line-qty')?.value),price=Number(alteration?el('alt-line-price')?.value:item?.product.price);el('item-line-total').textContent=item&&price>0&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(price*1000)*qty/1000).toFixed(3)+' KWD':'—';renderStandardMaterials();}
  function refreshMethodSummary(){
  const methods=Array.from(el('item-fields').querySelectorAll('[data-measurement-method]'));
  const common=el('common-method'),summary=el('method-summary');

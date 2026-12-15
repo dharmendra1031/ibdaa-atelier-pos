@@ -8,7 +8,11 @@ public sealed record FreshPosCategory(int Id,string Name,string NameAr,byte Type
 public sealed record FreshPosOption(int Id,byte Type,string Name,string NameAr);
 public sealed record FreshPosField(int Id,string Name,string NameAr,byte Type,string? Unit,decimal? Min,decimal? Max,bool Required,FreshPosChoice[] Choices,decimal? Suggested,byte MethodPolicy);
 public sealed record FreshPosChoice(string Code,string Name,string NameAr);
-public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId);
+public sealed record FreshPosMaterial(int MaterialId,string Code,string Name,string NameAr,string UnitCode,byte DecimalPlaces,decimal QuantityPerPiece,bool IsActive);
+public sealed record FreshPosItem(FreshPosProduct Product,IReadOnlyList<FreshPosOption> Options,IReadOnlyList<FreshPosField> Fields,int? SizeId)
+{
+    public IReadOnlyList<FreshPosMaterial> Materials {get;init;}=[];
+}
 public sealed partial class FreshProductService
 {
     public static bool CanBook(FreshAuthIdentity actor)=>
@@ -118,24 +122,30 @@ public sealed partial class FreshProductService
         if(autoSize&&sizeId is null&&product.Type!=3&&options.Count(o=>o.Type==1)==1)sizeId=options.Single(o=>o.Type==1).Id;
         if(product.Type==1)product=product with {RequireSize=product.RequireSize||options.Any(x=>x.Type==1),RequireColour=product.RequireColour||options.Any(x=>x.Type==2)};
         var fields=new List<FreshPosField>();
+        var materials=new List<FreshPosMaterial>();
         if(product.Type==1){await tx.CommitAsync(ct);return new(product,options,fields,sizeId);}
         await using(var cmd=new SqlCommand("""
             SELECT TOP(201) m.MeasurementId,m.Name,m.NameAr,m.InputType,pm.Unit,pm.MinValue,pm.MaxValue,pm.IsRequired,pm.ChoicesJson,v.Value,pm.MethodPolicy
             FROM dbo.ProductMeasurements pm JOIN dbo.Measurements m ON m.MeasurementId=pm.MeasurementId
             LEFT JOIN dbo.SizeChartValues v ON v.ProductId=pm.ProductId AND v.SizeId=@size AND v.MeasurementId=pm.MeasurementId
             WHERE pm.ProductId=@id AND pm.IsActive=1 AND m.IsActive=1
-            ORDER BY pm.DisplayOrder,m.MeasurementId
+            ORDER BY pm.DisplayOrder,m.MeasurementId;
+            EXEC dbo.FreshPosProductMaterials @actor,@version,@id;
             """,conn,tx))
         {
             Id(cmd,"@id",id);Id(cmd,"@size",sizeId);
+            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
             await using var rd=await cmd.ExecuteReaderAsync(ct);
             while(await rd.ReadAsync(ct))
                 fields.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetByte(3),rd.IsDBNull(4)?null:rd.GetString(4),
                     rd.IsDBNull(5)?null:rd.GetDecimal(5),rd.IsDBNull(6)?null:rd.GetDecimal(6),rd.GetBoolean(7),
                     rd.IsDBNull(8)?[]:ReadChoices(rd.GetString(8)),
                     rd.IsDBNull(9)?null:rd.GetDecimal(9),rd.GetByte(10)));
+            if(!await rd.NextResultAsync(ct))throw new InvalidOperationException("Product materials result unavailable.");
+            while(await rd.ReadAsync(ct))
+                materials.Add(new(rd.GetInt32(0),rd.GetString(1),rd.GetString(2),rd.GetString(3),rd.GetString(4),rd.GetByte(5),rd.GetDecimal(6),rd.GetBoolean(7)));
         }
-        if(fields.Count>200)throw new ArgumentException("Too many fields.");
-        await tx.CommitAsync(ct);return new(product,options,fields,sizeId);
+        if(fields.Count>200||materials.Count>200)throw new ArgumentException("Too many fields or materials.");
+        await tx.CommitAsync(ct);return new(product,options,fields,sizeId){Materials=materials};
     }
 }
