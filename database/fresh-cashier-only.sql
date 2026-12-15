@@ -2264,7 +2264,7 @@ END;';
 BEGIN
  SET NOCOUNT ON;
  IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK) WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1 AND (PermissionMask&10)=10 AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME())) THROW 53961,''Booking permission required'',1;
- SELECT TOP(201) m.MaterialId,m.MaterialCode,m.Name,COALESCE(NULLIF(m.NameAr,N''''),m.Name),u.UnitCode,u.DecimalPlaces,r.QuantityPerPiece,
+ SELECT TOP(201) m.MaterialId,m.MaterialCode,m.Name,COALESCE(NULLIF(m.NameAr COLLATE DATABASE_DEFAULT,N''''),m.Name COLLATE DATABASE_DEFAULT),u.UnitCode,u.DecimalPlaces,r.QuantityPerPiece,
  CAST(CASE WHEN m.IsActive=1 AND c.IsActive=1 AND u.IsActive=1 AND (m.ColourId IS NULL OR cl.IsActive=1) THEN 1 ELSE 0 END AS bit)
  FROM dbo.ProductMaterialRequirements r
  JOIN dbo.Products p ON p.ProductId=r.ProductId JOIN dbo.Categories pc ON pc.CategoryId=p.CategoryId
