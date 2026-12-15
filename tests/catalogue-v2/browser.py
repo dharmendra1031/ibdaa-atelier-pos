@@ -1538,6 +1538,117 @@ with sync_playwright() as pw:
     page.locator(f'tr[data-register-invoice="{mixed_order["invoiceNumber"]}"]').get_by_role("link",name="Tailor jobs",exact=True).click()
     expect(page.locator(f'tr[data-job-invoice="{mixed_order["invoiceNumber"]}"]')).to_have_count(2)
     print("PASS: mixed booking API, line dates, two native job cards, one order and idempotent replay")
+    # API-01: read-only network baseline in a separate authenticated browser context.
+    # Do not log search strings, request bodies, cookies, customer data or tokens.
+    from collections import Counter
+    from math import ceil
+    from statistics import median
+    from time import perf_counter
+    from urllib.parse import urlparse, parse_qs
+    perf_ctx=browser.new_context(ignore_https_errors=True,viewport={"width":1440,"height":1000},storage_state=ctx.storage_state())
+    perf_page=perf_ctx.new_page()
+    observed=[]
+    def observe_pos_request(request):
+        url=urlparse(request.url)
+        if url.netloc==urlparse(BASE).netloc and url.path.startswith("/pos/"):
+            observed.append((request.method,url.path))
+    perf_page.on("request",observe_pos_request)
+    def catalogue_ready():
+        expect(perf_page.locator("#product-grid")).to_have_attribute("aria-busy","false",timeout=15000)
+    def request_counts(start):
+        return dict(Counter(method+" "+path for method,path in observed[start:]))
+    def image_metrics():
+        # Resource Timing measures completed same-origin image transfers only.
+        # Lazy images outside the viewport and pending requests are not included.
+        return perf_page.evaluate("""() => {
+            const rows = performance.getEntriesByType('resource').filter(r => {
+                const p = new URL(r.name).pathname;
+                return p === '/pos/product-photo' || p === '/pos/alteration-photo';
+            });
+            return {
+                completed_resources: rows.length,
+                transfer_bytes: rows.reduce((s,r)=>s+r.transferSize,0),
+                encoded_body_bytes: rows.reduce((s,r)=>s+r.encodedBodySize,0),
+                zero_transfer_nonempty_resources: rows.filter(r=>r.transferSize===0&&r.encodedBodySize>0).length
+            };
+        }""")
+    def load_pos_sample(collect_images=False):
+        start=len(observed)
+        tick=perf_counter()
+        with perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-categories" and r.status==200,timeout=15000), perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-products" and r.status==200,timeout=15000):
+            response=perf_page.goto(BASE+"/pos",wait_until="domcontentloaded")
+            assert response is not None and response.status==200
+        catalogue_ready()
+        expect(perf_page.locator("[data-product-id]").first).to_be_visible(timeout=15000)
+        elapsed=round((perf_counter()-tick)*1000)
+        if collect_images:
+            # Timing above deliberately excludes the image-settle observation window.
+            perf_page.wait_for_load_state("networkidle",timeout=15000)
+        return {"catalogue_ready_ms":elapsed,"requests":request_counts(start),**({"images":image_metrics()} if collect_images else {})}
+    try:
+        cold=load_pos_sample(collect_images=True)
+        warm_first=load_pos_sample(collect_images=True)
+        warm_samples=[warm_first]+[load_pos_sample() for _ in range(19)]
+        times=sorted(x["catalogue_ready_ms"] for x in warm_samples)
+        operations={}
+        def begin_operation():
+            return len(observed),perf_counter()
+        def end_operation(label,start):
+            index,tick=start
+            operations[label]={"elapsed_ms":round((perf_counter()-tick)*1000),"requests":request_counts(index)}
+        start=begin_operation()
+        perf_page.locator("#pos-alteration").click()
+        catalogue_ready()
+        expect(perf_page.locator(f'[data-service-id="{service["id"]}"]')).to_be_visible(timeout=15000)
+        end_operation("first_alteration_switch",start)
+        start=begin_operation()
+        perf_page.locator("#product-search").fill(service["name"])
+        catalogue_ready()
+        expect(perf_page.locator(f'[data-service-id="{service["id"]}"]')).to_be_visible(timeout=15000)
+        end_operation("alteration_local_search",start)
+        start=begin_operation()
+        perf_page.locator("#pos-tailoring").click()
+        catalogue_ready()
+        expect(perf_page.locator("[data-product-id]").first).to_be_visible(timeout=15000)
+        end_operation("return_to_products",start)
+        start=begin_operation()
+        perf_page.locator("#pos-alteration").click()
+        catalogue_ready()
+        expect(perf_page.locator(f'[data-service-id="{service["id"]}"]')).to_be_visible(timeout=15000)
+        end_operation("repeat_alteration_switch",start)
+        perf_page.locator("#pos-tailoring").click()
+        catalogue_ready()
+        perf_page.locator("#order-channel").select_option("1")
+        start=begin_operation()
+        perf_page.locator("#customer-search").fill("55501235")
+        perf_page.locator("#customer-results").get_by_role("option").filter(has_text="CI KW").click()
+        end_operation("customer_search_select",start)
+        start=begin_operation()
+        with perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-products" and parse_qs(urlparse(r.url).query).get("search")==["CI-TAILOR-SIMPLE"] and r.status==200,timeout=15000):
+            perf_page.locator("#product-search").fill("CI-TAILOR-SIMPLE")
+        catalogue_ready()
+        perf_tile=perf_page.locator(".fresh-product-tile").filter(has_text="CI-TAILOR-SIMPLE")
+        expect(perf_tile).to_be_visible(timeout=15000)
+        end_operation("product_search",start)
+        for label in ("product_detail_first","product_detail_repeat"):
+            start=begin_operation()
+            perf_tile.click()
+            expect(perf_page.locator("#add-line")).to_be_enabled(timeout=15000)
+            end_operation(label,start)
+            perf_page.locator("#close-item").click()
+            expect(perf_page.locator("#item-dialog")).not_to_be_visible()
+        print("POS NETWORK BASELINE (CI; fresh browser context, not cold server): "+json.dumps({
+            "cold_browser":cold,"warm_browser_first":warm_first,
+            "warm_catalogue_samples":len(times),"warm_catalogue_p50_ms":median(times),
+            "warm_catalogue_p95_ms":times[ceil(0.95*len(times))-1],
+            "warm_catalogue_samples_ms":times,
+            "warm_catalogue_request_counts":[x["requests"] for x in warm_samples],
+            "operations":operations,
+            "scope":"read-only browser operations; lazy image bytes are observed completed resources only; no concurrent load"
+        }),flush=True)
+    finally:
+        perf_ctx.close()
+
     # Real mixed cart: add in both modes, cross-mode edit, and single checkout.
     from time import perf_counter
     timings={}
