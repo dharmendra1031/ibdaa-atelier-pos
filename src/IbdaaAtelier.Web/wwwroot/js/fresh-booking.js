@@ -53,7 +53,14 @@
    const fmt=n=>Number(n).toFixed(m.decimalPlaces)+' '+m.unitCode;
    details.textContent=t('Required: ','المطلوب: ')+fmt(m.requiredQuantity)+' · '+t('In stock: ','المخزون: ')+fmt(m.availableQuantity);
    row.append(details);
-   const shortage=Math.max(0,Number(m.requiredQuantity)-Number(m.availableQuantity));
+   if(m.outstandingQuantity>0){
+    const demand=document.createElement('div');demand.dataset.materialDemand='';
+    demand.textContent=t('Outstanding jobs: ','متطلبات الأعمال القائمة: ')+fmt(m.outstandingQuantity)+' · '+t('Uncommitted stock: ','المخزون غير الملتزم به: ')+fmt(m.uncommittedQuantity);
+    row.append(demand);
+   }
+   const shortage=Math.max(0,Math.round(Number(m.requiredQuantity)*1000)-Math.round(Number(m.availableQuantity)*1000))/1000;
+   const projected=Math.max(0,Math.round(Number(m.requiredQuantity)*1000)-Math.round(Number(m.uncommittedQuantity)*1000))/1000;
+   if(projected>shortage){const warning=document.createElement('div');warning.className='text-warning-emphasis';warning.dataset.materialProjectedShortage='';warning.textContent=t('Shortage after existing demand: ','النقص بعد الطلبات القائمة: ')+fmt(projected);row.append(warning);}
    if(shortage>0){const warning=document.createElement('div');warning.className='text-danger';warning.dataset.materialShortage='';warning.textContent=t('Shortage: ','النقص: ')+fmt(shortage);row.append(warning);}
    list.append(row);
   }

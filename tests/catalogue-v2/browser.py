@@ -1637,10 +1637,13 @@ with sync_playwright() as pw:
     assert stock_response.value.status==200,stock_response.value.text()
     stock_rows=stock_response.value.json()["materialStock"]
     assert len(stock_rows)==1 and stock_rows[0]["requiredQuantity"]==8.25,stock_rows
-    assert set(stock_rows[0]) <= {"materialId","name","nameAr","unitCode","decimalPlaces","requiredQuantity","availableQuantity"},stock_rows
+    assert set(stock_rows[0]) <= {"materialId","name","nameAr","unitCode","decimalPlaces","requiredQuantity","availableQuantity","outstandingQuantity","uncommittedQuantity"},stock_rows
     expect(cashier_tab.locator("#quote-material-stock")).to_be_visible()
     expect(cashier_tab.locator("#quote-material-stock-list")).to_contain_text("Required: 8.250 MTR")
     expect(cashier_tab.locator("#quote-material-stock-list")).to_contain_text(f'In stock: {stock_rows[0]["availableQuantity"]:.3f} MTR')
+    assert abs(stock_rows[0]["uncommittedQuantity"]-max(0,stock_rows[0]["availableQuantity"]-stock_rows[0]["outstandingQuantity"]))<0.00001,stock_rows
+    if stock_rows[0]["outstandingQuantity"]>0:
+        expect(cashier_tab.locator("[data-material-demand]")).to_contain_text(f'Uncommitted stock: {stock_rows[0]["uncommittedQuantity"]:.3f} MTR')
     cashier_tab.locator("#close-delivery-quote").click()
     cashier_tab.locator("#cart-lines tr").nth(1).get_by_role("button",name="Edit",exact=True).click()
     expect(cashier_tab.locator("#item-loading")).to_have_text("")

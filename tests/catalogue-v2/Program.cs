@@ -1474,9 +1474,13 @@ await using(var db=new SqlConnection(bootstrap))
 }
 Check((await pos.BookWalkInAsync(actor,shortageKey,gccIds["KW"],shortageCart,ct,confirmedQuote:shortageQuote.Quote)).Replayed,"MAT-05 shortage booking idempotent");
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 confirmed shortage booking never deducts physical stock");
+var demandAfter=(await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],MatOverrideCart(matOverrideLine),ct,preview:true)).MaterialStock!.Single();
+Check(demandAfter.OutstandingQuantity==shortageQuote.MaterialStock![0].OutstandingQuantity+2000000m&&demandAfter.UncommittedQuantity==0&&demandAfter.AvailableQuantity==shortageBefore,"MAT-05C booked demand is counted once and never deducts physical stock");
 var shortageOrderRow=(await pos.OrderRegisterAsync(actor,shortageOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
 await pos.CancelUnpaidOrderAsync(actor,shortageOrderRow.Id,shortageOrderRow.Version,"CI release shortage fixture",ct);
 Check((await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId).AvailableQuantity==shortageBefore,"MAT-05 cancellation before material issue leaves physical stock unchanged");
+var demandReleased=(await pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],MatOverrideCart(matOverrideLine),ct,preview:true)).MaterialStock!.Single();
+Check(demandReleased.OutstandingQuantity==shortageQuote.MaterialStock![0].OutstandingQuantity&&demandReleased.UncommittedQuantity==Math.Max(0m,shortageBefore-demandReleased.OutstandingQuantity),"MAT-05C cancellation releases outstanding demand automatically");
 var mobileMeasurementKey=Guid.NewGuid();
 var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
 var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);

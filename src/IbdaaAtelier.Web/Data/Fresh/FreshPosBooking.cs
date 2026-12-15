@@ -23,7 +23,7 @@ public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int
 public sealed record FreshMixedBookingLine(string Kind,JsonElement Line);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
 public sealed record FreshTailorCandidate(int LineIndex,int TailorId,string TailorName,string? TailorNameAr,DateOnly FirstWorkDate,int AvailableMinutes,int RequiredMinutes,DateOnly DeliveryDate);
-public sealed record FreshBookingMaterialStock(int MaterialId,string Name,string? NameAr,string UnitCode,byte DecimalPlaces,decimal RequiredQuantity,decimal AvailableQuantity);
+public sealed record FreshBookingMaterialStock(int MaterialId,string Name,string? NameAr,string UnitCode,byte DecimalPlaces,decimal RequiredQuantity,decimal AvailableQuantity,decimal OutstandingQuantity=0,decimal UncommittedQuantity=0);
 public sealed record FreshBookedOrder(long Id,string InvoiceNumber,DateOnly DeliveryDate,decimal GrandTotal,bool Replayed,string? Quote=null,FreshBookingLineDate[]? LineDates=null,decimal? Subtotal=null,decimal? ShippingCharge=null,FreshPaymentResult? Payment=null,bool AutomaticTailorAssignment=true,FreshTailorCandidate[]? TailorCandidates=null,FreshBookingMaterialStock[]? MaterialStock=null);
 public sealed class FreshBookingQuoteException:Exception{}
 public sealed class FreshBookingConflictException:Exception{}

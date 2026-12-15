@@ -396,12 +396,30 @@ BEGIN
        LEFT JOIN @materialInput x ON x.n=l.n AND x.material=r.MaterialId
        WHERE COALESCE(x.quantity,r.QuantityPerPiece)>0
        GROUP BY r.MaterialId
+     ), outstanding AS (
+       -- Remaining demand is per job, so over-issue on one job cannot
+       -- hide another job's requirement. QC-approved and cancelled jobs release demand.
+       SELECT plan.MaterialId,SUM(CONVERT(decimal(28,3),CASE WHEN plan.PlannedQuantity>COALESCE(issued.Net,0)
+         THEN plan.PlannedQuantity-COALESCE(issued.Net,0) ELSE 0 END)) AS OutstandingQuantity
+       FROM dbo.OrderMaterialRequirements plan
+       JOIN required req ON req.MaterialId=plan.MaterialId
+       JOIN dbo.OrderItems i ON i.OrderItemId=plan.OrderItemId
+       JOIN dbo.Orders o ON o.OrderId=i.OrderId
+       OUTER APPLY(SELECT SUM(CONVERT(decimal(28,3),mu.Taken-mu.Returned)) AS Net
+         FROM dbo.MaterialUsage mu WHERE mu.OrderItemId=plan.OrderItemId AND mu.MaterialId=plan.MaterialId) issued
+       WHERE o.OrderStatus IN(1,2,3) AND i.ProductionStatus IN(1,2,3,4)
+       GROUP BY plan.MaterialId
      )
      SELECT @materialStockJson=COALESCE((SELECT r.MaterialId AS materialId,m.Name AS name,m.NameAr AS nameAr,u.UnitCode AS unitCode,u.DecimalPlaces AS decimalPlaces,
        CONVERT(decimal(28,3),r.RequiredQuantity) AS requiredQuantity,
-       CONVERT(decimal(28,3),COALESCE(s.AvailableQuantity,0)) AS availableQuantity
+       CONVERT(decimal(28,3),COALESCE(s.AvailableQuantity,0)) AS availableQuantity,
+       CONVERT(decimal(28,3),COALESCE(d.OutstandingQuantity,0)) AS outstandingQuantity,
+       CONVERT(decimal(28,3),free.Quantity) AS uncommittedQuantity
        FROM required r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId
+       LEFT JOIN outstanding d ON d.MaterialId=r.MaterialId
        OUTER APPLY(SELECT SUM(CONVERT(decimal(28,3),src.Available)) AS AvailableQuantity FROM dbo.FreshMaterialSources src WHERE src.MaterialId=r.MaterialId) s
+       CROSS APPLY(SELECT CASE WHEN COALESCE(s.AvailableQuantity,0)>COALESCE(d.OutstandingQuantity,0)
+         THEN CONVERT(decimal(28,3),COALESCE(s.AvailableQuantity,0))-CONVERT(decimal(28,3),COALESCE(d.OutstandingQuantity,0)) ELSE CONVERT(decimal(28,3),0) END AS Quantity) free
        ORDER BY r.MaterialId FOR JSON PATH),N''[]'');
    END;
    SELECT CAST(0 AS bigint),CAST('''' AS varchar(30)),@orderDue,@total,CAST(0 AS bit),CASE WHEN @scheduleOnly=1 THEN '''' ELSE @quote END,@lineDates,@subtotal,@shipping,@automatic,COALESCE(@candidateJson,N''[]''),@materialStockJson;

@@ -106,7 +106,7 @@
 <button type="button" class="btn btn-primary w-100 mb-2" id="preview-delivery" disabled>@(ar?"مراجعة الطلب والدفع":"Review order & payment")</button>
 <dialog id="delivery-quote-dialog" class="fresh-pos-dialog"><h2 class="h5">@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</h2><div id="delivery-quote" hidden class="border rounded p-2 mb-2">
 <div id="delivery-quote-summary" role="status" style="white-space:pre-wrap"></div>
-<section id="quote-material-stock" class="mt-2" hidden aria-labelledby="quote-material-stock-title"><h3 id="quote-material-stock-title" class="h6">@(ar?"توفر المواد":"Material availability")</h3><div id="quote-material-stock-list" aria-live="polite"></div><p class="small text-secondary mb-0">@(ar?"المخزون وقت عرض الطلب فقط؛ لم يتم حجز المواد.":"Stock at preview time only; materials are not reserved.")</p></section>
+<section id="quote-material-stock" class="mt-2" hidden aria-labelledby="quote-material-stock-title"><h3 id="quote-material-stock-title" class="h6">@(ar?"توفر المواد":"Material availability")</h3><div id="quote-material-stock-list" aria-live="polite"></div><p class="small text-secondary mb-0">@(ar?"المخزون والطلبات القائمة وقت العرض فقط؛ لم يتم حجز المواد.":"Stock and outstanding demand at preview time only; materials are not reserved.")</p></section>
 <div id="checkout-payment" class="border-top mt-2 pt-2">
 <label class="d-block">@(ar?"الدفع":"Payment")<select id="checkout-method" class="form-select"><option value="">@(ar?"اختر الدفع":"Choose payment")</option>
 @foreach(var method in methods){var label=FreshReceipt.Method((byte)method).Split(" / ");<option value="@method">@(ar?label.Last():label[0])</option>}
