@@ -1568,11 +1568,20 @@ with sync_playwright() as pw:
     cashier_tab.wait_for_load_state("networkidle",timeout=15000)
     before_material=len(material_schedule)
     assert before_material>0 and all("quantityPerPiece" not in body for body in material_schedule)
-    for value in ("2.250","0","3.000","-1"):
-        mapped_row.locator("[data-material-per-piece]").fill(value)
+    material_input=mapped_row.locator("[data-material-per-piece]")
+    for value in ("2.250","0","3.000"):
+        material_input.fill(value)
+        expect(material_input).to_have_value(value)
         cashier_tab.wait_for_timeout(400)
-    expect(cashier_tab.locator("#add-line")).to_be_disabled()
+    for value in ("-1","1.2345",""):
+        material_input.fill(value)
+        expect(material_input).to_have_value(value)
+        expect(mapped_row.locator("[data-material-total]")).to_have_text("—")
+        expect(cashier_tab.locator("#add-line")).to_be_disabled()
+        cashier_tab.wait_for_timeout(400)
     cashier_tab.get_by_role("button",name="Reset to standard",exact=True).click()
+    expect(material_input).to_have_value("4.000")
+    expect(cashier_tab.locator("#add-line")).to_be_enabled()
     cashier_tab.wait_for_timeout(400)
     assert len(material_schedule)==before_material,"Material-only edits triggered schedule requests"
     cashier_tab.remove_listener("request",track_material_schedule)

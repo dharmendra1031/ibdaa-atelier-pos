@@ -354,7 +354,14 @@
  }
  function field(label,control,parent=el('item-fields')){const wrap=document.createElement('div');const l=document.createElement('label');l.className='d-block';l.textContent=label;control.className=control.tagName==='SELECT'?'form-select':'form-control';l.append(control);wrap.append(l);parent.append(wrap);return wrap;}
  const materialEdits=new Map();
- function materialInputsValid(){return Array.from(el('item-materials').querySelectorAll('input')).every(c=>c.checkValidity());}
+ function validMaterialQuantity(m,raw){
+  const value=Number(raw),scale=10**m.decimalPlaces;
+  return String(raw).trim()!==''&&Number.isFinite(value)&&value>=0&&value<=1000000&&Math.abs(value*scale-Math.round(value*scale))<1e-7&&(m.isActive||value===0);
+ }
+ function materialInputsValid(){
+  if(!item||alteration||item.product.type!==2)return true;
+  return (item.materials||[]).every(m=>validMaterialQuantity(m,materialEdits.get(m.materialId)??m.quantityPerPiece));
+ }
  function renderStandardMaterials(){
   const section=el('item-materials'),content=el('item-materials-content');
   section.hidden=!item||alteration||item.product.type!==2;
@@ -373,8 +380,8 @@
    const per=row.insertCell();per.dir='ltr';
    const input=document.createElement('input');input.type='number';input.inputMode='decimal';input.className='form-control form-control-sm';input.min='0';input.max='1000000';input.step=String(10**(-m.decimalPlaces));input.required=true;input.dataset.materialPerPiece='';input.setAttribute('aria-label',name(m)+' '+t('required per garment','الكمية المطلوبة لكل قطعة'));input.value=materialEdits.get(m.materialId)??Number(m.quantityPerPiece).toFixed(m.decimalPlaces);per.append(input);
    const total=row.insertCell();total.dataset.materialTotal='';total.dir='ltr';
-   const update=()=>{input.setCustomValidity(!m.isActive&&Number(input.value)>0?t('Inactive material: enter zero or review Product Master.','المادة غير نشطة: أدخل صفراً أو راجع بيانات المنتج.'): '');total.textContent=input.checkValidity()&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(Number(input.value)*1000)*qty/1000).toFixed(m.decimalPlaces):'—';};
-   input.oninput=()=>{materialEdits.set(m.materialId,input.value);update();sync();};update();
+   const update=()=>{const valid=validMaterialQuantity(m,input.value);input.setCustomValidity(valid?'':!m.isActive&&Number(input.value)>0?t('Inactive material: enter zero or review Product Master.','المادة غير نشطة: أدخل صفراً أو راجع بيانات المنتج.'):t('Enter a valid material quantity.','أدخل كمية مادة صحيحة.'));total.textContent=valid&&Number.isInteger(qty)&&qty>=1&&qty<=20?(Math.round(Number(input.value)*1000)*qty/1000).toFixed(m.decimalPlaces):'—';};
+   const changed=()=>{materialEdits.set(m.materialId,input.value);update();sync();};input.oninput=changed;input.onchange=changed;update();
    row.insertCell().textContent=m.unitCode;
   }
   wrap.append(table);content.append(wrap);
