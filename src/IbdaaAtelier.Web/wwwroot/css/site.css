@@ -1938,3 +1938,12 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 #fresh-booking[data-next-step="source"] #order-channel,#fresh-booking[data-next-step="customer"] #customer-search{outline:2px solid var(--atelier-primary);outline-offset:1px;}
 #fresh-booking[data-next-step="product"] #pos-product-step,#fresh-booking[data-next-step="review"] #preview-delivery{font-weight:750;}
 @media(max-width:480px){.fresh-customer-source-row{grid-template-columns:minmax(0,1fr);}.fresh-pos-next{font-size:.95rem;}}
+
+/* SIMPLE-03: compact region cues, no extra actions or requests. */
+.fresh-measurement-visual{display:flex;align-items:center;gap:6px;min-height:58px;}
+.fresh-measurement-picture{width:54px;height:58px;flex:0 0 54px;color:var(--atelier-primary);}
+.fresh-guide-outline{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linejoin:round;}
+.fresh-guide-region{fill:#f4b942;fill-opacity:.65;stroke:#875400;stroke-width:1.5;}
+.fresh-guide-caption{font-size:.72rem;color:var(--atelier-muted);}
+.fresh-measurement-field input[type=number]{font-size:1.1rem;min-height:44px;}
+@media(max-width:420px){.fresh-measurement-visual{gap:4px;}.fresh-guide-caption{font-size:.68rem;}}

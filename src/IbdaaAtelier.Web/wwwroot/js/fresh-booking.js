@@ -418,6 +418,31 @@
    }catch(e){message(e.message);}
  }
  function field(label,control,parent=el('item-fields')){const wrap=document.createElement('div');const l=document.createElement('label');l.className='d-block';l.textContent=label;control.className=control.tagName==='SELECT'?'form-select':'form-control';l.append(control);wrap.append(l);parent.append(wrap);return wrap;}
+ // Schematic region reference only: never infer a measurement method or convert values.
+ const measurementRegions=new Map([
+  ['chest','chest'],['bust','chest'],['shoulder','shoulder'],['shoulder width','shoulder'],
+  ['sleeve length','sleeve'],['neck','neck'],['neck circumference','neck'],
+  ['waist','waist'],['waist circumference','waist'],['length','length'],['garment length','length'],
+  ['shirt length','length'],['dishdasha length','length'],['trouser length','trouser'],['inseam','inseam']
+ ]);
+ function addMeasurementGuide(group,measurement){
+  const region=measurementRegions.get(String(measurement.name||'').trim().toLowerCase());
+  if(!region)return false;
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 80 84');svg.setAttribute('aria-hidden','true');svg.setAttribute('focusable','false');
+  svg.classList.add('fresh-measurement-picture');svg.dataset.measurementGuide=region;
+  const part=(tag,attrs)=>{const node=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));svg.append(node);};
+  const trousers=region==='trouser'||region==='inseam';
+  part('path',{d:trousers?'M23 8H57L64 77H43L40 37L37 77H16Z':'M28 9L15 15L3 39L14 45L22 31L20 77H60L58 31L66 45L77 39L65 15L52 9Q40 23 28 9Z',class:'fresh-guide-outline'});
+  const locations={chest:[40,33,14,7],shoulder:[27,16,9,5],sleeve:[66,30,6,12],neck:[40,14,9,5],waist:[40,49,14,6],length:[40,65,6,10],trouser:[54,50,6,14],inseam:[44,51,4,14]};
+  const [cx,cy,rx,ry]=locations[region];
+  part('ellipse',{cx,cy,rx,ry,class:'fresh-guide-region'});
+  const hint=document.createElement('div');hint.className='fresh-measurement-visual';
+  hint.append(svg);
+  const caption=document.createElement('small');caption.className='fresh-guide-caption';caption.textContent=t('Area only','الموضع فقط');hint.append(caption);
+  group.prepend(hint);
+  return true;
+ }
  const materialEdits=new Map();
  function validMaterialQuantity(m,raw){
   const value=Number(raw),scale=10**m.decimalPlaces;
@@ -465,13 +490,13 @@
  const size=document.createElement('select');size.id='line-size';option(size,'',t('No size','بدون مقاس'));for(const x of item.options.filter(o=>o.type===1))option(size,x.id,name(x));
  size.required=item.product.requireSize===true;size.value=item.sizeId||'';size.onchange=()=>loadItem(size.value,true);const sizeField=field(t('Size','المقاس'),size);sizeField.classList.add('fresh-item-option');sizeField.hidden=(!item.product.requireSize&&size.options.length===1);
  const color=document.createElement('select');color.id='line-colour';option(color,'',t('No colour','بدون لون'));for(const x of item.options.filter(o=>o.type===2))option(color,x.id,name(x));color.required=item.product.requireColour===true;const colourField=field(t('Colour','اللون'),color);colourField.classList.add('fresh-item-option');colourField.hidden=(!item.product.requireColour&&color.options.length===1);
- const q=document.createElement('input');q.type='number';q.id='line-qty';q.min=1;q.max=20;q.step=1;q.value=1;q.required=true;q.oninput=()=>{updateLineTotal();sync();};field(item.product.type===1?t('Quantity','الكمية'):t('Quantity (same measurements)','الكمية بنفس القياسات'),q).classList.add('fresh-item-option');
+ const q=document.createElement('input');q.type='number';q.inputMode='numeric';q.id='line-qty';q.min=1;q.max=20;q.step=1;q.value=1;q.required=true;q.oninput=()=>{updateLineTotal();sync();};field(item.product.type===1?t('Quantity','الكمية'):t('Quantity (same measurements)','الكمية بنفس القياسات'),q).classList.add('fresh-item-option');
  const numeric=item.fields.filter(m=>m.type===1&&m.methodPolicy!==0);
  const commonFields=numeric.filter(m=>m.methodPolicy===3);
  const methodDetails=document.createElement('details');methodDetails.id='individual-methods';methodDetails.className='fresh-individual-methods';
  const methodSummary=document.createElement('summary');methodSummary.id='method-summary';methodDetails.append(methodSummary);
  const methodGrid=document.createElement('div');methodGrid.className='fresh-method-grid';methodDetails.append(methodGrid);
- if(item.fields.length){const title=document.createElement('h3');title.className='fresh-item-section-title h6 mb-0';title.textContent=t('Measurements & details','القياسات والتفاصيل');el('item-fields').append(title);}
+ if(item.fields.length){const title=document.createElement('h3');title.className='fresh-item-section-title h6 mb-0';title.textContent=t('Measurements & details — pictures show the area only','القياسات والتفاصيل — الصور توضح الموضع فقط');el('item-fields').append(title);}
  if(commonFields.length){
  const common=document.createElement('select');common.id='common-method';
  option(common,'none',t('Not recorded','غير مسجلة'));option(common,'1',t('Body measurement','قياس الجسم'));option(common,'2',t('Flat garment measurement','قياس الثوب مفروداً'));option(common,'mixed',t('Mixed methods','طرق مختلفة'));common.options[3].disabled=true;
@@ -481,6 +506,7 @@
  common.onchange=()=>{for(const m of commonFields){const control=el('method-'+m.id);if(control)control.value=common.value==='none'?'':common.value;}refreshMethodSummary();};
  }
  for(const m of item.fields){const group=document.createElement('div');group.className='fresh-measurement-field';const notes=m.type===2&&/notes?|instructions|ملاحظات|تعليمات/i.test(m.name+' '+m.nameAr);if(notes)group.classList.add('fresh-item-notes');el('item-fields').append(group);const input=document.createElement(m.type===3?'select':notes?'textarea':'input');if(notes)input.rows=2;input.id='measurement-'+m.id;input.required=m.required;if(m.type===1){input.type='number';input.inputMode='decimal';input.step='0.01';input.min=m.min??0;if(m.max!==null)input.max=m.max;input.value=m.suggested??'';}else if(m.type===3){option(input,'','—');for(const c of m.choices)option(input,c.code,name(c));}else input.maxLength=500;field(name(m)+' '+(m.unit||'')+(m.required?' *':''),input,group);
+ if(m.type===1){input.dir='ltr';addMeasurementGuide(group,m);}
  if(m.type===1&&m.methodPolicy!==0){const method=document.createElement('select');method.id='method-'+m.id;method.dataset.measurementMethod=String(m.id);
  option(method,'',t('Not recorded / not applicable','غير مسجلة / لا تنطبق'));
  option(method,'1',t('Body measurement','قياس الجسم'));option(method,'2',t('Flat garment measurement','قياس الثوب مفروداً'));
@@ -492,7 +518,7 @@
  }if(numeric.length)el('item-fields').append(methodDetails);refreshMethodSummary();updateLineTotal();sync();}
  function renderAlteration(){
   const s=item.service;
-  const number=(id,min,max,step,required=true)=>{const n=document.createElement('input');n.id=id;n.type='number';n.min=min;n.max=max;n.step=step;n.required=required;n.dir='ltr';return n;};
+  const number=(id,min,max,step,required=true)=>{const n=document.createElement('input');n.id=id;n.type='number';n.inputMode=step===1?'numeric':'decimal';n.min=min;n.max=max;n.step=step;n.required=required;n.dir='ltr';return n;};
   const qty=number('line-qty',1,20,1);qty.value=1;field(t('Quantity (same details)','الكمية بنفس التفاصيل'),qty);
   const price=number('alt-line-price',s.price,9999999.999,0.001);
   if(s.priceType===1){price.value=Number(s.price).toFixed(3);price.readOnly=true;}else price.placeholder=Number(s.price).toFixed(3);
@@ -503,7 +529,7 @@
    const group=document.createElement('div');group.className='fresh-measurement-field';group.dataset.altMeasurement=String(index);
    const title=document.createElement('strong');title.textContent=name(m)+' ('+m.unit+')';group.append(title);
    const current=number('alt-current-'+index,0.01,9999999.99,0.01,m.isRequired),target=number('alt-target-'+index,0.01,9999999.99,0.01,m.isRequired);
-   field(t('Current','الحالي'),current,group);field(t('Required','المطلوب'),target,group);el('item-fields').append(group);
+   field(t('Current','الحالي'),current,group);field(t('Required','المطلوب'),target,group);addMeasurementGuide(group,m);el('item-fields').append(group);
   }
   updateLineTotal();sync();
  }
