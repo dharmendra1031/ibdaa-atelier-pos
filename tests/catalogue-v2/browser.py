@@ -986,7 +986,8 @@ with sync_playwright() as pw:
     expect(recovery.locator("[data-recovery-message]")).to_contain_text(invoice)
     expect(recovery.locator("[data-recovery-open]")).to_be_visible()
     expect(recovery.locator("[data-recovery-dismiss]")).not_to_be_visible()
-    recovery.locator("[data-recovery-open]").click()
+    with cashier_tab.expect_navigation(wait_until="domcontentloaded"):
+        recovery.locator("[data-recovery-open]").click()
     expect(cashier_tab.locator("[data-selected-payment-invoice]")).to_have_text(invoice)
     assert cashier_tab.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
     print("PASS: SIMPLE-08 restored opaque request marker, authorized committed booking lookup and no second booking")
@@ -2310,7 +2311,8 @@ with sync_playwright() as pw:
     expect(page.locator("#fresh-payment")).to_have_count(0)
     recovery.locator("[data-recovery-check]").click()
     expect(recovery.locator("[data-recovery-message]")).to_contain_text(paid_order["invoiceNumber"])
-    recovery.locator("[data-recovery-open]").click()
+    with page.expect_navigation(wait_until="domcontentloaded"):
+        recovery.locator("[data-recovery-open]").click()
     expect(page.locator("[data-payment-history] tbody tr")).to_have_count(2)
     assert page.evaluate("(k)=>localStorage.getItem(k)",storage_key) is None
     timings['mixed_balance_collection_recovery_ms']=round((perf_counter()-started)*1000)
