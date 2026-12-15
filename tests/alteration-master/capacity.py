@@ -155,8 +155,24 @@ with sync_playwright() as pw:
         expect(page.locator("[data-service-id]")).to_have_count(0)
     page.locator("#pos-alteration").click()
     expect(page.locator("#pos-alteration")).to_have_attribute("aria-pressed","true")
+    expect(page.locator(f'[data-service-id="{service["id"]}"]')).to_be_visible(timeout=15000)
+    catalogue_requests=[]
+    def count_catalogue(request):
+        if "/pos/booking-alterations?" in request.url:
+            catalogue_requests.append(request.url)
+    page.on("request",count_catalogue)
+    with page.expect_response(lambda r: "/pos/booking-alterations?" in r.url and r.status==200):
+        page.locator("#find-product").click()
+    expect(page.locator("#product-grid")).to_have_attribute("aria-busy","false")
+    assert len(catalogue_requests)==1,catalogue_requests
+    page.locator("#product-search").fill("Dishdasha Sleeve Shortening")
+    expect(page.locator("#product-grid")).to_have_attribute("aria-busy","false")
     page.locator(f'[data-service-id="{service["id"]}"]').click()
     expect(page.locator("#item-dialog")).to_be_visible()
+    expect(page.locator("#alt-current-0")).to_be_visible()
+    assert len(catalogue_requests)==1,catalogue_requests
+    page.remove_listener("request",count_catalogue)
+    print("PASS: explicit refresh, local search and item open without redundant service catalogue requests",flush=True)
     expect(page.locator("#line-size,#line-colour")).to_have_count(0)
     page.locator("#alt-current-0").fill("60")
     page.locator("#alt-target-0").fill("57")
