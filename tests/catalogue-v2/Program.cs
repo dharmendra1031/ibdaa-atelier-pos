@@ -1605,6 +1605,95 @@ foreach(byte reconcileStage in new byte[]{3,4})
 reconcileJob=(await jobs.ReadAsync(currentTailor,reconcileJob.Id,null,ct)).Rows.Single();
 await jobs.QualityCheckAsync(actor,reconcileJob.Id,reconcileJob.Version,true,null,ct);
 await CheckReconcileDemand(reconcileBefore.AvailableQuantity,reconcileBefore.OutstandingQuantity,"MAT-05D QC releases remaining demand without additional stock movement");
+// MAT-05E.1: two authenticated employees, separate orders, one shared physical receipt.
+var multiTailorA=await auth.AuthenticateAsync("ci-balance-tailor-1",password,ct)??throw new Exception("MAT-05E.1 first login failed");
+var multiTailorB=await auth.AuthenticateAsync("ci-balance-tailor-2",password,ct)??throw new Exception("MAT-05E.1 second login failed");
+Check(multiTailorA.UserId!=multiTailorB.UserId&&multiTailorA.Role==FreshRole.Tailor&&multiTailorB.Role==FreshRole.Tailor,"MAT-05E.1 distinct authenticated tailor identities");
+var multiMapping=await purchaseSvc.RequirementsAsync(actor,balanceProduct1,ct);
+await purchaseSvc.SaveRequirementAsync(actor,balanceProduct1,multiMapping.Version,matId,2.25m,ct);
+var multiBefore=await ReadReconcileDemand();
+var multiStockBefore=(await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId);
+async Task<FreshJobRow> BookMultiTailorJob(FreshAuthIdentity target)
+{
+    var cart=MatOverrideCart(new FreshBookingLine(balanceProduct1,1,null,null,balancePrice1,[],target.UserId));
+    var key=Guid.NewGuid();
+    var quote=await pos.BookWalkInAsync(actor,key,gccIds["KW"],cart,ct,preview:true);
+    Check(quote.LineDates!.Single().TailorId==target.UserId,"MAT-05E.1 manual quote respects assigned employee");
+    var order=await pos.BookWalkInAsync(actor,key,gccIds["KW"],cart,ct,confirmedQuote:quote.Quote);
+    return (await jobs.ReadAsync(target,null,null,ct,search:order.InvoiceNumber)).Rows.Single();
+}
+var multiJobA=await BookMultiTailorJob(multiTailorB);
+await jobs.ReassignAsync(actor,multiJobA.Id,multiJobA.Version,multiTailorA.UserId,"CI material access reassignment",ct);
+multiJobA=(await jobs.ReadAsync(multiTailorA,multiJobA.Id,null,ct)).Rows.Single();
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.MaterialUsageAsync(multiTailorB,multiJobA.Id,null,ct),"MAT-05E.1 old tailor loses material history after reassignment");
+var multiJobB=await BookMultiTailorJob(multiTailorB);
+Check(multiJobA.Id!=multiJobB.Id&&multiJobA.Invoice!=multiJobB.Invoice,"MAT-05E.1 separate jobs and orders");
+foreach(var pair in new[]{(Actor:multiTailorA,Job:multiJobA),(Actor:multiTailorB,Job:multiJobB)})
+    await jobs.UpdateAsync(pair.Actor,pair.Job.Id,pair.Job.Version,2,ct);
+await CheckReconcileDemand(multiBefore.AvailableQuantity,multiBefore.OutstandingQuantity+4.5m,"MAT-05E.1 two bookings reserve demand only");
+var multiSource=(await purchaseSvc.MaterialUsageAsync(multiTailorA,multiJobA.Id,null,ct)).Sources.Single(x=>x.Kind==1&&x.Id==usageSource.Id);
+Check(multiSource.Available>0m&&multiSource.Available<=1000000m,"MAT-05E.1 shared receipt positive");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.SaveMaterialUsageAsync(multiTailorB,Guid.NewGuid(),multiJobA.Id,1,multiSource.Id,1m,0m,0m,null,ct,1),"MAT-05E.1 former tailor cannot issue against reassigned job");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.SaveMaterialUsageAsync(multiTailorA,Guid.NewGuid(),multiJobB.Id,1,multiSource.Id,1m,0m,0m,null,ct,1),"MAT-05E.1 other tailor cannot issue against foreign job");
+var multiGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+async Task<long?> MultiIssue(FreshAuthIdentity employee,long item,Guid key,Task gate)
+{
+    await gate;
+    try{return await purchaseSvc.SaveMaterialUsageAsync(employee,key,item,1,multiSource.Id,multiSource.Available,0m,0m,"CI two tailor issue",ct,1);}
+    catch(ArgumentException){return null;}
+    catch(FreshPurchaseConflictException){return null;}
+}
+var multiTasks=new[]{MultiIssue(multiTailorA,multiJobA.Id,Guid.NewGuid(),multiGate.Task),MultiIssue(multiTailorB,multiJobB.Id,Guid.NewGuid(),multiGate.Task)};
+multiGate.SetResult(true);
+var multiResults=await Task.WhenAll(multiTasks);
+Check(multiResults.Count(x=>x.HasValue)==1,"MAT-05E.1 two authenticated tailors cannot over-issue same receipt");
+var winner=multiResults[0].HasValue?(Actor:multiTailorA,Job:multiJobA):(Actor:multiTailorB,Job:multiJobB);
+var loser=multiResults[0].HasValue?(Actor:multiTailorB,Job:multiJobB):(Actor:multiTailorA,Job:multiJobA);
+var multiIssue=multiResults.Single(x=>x.HasValue)!.Value;
+var multiDemandUsed=Math.Min(2.25m,multiSource.Available);
+await CheckReconcileDemand(multiBefore.AvailableQuantity-multiSource.Available,multiBefore.OutstandingQuantity+4.5m-multiDemandUsed,"MAT-05E.1 one winning issue deducts stock and its own demand");
+await Reject<UnauthorizedAccessException>(()=>purchaseSvc.SaveMaterialUsageAsync(loser.Actor,Guid.NewGuid(),winner.Job.Id,0,0,0m,multiSource.Available,0m,null,ct,2,multiIssue),"MAT-05E.1 foreign tailor cannot return winning issue");
+await Reject<ArgumentException>(()=>purchaseSvc.SaveMaterialUsageAsync(loser.Actor,Guid.NewGuid(),loser.Job.Id,0,0,0m,multiSource.Available,0m,null,ct,2,multiIssue),"MAT-05E.1 issue ID cannot be returned through another job");
+var mixedGate=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+var mixedReturnKey=Guid.NewGuid();
+var mixedIssueKey=Guid.NewGuid();
+async Task<long?> MixedReturn()
+{
+    await mixedGate.Task;
+    try{return await purchaseSvc.SaveMaterialUsageAsync(winner.Actor,mixedReturnKey,winner.Job.Id,0,0,0m,multiSource.Available,0m,"CI two tailor return",ct,2,multiIssue);}
+    catch(FreshPurchaseConflictException){return null;}
+}
+var mixedReturnTask=MixedReturn();
+var mixedIssueTask=MultiIssue(loser.Actor,loser.Job.Id,mixedIssueKey,mixedGate.Task);
+mixedGate.SetResult(true);
+await Task.WhenAll(mixedReturnTask,mixedIssueTask);
+var mixedReturnId=await mixedReturnTask;
+var mixedIssueId=await mixedIssueTask;
+Check(mixedReturnId.HasValue||!mixedIssueId.HasValue,"MAT-05E.1 stock cannot be issued until concurrent return commits");
+await CheckReconcileDemand(multiBefore.AvailableQuantity-multiSource.Available+(mixedReturnId.HasValue?multiSource.Available:0m)-(mixedIssueId.HasValue?multiSource.Available:0m),
+    multiBefore.OutstandingQuantity+4.5m-multiDemandUsed+(mixedReturnId.HasValue?multiDemandUsed:0m)-(mixedIssueId.HasValue?multiDemandUsed:0m),"MAT-05E.1 simultaneous issue and return reconcile committed movements");
+mixedReturnId??=await purchaseSvc.SaveMaterialUsageAsync(winner.Actor,mixedReturnKey,winner.Job.Id,0,0,0m,multiSource.Available,0m,"CI two tailor return",ct,2,multiIssue);
+mixedIssueId??=await purchaseSvc.SaveMaterialUsageAsync(loser.Actor,mixedIssueKey,loser.Job.Id,1,multiSource.Id,multiSource.Available,0m,0m,"CI two tailor issue",ct,1);
+Check(await purchaseSvc.SaveMaterialUsageAsync(loser.Actor,mixedIssueKey,loser.Job.Id,1,multiSource.Id,multiSource.Available,0m,0m,"CI two tailor issue",ct,1)==mixedIssueId,"MAT-05E.1 retry does not duplicate concurrent issue");
+await purchaseSvc.SaveMaterialUsageAsync(loser.Actor,Guid.NewGuid(),loser.Job.Id,0,0,0m,multiSource.Available,0m,"CI close second issue",ct,2,mixedIssueId);
+await CheckReconcileDemand(multiBefore.AvailableQuantity,multiBefore.OutstandingQuantity+4.5m,"MAT-05E.1 complete returns restore physical stock and demand");
+var multiStockAfter=(await purchaseSvc.StockAsync(actor,null,null,ct)).Balances.Single(x=>x.MaterialId==matId);
+Check(multiStockAfter.AvailableQuantity==multiStockBefore.AvailableQuantity&&multiStockAfter.ValueKwd==multiStockBefore.ValueKwd,"MAT-05E.1 complete returns restore exact stock value");
+foreach(var pair in new[]{(Actor:multiTailorA,Job:multiJobA),(Actor:multiTailorB,Job:multiJobB)})
+{
+    var ownerLedger=await purchaseSvc.MaterialUsageAsync(actor,pair.Job.Id,null,ct);
+    Check(ownerLedger.Rows.Count==2&&ownerLedger.Rows.Sum(x=>x.CostKwd)==0m&&ownerLedger.Issues.Count==0,"MAT-05E.1 each job has exactly one issue and one full return with zero net cost");
+    Check((await purchaseSvc.MaterialUsageAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.All(x=>x.CostKwd is null),"MAT-05E.1 both tailors see quantities but never costs");
+    foreach(byte stage in new byte[]{3,4})
+    {
+        var row=(await jobs.ReadAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.Single();
+        await jobs.UpdateAsync(pair.Actor,row.Id,row.Version,stage,ct);
+    }
+    var ready=(await jobs.ReadAsync(pair.Actor,pair.Job.Id,null,ct)).Rows.Single();
+    await jobs.QualityCheckAsync(actor,ready.Id,ready.Version,true,null,ct);
+}
+await CheckReconcileDemand(multiBefore.AvailableQuantity,multiBefore.OutstandingQuantity,"MAT-05E.1 QC releases both outstanding demands without further stock changes");
+Console.WriteLine("MAT-05E.1 MULTI-TAILOR MATERIAL CONCURRENCY ACCEPTANCE PASS");
 var mobileMeasurementKey=Guid.NewGuid();
 var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
 var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);
