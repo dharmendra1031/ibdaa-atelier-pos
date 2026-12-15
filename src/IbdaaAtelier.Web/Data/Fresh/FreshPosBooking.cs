@@ -73,31 +73,7 @@ public sealed partial class FreshProductService
             if(address.Length>4000)throw new ArgumentException("Address too long.");
         }
         if(mixed&&alteration)throw new ArgumentException("Invalid cart.");
-        string canonical;
-        if(alteration)
-        {
-            if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
-            canonical=IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(payload);
-        }
-        else if(mixed)
-        {
-            if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
-            FreshMixedBookingLine[] lines;
-            try{lines=JsonSerializer.Deserialize<FreshMixedBookingLine[]>(payload,BookingJson)??[];}
-            catch(JsonException){throw new ArgumentException("Invalid cart.");}
-            if(lines.Length is <2 or >20||lines.Any(l=>l is null||l.Kind is not ("product" or "alteration")||l.Line.ValueKind!=JsonValueKind.Object)
-                ||!lines.Any(l=>l.Kind=="product")||!lines.Any(l=>l.Kind=="alteration"))throw new ArgumentException("Invalid cart.");
-            var normalized=new List<FreshMixedBookingLine>();
-            foreach(var line in lines)
-            {
-                var one="["+line.Line.GetRawText()+"]";
-                var valid=line.Kind=="product"?ValidateProductLines(one):IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(one);
-                using var doc=JsonDocument.Parse(valid);
-                normalized.Add(new(line.Kind,doc.RootElement[0].Clone()));
-            }
-            canonical=JsonSerializer.Serialize(normalized,BookingJson);
-        }
-        else canonical=ValidateProductLines(payload);
+        var canonical=ValidateCartPayload(actor,payload,alteration,mixed);
         if(canonical.Length>65536)throw new ArgumentException("Cart exceeds size limit.");
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
@@ -187,6 +163,38 @@ public sealed partial class FreshProductService
             };
             throw new ArgumentException(detail);
         }
+    }
+    // The booking and draft paths share the same structural cart validation.
+    private static string ValidateCartPayload(FreshAuthIdentity actor,string payload,bool alteration,bool mixed)
+    {
+        if(string.IsNullOrWhiteSpace(payload)||payload.Length>65536||alteration&&mixed)
+            throw new ArgumentException("Invalid cart.");
+        string canonical;
+        if(alteration)
+        {
+            if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
+            canonical=IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(payload);
+        }
+        else if(mixed)
+        {
+            if(!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))throw new UnauthorizedAccessException();
+            FreshMixedBookingLine[] lines;
+            try{lines=JsonSerializer.Deserialize<FreshMixedBookingLine[]>(payload,BookingJson)??[];}
+            catch(JsonException){throw new ArgumentException("Invalid cart.");}
+            if(lines.Length is <2 or >20||lines.Any(l=>l is null||l.Kind is not ("product" or "alteration")||l.Line.ValueKind!=JsonValueKind.Object)
+                ||!lines.Any(l=>l.Kind=="product")||!lines.Any(l=>l.Kind=="alteration"))throw new ArgumentException("Invalid cart.");
+            var normalized=new List<FreshMixedBookingLine>();
+            foreach(var line in lines)
+            {
+                var one="["+line.Line.GetRawText()+"]";
+                var valid=line.Kind=="product"?ValidateProductLines(one):IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.ValidateLines(one);
+                using var doc=JsonDocument.Parse(valid);
+                normalized.Add(new(line.Kind,doc.RootElement[0].Clone()));
+            }
+            canonical=JsonSerializer.Serialize(normalized,BookingJson);
+        }
+        else canonical=ValidateProductLines(payload);
+        return canonical;
     }
     private static string ValidateProductLines(string payload)
     {

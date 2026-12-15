@@ -84,7 +84,7 @@ IF DATABASEPROPERTYEX(N'IbdaaCatalogueV2_Restore',N'Status')<>N'ONLINE' OR DB_ID
 DBCC CHECKDB(N'IbdaaCatalogueV2_Restore') WITH NO_INFOMSGS, ALL_ERRORMSGS;
 GO
 DECLARE @schema sysname,@table sysname,@sql nvarchar(max),@source bigint,@restored bigint,@checked int=0;
-IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>43 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
+IF (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>44 OR (SELECT COUNT(*) FROM sys.tables WHERE is_ms_shipped=0)<>
  (SELECT COUNT(*) FROM IbdaaCatalogueV2_Restore.sys.tables WHERE is_ms_shipped=0)
  THROW 53905,'Restored table count differs',1;
 DECLARE table_scan CURSOR LOCAL FAST_FORWARD FOR SELECT SCHEMA_NAME(schema_id),name FROM sys.tables WHERE is_ms_shipped=0;

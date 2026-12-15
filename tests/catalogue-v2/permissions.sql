@@ -32,6 +32,10 @@ EXECUTE AS USER='ibdaa_catalogue_ci';
 IF IS_ROLEMEMBER('db_owner')<>0 OR HAS_PERMS_BY_NAME('dbo.FinancialTransactions','OBJECT','UPDATE')<>0
    OR HAS_PERMS_BY_NAME('dbo.ActivityLogs','OBJECT','DELETE')<>0
    OR HAS_PERMS_BY_NAME('dbo.Products','OBJECT','DELETE')<>0
+   OR HAS_PERMS_BY_NAME('dbo.PosDrafts','OBJECT','SELECT')<>0
+   OR HAS_PERMS_BY_NAME('dbo.PosDrafts','OBJECT','INSERT')<>0
+   OR HAS_PERMS_BY_NAME('dbo.PosDrafts','OBJECT','UPDATE')<>0
+   OR HAS_PERMS_BY_NAME('dbo.PosDrafts','OBJECT','DELETE')<>0
    THROW 54301,'Unexpected privileges.',1;
 REVERT;
 PRINT 'Catalogue restricted CI principal verified.';

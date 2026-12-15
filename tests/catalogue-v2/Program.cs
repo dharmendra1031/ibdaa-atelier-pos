@@ -123,6 +123,22 @@ await Reject<UnauthorizedAccessException>(()=>matSvc.ReadAsync(actor with {Permi
 var category=new CategoryService(cs);
 var product=new ProductService(cs);
 var pos=new FreshProductService(cs);
+var draftInput=new FreshPosDraftInput(Guid.NewGuid(),1,1,1,
+    """[{"productId":1,"quantity":1,"sizeId":null,"colourId":null,"quotedPrice":20,"measurements":[]}]""");
+Check(await pos.ReadPosDraftAsync(actor,ct) is null,"SIMPLE-08C3 initially no POS draft");
+var posDraft=await pos.SavePosDraftAsync(actor,null,draftInput,ct);
+Check(posDraft.Data.RequestKey==draftInput.RequestKey&&posDraft.ExpiresAtUtc>DateTime.UtcNow,"SIMPLE-08C3 private draft saved");
+Check((await pos.ReadPosDraftAsync(actor,ct))?.Revision==posDraft.Revision,"SIMPLE-08C3 draft read back");
+await Reject<FreshPosDraftConflictException>(()=>pos.SavePosDraftAsync(actor,null,draftInput,ct),"SIMPLE-08C3 duplicate draft creation blocked");
+var revisedDraft=await pos.SavePosDraftAsync(actor,posDraft.Revision,draftInput with{Notes="draft only"},ct);
+Check(revisedDraft.Revision!=posDraft.Revision&&revisedDraft.Data.Notes=="draft only","SIMPLE-08C3 draft revision updated");
+await Reject<FreshPosDraftConflictException>(()=>pos.DeletePosDraftAsync(actor,posDraft.Revision,ct),"SIMPLE-08C3 stale tab cannot delete draft");
+await Reject<UnauthorizedAccessException>(()=>pos.ReadPosDraftAsync(actor with{AuthVersion=2},ct),"SIMPLE-08C3 stale authentication denied");
+await Reject<UnauthorizedAccessException>(()=>pos.ReadPosDraftAsync(actor with{Role=FreshRole.Tailor},ct),"SIMPLE-08C3 tailor denied");
+await Reject<ArgumentException>(()=>pos.SavePosDraftAsync(actor,revisedDraft.Revision,draftInput with{Payload="[]"},ct),"SIMPLE-08C3 invalid empty cart denied");
+await pos.DeletePosDraftAsync(actor,revisedDraft.Revision,ct);
+Check(await pos.ReadPosDraftAsync(actor,ct) is null,"SIMPLE-08C3 draft discard without booking");
+
 var numeric=new CatalogueMeasurement(null,"CHEST","Chest","الصدر",1,"cm",2,20,200,true,null,0,true);
 var notes=new CatalogueMeasurement(null,"NOTE","Notes","ملاحظات",2,null,0,null,null,false,null,1,true);
 var choice=new CatalogueMeasurement(null,"STYLE","Style","النمط",3,null,0,null,null,false,"[{\"code\":\"classic\",\"name\":\"Classic\",\"nameAr\":\"كلاسيكي\"}]",2,true);

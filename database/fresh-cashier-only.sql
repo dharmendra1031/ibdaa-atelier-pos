@@ -1534,6 +1534,60 @@ BEGIN
   AND (o.CashierId=@actor OR EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&1)=1));
 END;';
  GRANT EXECUTE ON dbo.FreshTransactionRecovery TO ibdaa_runtime_guard;
+ -- One private, expiring unsubmitted POS draft per authenticated user.
+ -- This storage never creates orders, ledger entries or capacity reservations.
+ IF OBJECT_ID(N'dbo.PosDrafts',N'U') IS NULL
+ CREATE TABLE dbo.PosDrafts(
+  UserId int NOT NULL CONSTRAINT PK_PosDrafts PRIMARY KEY REFERENCES dbo.Users(UserId),
+  AuthVersion int NOT NULL,
+  RequestKey uniqueidentifier NOT NULL,
+  Revision uniqueidentifier NOT NULL,
+  DraftJson nvarchar(max) NOT NULL,
+  ExpiresAtUtc datetime2(0) NOT NULL,
+  CONSTRAINT CK_PosDrafts_Json CHECK(ISJSON(DraftJson)=1 AND DATALENGTH(DraftJson)<=262144)
+ );
+ EXEC sys.sp_executesql N'CREATE OR ALTER PROCEDURE dbo.FreshPosDraft
+ @actor int,@version int,@action tinyint,@revision uniqueidentifier=NULL,@key uniqueidentifier=NULL,@draft nvarchar(max)=NULL
+ AS
+ BEGIN
+ SET NOCOUNT ON; SET XACT_ABORT ON;
+ IF @@TRANCOUNT=0 OR NOT EXISTS(SELECT 1 FROM dbo.Users WITH(HOLDLOCK)
+ WHERE UserId=@actor AND AuthVersion=@version AND Role IN(1,2,4) AND IsActive=1
+ AND (LockedUntilUtc IS NULL OR LockedUntilUtc<=SYSUTCDATETIME()) AND (PermissionMask&14)=14)
+ THROW 52601,''Draft permission required'',1;
+ IF @action IS NULL OR @action NOT IN(1,2,3) OR
+ (@action=2 AND (@key IS NULL OR @key=''00000000-0000-0000-0000-000000000000'' OR ISNULL(ISJSON(@draft),0)<>1 OR DATALENGTH(@draft)>262144))
+ OR (@action=3 AND @revision IS NULL) THROW 52602,''Invalid draft request'',1;
+ DECLARE @current uniqueidentifier,@storedKey uniqueidentifier,@storedVersion int,@expiry datetime2(0),@now datetime2(0)=SYSUTCDATETIME();
+ SELECT @current=Revision,@storedKey=RequestKey,@storedVersion=AuthVersion,@expiry=ExpiresAtUtc
+ FROM dbo.PosDrafts WITH(UPDLOCK,HOLDLOCK) WHERE UserId=@actor;
+ IF @current IS NOT NULL AND (@storedVersion<>@version OR @expiry<=@now OR EXISTS(
+ SELECT 1 FROM dbo.TransactionRequests WITH(HOLDLOCK) WHERE RequestKey=@storedKey))
+ BEGIN
+  DELETE dbo.PosDrafts WHERE UserId=@actor; SET @current=NULL;
+ END;
+ IF @action=1
+ BEGIN
+  SELECT Revision,RequestKey,DraftJson,ExpiresAtUtc FROM dbo.PosDrafts WHERE UserId=@actor;
+  RETURN;
+ END;
+ IF (@current IS NULL AND @revision IS NOT NULL) OR (@current IS NOT NULL AND (@revision IS NULL OR @revision<>@current))
+ THROW 52603,''Draft changed; reload before editing'',1;
+ IF @action=3
+ BEGIN
+  DELETE dbo.PosDrafts WHERE UserId=@actor; RETURN;
+ END;
+ IF EXISTS(SELECT 1 FROM dbo.TransactionRequests WITH(HOLDLOCK) WHERE RequestKey=@key)
+ THROW 52603,''Transaction key already used'',1;
+ DECLARE @next uniqueidentifier=NEWID(),@until datetime2(0)=DATEADD(hour,24,@now);
+ IF @current IS NULL
+ INSERT dbo.PosDrafts(UserId,AuthVersion,RequestKey,Revision,DraftJson,ExpiresAtUtc) VALUES(@actor,@version,@key,@next,@draft,@until);
+ ELSE
+ UPDATE dbo.PosDrafts SET RequestKey=@key,Revision=@next,DraftJson=@draft,ExpiresAtUtc=@until WHERE UserId=@actor;
+ SELECT Revision,RequestKey,DraftJson,ExpiresAtUtc FROM dbo.PosDrafts WHERE UserId=@actor;
+ END;';
+ DENY SELECT,INSERT,UPDATE,DELETE ON dbo.PosDrafts TO ibdaa_runtime_guard;
+ GRANT EXECUTE ON dbo.FreshPosDraft TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshPaymentOrder TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShopHandover TO ibdaa_runtime_guard;
  GRANT EXECUTE ON dbo.FreshShipmentPage TO ibdaa_runtime_guard;
