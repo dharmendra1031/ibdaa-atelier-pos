@@ -247,6 +247,51 @@ with sync_playwright() as pw:
     expect(card).to_contain_text("Due date: "+due_text)
     stale=ctx.request.post(BASE+"/production/reassign",form=dict(fields,target=alternate,reason="CI stale",confirmed="true"),max_redirects=0)
     assert stale.status==409,(stale.status,stale.text())
+    # MAT-07: complete the real native alteration (no material issued) through the reassigned tailor.
+    alt_job_id=card.get_attribute("data-job-card")
+    expect(page.locator("[data-job-material-cost]")).to_have_text("—")
+    expect(page.locator("[data-job-direct-balance]")).to_have_text("—")
+    expect(page.locator("[data-no-material-confirmation]")).to_have_count(0)
+    alt_tailor_ctx=browser.new_context(ignore_https_errors=True)
+    alt_tailor_page=alt_tailor_ctx.new_page()
+    alt_tailor_page.goto(BASE+"/login")
+    alt_tailor_page.locator("#UserName").fill("ci-balance-tailor-1")
+    alt_tailor_page.locator("#Password").fill(os.environ["IBDAA_CATALOGUE_CI_LOGIN"])
+    alt_tailor_page.locator("#loginForm button[type=submit]").click()
+    expect(alt_tailor_page).to_have_url(BASE+"/dashboard")
+    assert alt_tailor_page.goto(job_url).status==200
+    for stage in (2,3,4):
+        alt_tailor_page.locator("form[data-production-update] button").click()
+        expect(alt_tailor_page.locator("[data-production-status]")).to_have_attribute("data-production-status",str(stage))
+    expect(alt_tailor_page.locator("[data-job-material-cost],[data-job-direct-balance],[data-labour]")).to_have_count(0)
+    assert page.goto(job_url).status==200
+    page.locator("form[data-qc] button[value=true]").click()
+    expect(page.locator("[data-production-status]")).to_have_attribute("data-production-status","5")
+    expect(page.locator("[data-job-material-cost]")).to_have_text("—")
+    labour=page.locator("form[data-labour]")
+    expect(labour.locator("[data-no-material-confirmation]")).to_have_value("false")
+    labour.locator('input[name="amount"]').fill("1.000")
+    labour.locator('input[name="reason"]').fill("CI alteration labour; no shop material used")
+    labour.locator("[data-no-material-confirmation]").select_option("true")
+    labour.locator('input[name="confirmed"]').check()
+    labour.locator("button[type=submit],button:not([type])").click()
+    expect(page.locator("[data-job-material-cost]")).to_have_text("0.000")
+    expect(page.locator("[data-labour-cost]")).to_have_text("1.000")
+    from decimal import Decimal
+    expected_balance=f'{Decimal(str(service["price"]))-Decimal("1.000"):.3f}'
+    expect(page.locator("[data-job-direct-balance]")).to_have_text(expected_balance)
+    assert page.goto(BASE+"/reports/job-profitability?kind=3&costing=1&search="+order["invoiceNumber"]).status==200
+    alt_profit=page.locator(f'tr[data-profitability-job="{alt_job_id}"]')
+    expect(alt_profit).to_have_count(1)
+    expect(alt_profit.locator("td").nth(2)).to_have_text("Alteration")
+    expect(alt_profit.locator("td").nth(5)).to_have_text("0.000")
+    expect(alt_profit.locator("td").nth(6)).to_have_text("1.000")
+    expect(alt_profit.locator("td").nth(7)).to_have_text(expected_balance)
+    assert page.goto(BASE+"/reports/job-profitability?kind=3&costing=2&search="+order["invoiceNumber"]).status==200
+    expect(page.locator(f'tr[data-profitability-job="{alt_job_id}"]')).to_have_count(0)
+    assert alt_tailor_ctx.request.get(BASE+"/reports/job-profitability",max_redirects=0).status==403
+    alt_tailor_ctx.close()
+    print("PASS: MAT-07 native material-free alteration, actual tailor stages, QC, explicit zero, owner report and pending filter",flush=True)
     # Keep the new skill isolated to this test. Existing tailoring and later management tests remain unchanged.
     print("PASS: native alteration service-skilled reassignment, unchanged delivery, unskilled and stale rejection",flush=True)
     print("PASS: independent Kuwait/GCC policy preview, no final delivery promise",flush=True)
