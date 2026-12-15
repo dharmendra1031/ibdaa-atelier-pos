@@ -307,7 +307,14 @@
   for(const cat of catalogueRows)option(category,cat.id,name(cat));
   category.value=Array.from(category.options).some(o=>o.value===previous)?previous:'';}
  async function initialiseCatalogue(){
-   try{const initialVersion=catalogueVersion;catalogueRows=await get(root.dataset.categories,{});if(alteration)return;drawCategories();if(initialVersion!==catalogueVersion)return;await searchProducts();if(alteration)return;
+   try{
+    // The first unfiltered product page does not depend on the category list.
+    const initialVersion=catalogueVersion;
+    const categories=get(root.dataset.categories,{}).then(rows=>{catalogueRows=rows;if(!alteration)drawCategories();}).catch(e=>{if(!alteration)message(e.message);});
+    const firstPage=searchProducts();
+    await Promise.all([categories,firstPage]);
+    // Do not overwrite the cashier's search or mode if they interacted during startup.
+    if(alteration||catalogueVersion!==initialVersion+1)return;
     const initial=root.dataset.initialProduct;if(initial&&!busy&&!completed&&!uncertain&&!item){const b=Array.from(productGrid.querySelectorAll('button')).find(x=>x.dataset.productId===initial);if(b)b.click();else{option(products,initial,initial);products.value=initial;await openItem();}}
    }catch(e){message(e.message);}
  }
