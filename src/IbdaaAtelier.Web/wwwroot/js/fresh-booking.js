@@ -190,6 +190,25 @@
  });
  let catalogueVersion=0, nextBefore=null, cursors=[null], appliedSearch='', appliedCategory='', catalogueAbort=null, catalogueTimer=null, catalogueRows=[], firstProductPage=null, alterationCatalogue=null;
  const catalogueTimeoutMs=12000, catalogueTtlMs=15000;
+ // Short-lived page-local master data only. Never cache customer measurements,
+ // cart edits, stock-sensitive items or server scheduling/payment results.
+ const initialItemCache=new Map();
+ let itemCacheGeneration=0;
+ function clearItemCache(){initialItemCache.clear();itemCacheGeneration++;}
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clearItemCache();});
+ window.addEventListener('pagehide',clearItemCache);
+ async function initialProductDetails(args){
+  const key=String(args.id),cached=initialItemCache.get(key);
+  if(cached&&Date.now()-cached.at<catalogueTtlMs)return structuredClone(cached.data);
+  initialItemCache.delete(key);
+  const generation=itemCacheGeneration;
+  const data=await get(root.dataset.item,args);
+  if(generation===itemCacheGeneration&&data.product.type===2){
+   if(initialItemCache.size>=32)initialItemCache.delete(initialItemCache.keys().next().value);
+   initialItemCache.set(key,{at:Date.now(),data:structuredClone(data)});
+  }
+  return data;
+ }
  const recentAlterations=()=>alterationCatalogue&&Date.now()-alterationCatalogue.at<catalogueTtlMs?alterationCatalogue.data:null;
  const productGrid=el('product-grid'),category=el('pos-category');
  async function switchMode(next){
@@ -300,9 +319,9 @@
    if(!rows.length){const empty=document.createElement('p');empty.textContent=t('No active matching products. Check the search or review the catalogue in Product Master.','لا توجد منتجات نشطة مطابقة. راجع البحث أو الكتالوج.');productGrid.append(empty);}
   }catch(e){if((timedOut||!controller.signal.aborted)&&v===catalogueVersion){firstProductPage=null;el('catalogue-page').textContent=timedOut?t('Products timed out. Use Search to retry.','انتهت مهلة تحميل المنتجات. أعد البحث.'):e.message;el('more-products').hidden=true;el('previous-products').hidden=true;}}finally{clearTimeout(timeout);if(v===catalogueVersion){productGrid.setAttribute('aria-busy','false');el('more-products').disabled=false;el('previous-products').disabled=false;}}
  }
- el('find-product').onclick=()=>searchProducts();category.onchange=()=>searchProducts();el('more-products').onclick=()=>searchProducts(1);el('previous-products').onclick=()=>searchProducts(-1);
+ el('find-product').onclick=()=>{clearItemCache();searchProducts();};category.onchange=()=>searchProducts();el('more-products').onclick=()=>searchProducts(1);el('previous-products').onclick=()=>searchProducts(-1);
  el('product-search').addEventListener('input',()=>{clearTimeout(catalogueTimer);catalogueAbort?.abort();catalogueVersion++;productGrid.setAttribute('aria-busy','true');catalogueTimer=setTimeout(()=>searchProducts(0,alteration),250);});
- el('product-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchProducts();}});
+ el('product-search').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();clearItemCache();searchProducts();}});
  function drawCategories(){const previous=category.value;category.replaceChildren();option(category,'',t('All categories','كل الفئات'));
   for(const cat of catalogueRows)option(category,cat.id,name(cat));
   category.value=Array.from(category.options).some(o=>o.value===previous)?previous:'';}
@@ -446,7 +465,7 @@
   if(!id)return;const args={id};if(size)args.sizeId=size;if(initial)args.autoSize=true;
   let next;
   if(alteration){let data=recentAlterations();if(!data){data=await get(root.dataset.alterations,{includePolicy:true});if(version!==loadVersion||!itemDialog.open)return;alterationCatalogue={at:Date.now(),data};}if(data.automatic!==autoTailor||autoTailor===null)throw Error(t('Assignment settings changed. Reload POS.','تغيرت إعدادات الإسناد. أعد تحميل نقطة البيع.'));const s=data.services.find(x=>String(x.id)===id);if(!s||s.priceType===2&&!approveAltPrice)throw Error(t('Service or price permission unavailable. Review Alteration Master.','الخدمة أو صلاحية السعر غير متاحة.'));next={product:{...s,type:3},service:s,options:[],fields:[]};}
-  else next=await get(root.dataset.item,args);if(version!==loadVersion||!itemDialog.open)return;
+  else next=initial&&!keep&&!size?await initialProductDetails(args):await get(root.dataset.item,args);if(version!==loadVersion||!itemDialog.open)return;
 
 
   item=next;render();
@@ -763,6 +782,7 @@
     const plain=response.headers.get('content-type')?.includes('text/plain');
     const error=response.status===403?t('Booking permission denied. Ask the administrator.','لا توجد صلاحية للحجز. راجع المسؤول.'):plain&&(response.status===400||response.status===409||response.status===412)?await response.text():t('Delivery calculation failed. Retry or ask the administrator.','تعذر حساب موعد التسليم. أعد المحاولة أو راجع المسؤول.');
     if(version!==quoteVersion)return;
+    clearItemCache();
     el('cart-delivery-date').textContent=t('Date unavailable — review order','الموعد غير متاح — راجع الطلب');message(error);return;
    }
    const preview=await response.json(),current=open?payloadForm():scheduleForm();current.set('preview','true');
@@ -797,7 +817,7 @@
   root.dataset.paymentKey=crypto.randomUUID();
   for(const control of bookingForm.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
   frozenBooking=null;bookedOrder=null;completed=false;
-  cart=[];alterationCatalogue=null;pendingPdf=null;selectedCustomer=null;customer.replaceChildren();customer.disabled=false;el('walk-in-name').value='';el('walk-in-mobile').value='';
+  cart=[];alterationCatalogue=null;clearItemCache();pendingPdf=null;selectedCustomer=null;customer.replaceChildren();customer.disabled=false;el('walk-in-name').value='';el('walk-in-mobile').value='';
   closeCustomerResults();searchInput.value='';customerStatus.textContent='';
   el('selected-customer-name').textContent=t('No customer selected','لم يتم اختيار عميل');
   el('selected-customer-mobile').textContent='';
@@ -838,6 +858,7 @@
     closeReceiptTab();
     const detail=response.headers.get('content-type')?.includes('text/plain')?await response.text():t('Unable to confirm order. Review the request.','تعذر تأكيد الطلب. راجع الطلب.');
     if(response.status===400||response.status===412){
+     clearItemCache();
      uncertain=false;frozenBooking=null;customer.disabled=false;
      for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
      busy=false;deliveryFields();checkoutSync();

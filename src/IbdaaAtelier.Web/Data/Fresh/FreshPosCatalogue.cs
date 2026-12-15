@@ -90,18 +90,14 @@ public sealed partial class FreshProductService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         await CheckPos(conn,tx,actor,ct);
         FreshPosProduct product;
+        var options=new List<FreshPosOption>();
+        // Fetch product and its choices in one SQL command; keep live authorization,
+        // the existing transaction isolation and size validation unchanged.
         await using(var cmd=new SqlCommand("""
             SELECT p.ProductId,p.ProductCode,p.Name,p.NameAr,p.ProductType,COALESCE(p.DiscountPrice,p.RegularPrice),p.CategoryId,c.Name,c.NameAr,p.RequireSize,p.RequireColour
             FROM dbo.Products p JOIN dbo.Categories c ON c.CategoryId=p.CategoryId
-            WHERE p.ProductId=@id AND p.IsActive=1 AND (p.ProductType=2 OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND c.IsActive=1
-            """,conn,tx))
-        {
-            Id(cmd,"@id",id);await using var rd=await cmd.ExecuteReaderAsync(ct);
-            if(!await rd.ReadAsync(ct))return null;
-            product=PosRow(rd) with {CategoryId=rd.GetInt32(6),Category=rd.GetString(7),CategoryAr=rd.GetString(8),RequireSize=rd.GetBoolean(9),RequireColour=rd.GetBoolean(10)};
-        }
-        var options=new List<FreshPosOption>();
-        await using(var cmd=new SqlCommand("""
+            WHERE p.ProductId=@id AND p.IsActive=1 AND (p.ProductType=2 OR (p.ProductType=1 AND EXISTS(SELECT 1 FROM dbo.FreshReadyMadeStock stock WHERE stock.ProductId=p.ProductId AND stock.AvailableQuantity>0))) AND c.IsActive=1;
+            IF @@ROWCOUNT=0 RETURN;
             SELECT s.SizeId,CAST(1 AS tinyint),s.Name,s.NameAr,ps.DisplayOrder
             FROM dbo.ProductSizes ps JOIN dbo.Sizes s ON s.SizeId=ps.SizeId
             WHERE ps.ProductId=@id AND ps.IsActive=1 AND s.IsActive=1
@@ -113,6 +109,9 @@ public sealed partial class FreshProductService
             """,conn,tx))
         {
             Id(cmd,"@id",id);await using var rd=await cmd.ExecuteReaderAsync(ct);
+            if(!await rd.ReadAsync(ct))return null;
+            product=PosRow(rd) with {CategoryId=rd.GetInt32(6),Category=rd.GetString(7),CategoryAr=rd.GetString(8),RequireSize=rd.GetBoolean(9),RequireColour=rd.GetBoolean(10)};
+            if(!await rd.NextResultAsync(ct))throw new InvalidOperationException("Product options result unavailable.");
             while(await rd.ReadAsync(ct))options.Add(new(rd.GetInt32(0),rd.GetByte(1),rd.GetString(2),rd.GetString(3)));
         }
         if(options.Count(o=>o.Type==1)>200||options.Count(o=>o.Type==2)>200||sizeId.HasValue&&!options.Any(o=>o.Id==sizeId&&o.Type==1))throw new ArgumentException("Invalid option.");

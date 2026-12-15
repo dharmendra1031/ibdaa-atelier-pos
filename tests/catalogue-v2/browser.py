@@ -1651,6 +1651,20 @@ with sync_playwright() as pw:
             end_operation(label,start)
             perf_page.locator("#close-item").click()
             expect(perf_page.locator("#item-dialog")).not_to_be_visible()
+        assert operations["product_detail_first"]["requests"].get("GET /pos/booking-item",0)==1,operations
+        assert operations["product_detail_repeat"]["requests"].get("GET /pos/booking-item",0)==0,operations
+        # An explicit catalogue refresh must force fresh product details.
+        with perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-products" and r.status==200,timeout=15000):
+            perf_page.locator("#find-product").click()
+        catalogue_ready()
+        start=begin_operation()
+        with perf_page.expect_response(lambda r: urlparse(r.url).path=="/pos/booking-item" and r.status==200,timeout=15000):
+            perf_tile.click()
+        expect(perf_page.locator("#add-line")).to_be_enabled(timeout=15000)
+        end_operation("product_detail_after_refresh",start)
+        assert operations["product_detail_after_refresh"]["requests"].get("GET /pos/booking-item",0)==1,operations
+        perf_page.locator("#close-item").click()
+        print("PASS: initial tailoring detail cache, repeated open without request, explicit refresh revalidation")
         print("POS NETWORK BASELINE (CI; fresh browser context, not cold server): "+json.dumps({
             "cold_browser":cold,"warm_browser_first":warm_first,
             "warm_catalogue_samples":len(times),"warm_catalogue_p50_ms":median(times),
