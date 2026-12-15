@@ -17,7 +17,9 @@ public static class FreshMeasurementMethod
         _=>ar?"طريقة غير معروفة":"Unknown method"
     };
 }
-public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,[property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? TailorId=null);
+public sealed record FreshBookingMaterial(int MaterialId,decimal? QuantityPerPiece);
+public sealed record FreshBookingLine(int ProductId,int Quantity,int? SizeId,int? ColourId,decimal QuotedPrice,FreshBookingMeasurement[] Measurements,[property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? TailorId=null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] FreshBookingMaterial[]? Materials=null);
 public sealed record FreshMixedBookingLine(string Kind,JsonElement Line);
 public sealed record FreshBookingLineDate(int LineIndex,DateOnly DeliveryDate,int? TailorId=null,string? TailorName=null,string? TailorNameAr=null);
 public sealed record FreshTailorCandidate(int LineIndex,int TailorId,string TailorName,string? TailorNameAr,DateOnly FirstWorkDate,int AvailableMinutes,int RequiredMinutes,DateOnly DeliveryDate);
@@ -176,6 +178,7 @@ public sealed partial class FreshProductService
                 "Kuwait shipping requires area, block, street and house"=>"Enter area, block, street and house in Delivery details.",
                 "Manual tailor required"=>"Select a qualified tailor for every item before booking.",
                 "Automatic assignment enabled"=>"Tailor assignment setting changed. Reload POS.",
+                "Invalid order materials"=>"Review the required material quantities and units; reopen the item if its mapping changed.",
                 "Required measurement missing"=>"Required measurement missing. Edit the item in the cart.",
                 "Insufficient ready-made stock"=>"Insufficient ready-made stock for the selected size and colour. Review quantity.",
                 "Product or price changed; reload cart"=>"Product or price changed. Edit the cart and confirm the updated price.",
@@ -191,9 +194,10 @@ public sealed partial class FreshProductService
         catch(JsonException){throw new ArgumentException("Invalid cart.");}
         if(lines.Length is <1 or >20||lines.Any(l=>l is null||l.ProductId<=0||l.Quantity is <1 or >20||l.SizeId is <=0||l.ColourId is <=0||l.TailorId is <=0||
             l.QuotedPrice<=0||l.QuotedPrice>999999999999999.999m||decimal.Round(l.QuotedPrice,3)!=l.QuotedPrice||l.Measurements is null||l.Measurements.Length>200||
-            l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length))
+            l.Measurements.Any(m=>m is null||m.Id<=0||string.IsNullOrWhiteSpace(m.Value)||m.Value.Length>500||m.Method is not (null or 1 or 2))||l.Measurements.Select(m=>m.Id).Distinct().Count()!=l.Measurements.Length||
+            (l.Materials is not null&&(l.Materials.Length>200||l.Materials.Any(m=>m is null||m.MaterialId<=0||m.QuantityPerPiece is null or <0 or >1000000||decimal.Round(m.QuantityPerPiece.Value,3)!=m.QuantityPerPiece.Value)||l.Materials.Select(m=>m.MaterialId).Distinct().Count()!=l.Materials.Length))))
             throw new ArgumentException("Invalid cart.");
-        return JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray()}).ToArray(),BookingJson);
+        return JsonSerializer.Serialize(lines.Select(l=>l with{Measurements=l.Measurements.OrderBy(m=>m.Id).Select(m=>m with{Value=m.Value.Trim()}).ToArray(),Materials=l.Materials?.OrderBy(m=>m.MaterialId).ToArray()}).ToArray(),BookingJson);
         }
 
 }

@@ -197,6 +197,34 @@ BEGIN
  IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product AND l.altIndex IS NULL WHERE (l.altIndex IS NOT NULL OR p.ProductType=2) AND CASE WHEN l.altIndex IS NULL THEN @productAutomatic ELSE @altAutomatic END=0)
  AND NOT EXISTS(SELECT 1 FROM dbo.Users WHERE UserId=@actor AND (PermissionMask&64)=64) THROW 52502,''Manual tailor assignment permission required'',1;
  IF EXISTS(SELECT 1 FROM @lines l LEFT JOIN dbo.Products p ON p.ProductId=l.product AND l.altIndex IS NULL WHERE (l.altIndex IS NOT NULL OR p.ProductType=2) AND CASE WHEN l.altIndex IS NULL THEN @productAutomatic ELSE @altAutomatic END=0 AND l.chosenTailor IS NULL AND (@optionsLine IS NULL OR l.n<>@optionsLine)) THROW 52501,''Manual tailor required'',1;
+ -- Explicit per-garment overrides are optional for legacy/PDF clients. A supplied
+ -- list must match the current product mapping exactly; zero means no shop requirement.
+ DECLARE @materialLines TABLE(n int PRIMARY KEY);
+ DECLARE @materialInput TABLE(n int,material int NULL,quantity decimal(38,18) NULL);
+ INSERT @materialLines SELECT i.n FROM @input i WHERE i.isAlt=0 AND EXISTS(SELECT 1 FROM OPENJSON(i.body) p WHERE p.[key]=''materials'');
+ IF EXISTS(SELECT 1 FROM @materialLines l JOIN @input i ON i.n=l.n
+   WHERE ISNULL(ISJSON(JSON_QUERY(i.body,''$.materials''),ARRAY),0)<>1)
+ THROW 52501,''Invalid order materials'',1;
+ IF EXISTS(SELECT 1 FROM @materialLines l JOIN @input i ON i.n=l.n CROSS APPLY OPENJSON(i.body,''$.materials'') a
+   WHERE a.[type]<>5 OR (SELECT COUNT(*) FROM OPENJSON(a.value) p WHERE p.[key] IN(''materialId'',''quantityPerPiece'') AND p.[type]=2)<>2
+   OR (SELECT COUNT(*) FROM OPENJSON(a.value))<>2)
+ THROW 52501,''Invalid order materials'',1;
+ INSERT @materialInput
+ SELECT l.n,TRY_CONVERT(int,JSON_VALUE(a.value,''$.materialId'')),TRY_CONVERT(decimal(38,18),JSON_VALUE(a.value,''$.quantityPerPiece''))
+ FROM @materialLines l JOIN @input i ON i.n=l.n CROSS APPLY OPENJSON(i.body,''$.materials'') a;
+ IF EXISTS(SELECT 1 FROM @materialInput WHERE material IS NULL OR material<=0 OR quantity IS NULL OR quantity<0 OR quantity>1000000 OR quantity<>ROUND(quantity,3))
+ OR EXISTS(SELECT 1 FROM @materialInput GROUP BY n,material HAVING COUNT(*)>1)
+ OR EXISTS(SELECT 1 FROM @materialInput GROUP BY n HAVING COUNT(*)>200)
+ THROW 52501,''Invalid order materials'',1;
+ IF EXISTS(SELECT 1 FROM @materialLines x JOIN @productLines l ON l.n=x.n JOIN dbo.Products p ON p.ProductId=l.product WHERE p.ProductType<>2)
+ OR EXISTS(SELECT 1 FROM @materialInput x JOIN @productLines l ON l.n=x.n LEFT JOIN dbo.ProductMaterialRequirements r WITH(HOLDLOCK) ON r.ProductId=l.product AND r.MaterialId=x.material
+   LEFT JOIN dbo.Materials m ON m.MaterialId=x.material LEFT JOIN dbo.Units u ON u.UnitId=m.BaseUnitId
+   LEFT JOIN dbo.MaterialCategories c ON c.MaterialCategoryId=m.MaterialCategoryId LEFT JOIN dbo.Colours cl ON cl.ColourId=m.ColourId
+   WHERE r.MaterialId IS NULL OR u.UnitId IS NULL OR x.quantity<>ROUND(x.quantity,u.DecimalPlaces)
+   OR (x.quantity>0 AND (m.IsActive=0 OR u.IsActive=0 OR c.IsActive=0 OR (m.ColourId IS NOT NULL AND cl.IsActive=0))))
+ OR EXISTS(SELECT 1 FROM @materialLines x JOIN @productLines l ON l.n=x.n JOIN dbo.ProductMaterialRequirements r WITH(HOLDLOCK) ON r.ProductId=l.product
+   WHERE NOT EXISTS(SELECT 1 FROM @materialInput a WHERE a.n=x.n AND a.material=r.MaterialId))
+ THROW 52501,''Invalid order materials'',1;
  DECLARE @values TABLE(n int,id int,val nvarchar(500),method tinyint NULL,PRIMARY KEY(n,id));
  IF EXISTS(SELECT 1 FROM @productLines)
  BEGIN
@@ -395,8 +423,11 @@ BEGIN
    SET @item=SCOPE_IDENTITY();
    IF @type=2
    INSERT dbo.OrderMaterialRequirements(OrderItemId,MaterialId,MaterialName,UnitCode,QuantityPerPiece,PlannedQuantity)
-   SELECT @item,r.MaterialId,m.Name,u.UnitCode,r.QuantityPerPiece,CONVERT(decimal(28,3),r.QuantityPerPiece*@qty)
-   FROM dbo.ProductMaterialRequirements r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId WHERE r.ProductId=@product;
+   SELECT @item,r.MaterialId,m.Name,u.UnitCode,q.perPiece,CONVERT(decimal(28,3),q.perPiece*@qty)
+   FROM dbo.ProductMaterialRequirements r JOIN dbo.Materials m ON m.MaterialId=r.MaterialId JOIN dbo.Units u ON u.UnitId=m.BaseUnitId
+   LEFT JOIN @materialInput x ON x.n=@n AND x.material=r.MaterialId
+   CROSS APPLY(SELECT CONVERT(decimal(18,3),COALESCE(x.quantity,r.QuantityPerPiece)) AS perPiece) q
+   WHERE r.ProductId=@product AND q.perPiece>0;
    INSERT dbo.OrderItemMeasurements(OrderItemId,MeasurementId,MeasurementName,MeasurementNameAr,Unit,EntryUnit,MeasurementMethod,InputType,NumericValue,TextValue)
    SELECT @item,m.MeasurementId,md.Name,md.NameAr,m.Unit,CASE WHEN m.InputType=1 THEN m.Unit END,v.method,m.InputType,CASE WHEN m.InputType=1 THEN CONVERT(decimal(9,2),v.val) END,CASE WHEN m.InputType IN(2,3) THEN v.val END
    FROM @values v JOIN dbo.ProductMeasurements m ON m.MeasurementId=v.id AND m.ProductId=@product JOIN dbo.Measurements md ON md.MeasurementId=m.MeasurementId WHERE v.n=@n;

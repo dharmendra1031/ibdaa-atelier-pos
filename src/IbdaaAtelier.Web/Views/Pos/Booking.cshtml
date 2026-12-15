@@ -35,7 +35,7 @@
 <section id="item-materials" class="border-top pt-2 mt-2" hidden aria-labelledby="item-materials-title">
  <h3 class="h6" id="item-materials-title">@(ar?"المواد القياسية":"Standard materials")</h3>
  <div id="item-materials-content"></div>
- <p class="small text-secondary mb-0">@(ar?"الكميات المخططة من المنتج؛ ليست تأكيداً لتوفر المخزون أو الاستهلاك الفعلي.":"Planned quantities from Product Master, not a confirmation of stock availability or actual usage.")</p>
+ <p class="small text-secondary mb-0">@(ar?"عدّل الكمية لكل قطعة لهذا الطلب فقط. الصفر يعني عدم طلب مادة من المتجر. لا يؤكد ذلك توفر المخزون أو الاستهلاك الفعلي.":"Edit per garment for this order only. Zero means no shop requirement. Stock availability and actual usage are not confirmed.")</p>
 </section>
 <section class="border-top pt-2 mt-2" aria-live="polite"><h3 class="h6">@(ar?"الخياط والتسليم":"Tailor & delivery")</h3><label id="manual-tailor-field" hidden>@(ar?"الخياط المتاح":"Available tailor")<select id="manual-tailor" class="form-select" disabled aria-describedby="item-schedule"><option value="">@(ar?"اختر الخياط":"Choose tailor")</option></select></label><p id="item-schedule" class="small mb-0" style="white-space:pre-line">—</p></section>
 </div>

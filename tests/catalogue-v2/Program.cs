@@ -1420,6 +1420,30 @@ var browserActionSetup=(await pos.ShopSetupAsync(actor,0,null,null,ct))!;
 await pos.ShopSetupAsync(actor,8,browserActionSetup.Version,null,ct,automaticTailorAssignment:false);
 // A separate numeric-measurement job for the mobile browser, before the last management fixture.
 var mobileMeasurementCart=System.Text.Json.JsonSerializer.Serialize(new[]{new FreshBookingLine(id,1,tailoringProduct.Sizes[0].Id,tailoringProduct.Colours[0].Id,tailoringProduct.Price,[new FreshBookingMeasurement(chest.MeasurementId!.Value,"101",2)],tailorId)},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+// MAT-03 uses the same booking transaction, preserving legacy payloads and master mappings.
+var matOverrideLine=new FreshBookingLine(id,2,tailoringProduct.Sizes[0].Id,tailoringProduct.Colours[0].Id,tailoringProduct.Price,[new FreshBookingMeasurement(chest.MeasurementId!.Value,"101",2)],tailorId,[new(matId,2.25m)]);
+string MatOverrideCart(FreshBookingLine line)=>System.Text.Json.JsonSerializer.Serialize(new[]{line},new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+foreach(var invalidMaterials in new FreshBookingMaterial[][]{[new(matId,-1m)],[new(matId,1.2345m)],[new(matId,null)],[new(matId,1m),new(matId,2m)],[new(mappingButtons,1m)],[]})
+    await Reject<ArgumentException>(()=>pos.BookWalkInAsync(actor,Guid.NewGuid(),gccIds["KW"],MatOverrideCart(matOverrideLine with{Materials=invalidMaterials}),ct,preview:true),"MAT-03 invalid or stale material override rejected");
+foreach(var overrideQuantity in new[]{2.25m,0m})
+{
+    var overrideKey=Guid.NewGuid();
+    var overrideCart=MatOverrideCart(matOverrideLine with{Materials=[new(matId,overrideQuantity)]});
+    var overrideQuote=await pos.BookWalkInAsync(actor,overrideKey,gccIds["KW"],overrideCart,ct,preview:true);
+    var overrideOrder=await pos.BookWalkInAsync(actor,overrideKey,gccIds["KW"],overrideCart,ct,confirmedQuote:overrideQuote.Quote);
+    await using(var db=new SqlConnection(bootstrap))
+    {
+        await db.OpenAsync(ct);
+        await using var cmd=new SqlCommand("SELECT COUNT(*),COALESCE(SUM(r.PlannedQuantity),0) FROM dbo.OrderMaterialRequirements r JOIN dbo.OrderItems i ON i.OrderItemId=r.OrderItemId WHERE i.OrderId=@order",db);
+        cmd.Parameters.AddWithValue("@order",overrideOrder.Id);
+        await using var reader=await cmd.ExecuteReaderAsync(ct);
+        Check(await reader.ReadAsync(ct)&&reader.GetInt32(0)==(overrideQuantity==0?0:1)&&reader.GetDecimal(1)==overrideQuantity*2,"MAT-03 edited quantity snapshot or zero shop requirement");
+    }
+    Check((await pos.BookWalkInAsync(actor,overrideKey,gccIds["KW"],overrideCart,ct,confirmedQuote:overrideQuote.Quote)).Replayed,"MAT-03 idempotent material override");
+    var overrideRow=(await pos.OrderRegisterAsync(actor,overrideOrder.InvoiceNumber,null,null,null,null,ct)).Rows.Single();
+    await pos.CancelUnpaidOrderAsync(actor,overrideRow.Id,overrideRow.Version,"CI release material override fixture",ct);
+}
+Check((await purchaseSvc.RequirementsAsync(actor,id,ct)).Rows.Single().Quantity==4m,"MAT-03 master mapping unchanged");
 var mobileMeasurementKey=Guid.NewGuid();
 var mobileMeasurementQuote=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,preview:true);
 var mobileMeasurementOrder=await pos.BookWalkInAsync(actor,mobileMeasurementKey,gccIds["KW"],mobileMeasurementCart,ct,confirmedQuote:mobileMeasurementQuote.Quote);
