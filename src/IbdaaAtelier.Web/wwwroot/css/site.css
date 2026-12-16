@@ -1760,7 +1760,12 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
 .fresh-pos-workspace{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;min-width:0;}
 .fresh-pos-products,.fresh-pos-cart-panel{min-width:0;}
 .fresh-pos-products{display:flex;flex-direction:column;gap:4px;}
-.fresh-product-scroll{min-height:0;}
+.fresh-product-scroll{min-height:0;min-width:0;padding:3px;}
+.fresh-pos-products .fresh-catalogue-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr));}
+.fresh-pos-products .fresh-tile-details{min-width:0;width:100%;overflow-wrap:anywhere;}
+.fresh-catalogue-pagination{display:flex;flex-wrap:wrap;gap:8px;padding-block-start:8px;}
+.fresh-catalogue-pagination:has(> button:not([hidden])){border-top:1px solid var(--atelier-border);}
+.fresh-catalogue-pagination:not(:has(> button:not([hidden]))){display:none;}
 .fresh-customer-area{flex:0 0 auto;}
 .fresh-customer-source-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(112px,35%);gap:8px;align-items:start;}
 .fresh-customer-source-row> *{min-width:0;}
@@ -1800,11 +1805,11 @@ form:has(#working-day-count) input[type="checkbox"]{margin-inline-end:4px;}
  .fresh-billing-page .fresh-mobile-menu{flex:0 0 auto;margin:0;}
  .fresh-billing-page .fresh-main{padding:10px 16px;}
  #fresh-booking .fresh-pos-toolbar{flex:0 0 auto;margin-bottom:8px;}
- #fresh-booking .fresh-pos-workspace{flex:1 1 auto;min-height:0;}
+ #fresh-booking .fresh-pos-workspace{flex:1 1 auto;min-height:0;grid-template-rows:minmax(0,1fr);}
  .fresh-pos-catalogue,.fresh-pos-checkout{min-height:0;min-width:0;}
  .fresh-pos-products,.fresh-pos-cart-panel{height:100%;padding:12px;}
  .fresh-pos-products> :not(.fresh-product-scroll){flex:0 0 auto;}
- .fresh-product-scroll{flex:1 1 auto;overflow-y:auto;overscroll-behavior:contain;padding-inline-end:5px;}
+ .fresh-product-scroll{flex:1 1 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;}
  .fresh-pos-cart-panel{display:flex;flex-direction:column;overflow:visible;}
  .fresh-pos-cart-panel .fresh-cart-table{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;}
  .fresh-pos-cart-panel .fresh-cart-table td:first-child{white-space:normal;}

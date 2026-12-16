@@ -36,10 +36,9 @@
 <select id="pos-category" class="form-select" aria-label="@(ar?"الفئة":"Category")"><option value="">@(ar?"كل الفئات":"All categories")</option></select>
 </div>
 <p id="catalogue-page" class="small text-secondary mb-1" role="status"></p>
-<div class="fresh-product-scroll"><div id="product-grid" class="fresh-catalogue-grid" data-pos-grid="true" aria-live="polite"></div>
-<div class="d-flex gap-2 mt-2"><button type="button" class="btn btn-outline-primary" id="previous-products" hidden>@(ar?"السابق":"Previous page")</button><button type="button" class="btn btn-outline-primary" id="more-products" hidden>@(ar?"التالي":"Next page")</button></div>
+<div class="fresh-product-scroll"><div id="product-grid" class="fresh-catalogue-grid" data-pos-grid="true" aria-live="polite"></div></div>
+<div class="fresh-catalogue-pagination"><button type="button" class="btn btn-outline-primary" id="previous-products" hidden>@(ar?"السابق":"Previous page")</button><button type="button" class="btn btn-outline-primary" id="more-products" hidden>@(ar?"التالي":"Next page")</button></div>
 <select id="product-list" hidden aria-label="Product"></select>
-</div>
 <dialog id="item-dialog" class="fresh-pos-dialog fresh-item-dialog" aria-labelledby="item-dialog-title">
 <form id="item-form">
 <header class="fresh-item-header">

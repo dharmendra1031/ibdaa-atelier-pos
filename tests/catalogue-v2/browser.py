@@ -92,6 +92,48 @@ with sync_playwright() as pw:
         uncompressed=ctx.request.get(BASE+uncompressed_path,headers={"Accept-Encoding":"gzip, br"})
         assert not uncompressed.headers.get("content-encoding"),uncompressed_path
     print("PASS: scoped HTTPS compression, unchanged catalogue JSON, no compression on sensitive or filtered responses")
+    # Force two catalogue pages in the real POS view, without changing database fixtures.
+    layout_seed = ctx.request.get(BASE+"/pos/booking-products?search=").json()[0]
+    layout_rows = [dict(layout_seed,id=900000+i,imageId=None,code="CI-LAYOUT-"+str(i),
+                        name="Layout product "+str(i),nameAr="منتج "+str(i)) for i in range(36)]
+    layout_next = [dict(layout_seed,id=900100,imageId=None,code="CI-LAYOUT-NEXT",name="Next page product")]
+    layout_tab = ctx.new_page()
+    def layout_catalogue(route):
+        route.fulfill(json=layout_next if "before=" in route.request.url else layout_rows)
+    layout_tab.route("**/pos/booking-products?*",layout_catalogue)
+    assert layout_tab.goto(BASE+"/pos",wait_until="domcontentloaded").status == 200
+    expect(layout_tab.locator("#product-grid .fresh-product-tile")).to_have_count(36)
+    expect(layout_tab.locator("#more-products")).to_be_enabled()
+    for direction in ("ltr","rtl"):
+        layout_tab.evaluate("(direction)=>document.documentElement.dir=direction",direction)
+        for width,height in ((1100,680),(1366,768),(1440,900),(390,844),(320,640)):
+            layout_tab.set_viewport_size({"width":width,"height":height})
+            if width<1100:
+                layout_tab.locator("#more-products").scroll_into_view_if_needed()
+            else:
+                layout_tab.evaluate("window.scrollTo(0,0)")
+                layout_tab.locator(".fresh-product-scroll").evaluate("(el)=>el.scrollTop=el.scrollHeight")
+            assert layout_tab.evaluate("""() => {
+                const scroll=document.querySelector('.fresh-product-scroll'), grid=document.querySelector('#product-grid');
+                const panel=document.querySelector('.fresh-pos-products').getBoundingClientRect();
+                const next=document.querySelector('#more-products'), b=next.getBoundingClientRect(), g=grid.getBoundingClientRect();
+                return !scroll.contains(next) && b.width>0 && b.height>0 &&
+                    b.top>=Math.max(0,panel.top)-1 && b.bottom<=Math.min(innerHeight,panel.bottom)+1 &&
+                    b.left>=Math.max(0,panel.left)-1 && b.right<=Math.min(innerWidth,panel.right)+1 &&
+                    scroll.scrollWidth<=scroll.clientWidth+1 &&
+                    Array.from(grid.querySelectorAll('.fresh-product-tile')).every(tile=>{
+                        const r=tile.getBoundingClientRect();return r.left>=g.left-1 && r.right<=g.right+1;
+                    });
+            }"""), f"Catalogue pagination or cards clipped at {width}x{height} {direction}"
+    layout_tab.set_viewport_size({"width":1366,"height":768})
+    layout_tab.evaluate("document.documentElement.dir='ltr'")
+    layout_tab.locator("#more-products").click()
+    expect(layout_tab.locator("#product-grid .fresh-product-tile")).to_have_count(1)
+    expect(layout_tab.locator("#previous-products")).to_be_visible()
+    layout_tab.locator("#previous-products").click()
+    expect(layout_tab.locator("#product-grid .fresh-product-tile")).to_have_count(36)
+    layout_tab.close()
+    print("PASS: POS catalogue pagination and card bounds across desktop/mobile widths and both layout directions")
     desktop_nav=page.locator(".fresh-app-sidebar [data-fresh-navigation]")
     expect(desktop_nav.locator('a[data-module="alteration-booking"]')).to_have_count(0)
     for module in ("pos","orders","payments","production"):
