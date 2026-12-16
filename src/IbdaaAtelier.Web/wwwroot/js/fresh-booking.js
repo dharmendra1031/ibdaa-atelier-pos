@@ -992,13 +992,18 @@
   }
   invalidateQuote();
  });
+ function showCheckout(){
+  if(!checkoutVisible())el('delivery-quote-dialog').showModal();
+  updateNextStep();
+  if(usesCash())checkRegister();
+ }
  async function requestQuote(open){
   if(busy||completed||uncertain||!cart.length||!customer.value||!channel.value)return;
   // Delivery preview is independent of values left in the payment popup.
   const invalidDelivery=Array.from(bookingForm.querySelectorAll('#web-reference input,#order-fulfillment,#order-details-panel input,#order-details-panel textarea')).find(x=>!x.checkValidity());
   if(open&&invalidDelivery){el('cart-delivery-date').textContent=t('Complete delivery details','أكمل تفاصيل التسليم');if(invalidDelivery.closest('#order-details-panel'))showDeliveryDetails(true);const label=invalidDelivery.closest('label')?.firstChild?.textContent?.trim();message(t('Complete required field: ','أكمل الحقل المطلوب: ')+(label||t('Delivery details','تفاصيل التسليم')));invalidDelivery.focus();invalidDelivery.reportValidity();return;}
   clearTimeout(quoteTimer);const form=open?payloadForm():scheduleForm();form.set('preview','true');const signature=JSON.stringify(Array.from(form.entries()));
-  if(open&&quote&&quoteSignature===signature){el('delivery-quote-dialog').showModal();updateNextStep();return;}
+  if(open&&quote&&quoteSignature===signature){showCheckout();return;}
   quoteAbort?.abort();const controller=new AbortController();quoteAbort=controller;quoteRequestOpen=open;
    const version=++quoteVersion;el('cart-delivery-date').textContent=t('Calculating…','جار الحساب…');
    let timedOut=false;const timeout=setTimeout(()=>{timedOut=true;controller.abort();},30000);
@@ -1022,7 +1027,7 @@
    const enabled=Array.from(checkoutMethod.options).filter(o=>o.value&&o.value!=='0');
    checkoutMethod.value=enabled.length===1?enabled[0].value:enabled.length===0?'0':'';
    checkoutReference.value='';if(split)split.checked=false;presetCheckout(checkoutMethod.value==='0'?0:fils(preview.grandTotal));el('delivery-quote').hidden=false;result.textContent='';el('quote-result').textContent='';
-   if(open&&!el('delivery-quote-dialog').open)el('delivery-quote-dialog').showModal();updateNextStep();
+   showCheckout();
   }catch{if(version===quoteVersion&&(timedOut||!controller.signal.aborted)){el('cart-delivery-date').textContent=t('Date unavailable — retry','الموعد غير متاح — أعد المحاولة');message(timedOut?t('Delivery preview timed out; retry.','انتهت مهلة عرض الموعد؛ أعد المحاولة.'):t('Delivery preview unavailable; retry.','تعذر عرض الموعد، أعد المحاولة.'));}}finally{clearTimeout(timeout);if(quoteAbort===controller){quoteAbort=null;quoteRequestOpen=false;}}
  }
  el('preview-delivery').onclick=()=>requestQuote(true);

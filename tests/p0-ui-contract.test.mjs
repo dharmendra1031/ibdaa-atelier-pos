@@ -47,3 +47,10 @@ test("ordinary save and outstanding collection never open feedback dialogs", () 
     assert.doesNotMatch(read("wwwroot/js/fresh-booking.js"),/AtelierFeedback/);
     assert.match(login,/data-native-submit="true"/);
 });
+
+test("fresh and cached checkout both recheck preselected cash after opening", () => {
+    const booking = read("wwwroot/js/fresh-booking.js");
+    assert.match(booking, /if\(open&&quote&&quoteSignature===signature\)\{showCheckout\(\);return;/);
+    assert.match(booking, /checkoutMethod\.value=enabled\.length[^\n]*\n[^\n]*\n\s*showCheckout\(\);/);
+    assert.match(booking, /function showCheckout\(\)\{[^}]*showModal\(\);[^}]*if\(usesCash\(\)\)checkRegister\(\);/);
+});
