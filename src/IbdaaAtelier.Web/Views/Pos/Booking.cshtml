@@ -153,6 +153,7 @@
 </div>
 </div>
 <p id="checkout-guidance" hidden role="status" class="small text-secondary mb-0 flex-shrink-0"></p>
+<button type="button" id="checkout-register-retry" class="btn btn-sm btn-outline-primary" hidden>@(ar?"تحقق من الصندوق النقدي":"Check cash register")</button>
 <div class="d-flex gap-2"><button type="button" id="close-delivery-quote" data-ui-action="back" class="btn btn-outline-primary">@(ar?"رجوع":"Back")</button><button data-ui-action="save" class="btn btn-success flex-fill" id="book-submit" disabled>@(ar?"تأكيد الطلب والدفع":"Confirm order & payment")</button></div><p id="quote-result" role="status" class="small mb-0" style="white-space:pre-wrap"></p></dialog>
 </form>
 @if(canReceipt){<a id="booking-receipt" asp-action="ReceiptPdf" asp-route-paper="80mm" target="_blank" rel="noopener" data-ui-action="print" class="btn btn-outline-primary mt-2" hidden>@(ar?"فتح الفاتورة":"Open invoice")</a>}
@@ -160,6 +161,19 @@
 </section></div>
 </div>
 </section>
+<dialog id="checkout-register-dialog" class="fresh-pos-dialog" aria-labelledby="checkout-register-title" style="width:min(390px,92vw)">
+<form id="checkout-register-form" method="post" asp-action="RegisterChange" asp-antiforgery="true" data-status-url="@Url.Action("PosRegisterStatus")">
+<h2 id="checkout-register-title" class="h5">@(ar?"فتح الصندوق النقدي":"Open cash register")</h2>
+<p class="small">@(ar?"أدخل رصيد بداية الصندوق. لن يتم تسجيل دفعة العميل الآن.":"Enter the cash already in the drawer. This will not record a customer payment.")</p>
+<input type="hidden" name="operation" value="1"/>
+<input type="hidden" name="inline" value="true"/>
+<input type="hidden" name="requestKey"/>
+<label for="checkout-opening-cash" class="form-label">@(ar?"رصيد البداية (د.ك)":"Opening cash (KWD)")</label>
+<input type="number" id="checkout-opening-cash" name="cash" min="0" step="0.001" required class="form-control mb-2"/>
+<p id="checkout-register-error" class="text-danger small mb-2" role="alert"></p>
+<div class="d-flex gap-2"><button type="button" id="checkout-register-back" class="btn btn-outline-secondary">@(ar?"رجوع":"Back")</button><button id="checkout-register-ok" class="btn btn-primary">@(ar?"موافق":"OK")</button></div>
+</form>
+</dialog>
 <dialog id="pdf-import-dialog" class="fresh-pos-dialog text-center" style="width:min(380px,92vw)" aria-labelledby="pdf-import-title">
 <div class="p-3">
 <div id="pdf-import-spinner" class="spinner-border text-success mb-3" role="presentation"></div>

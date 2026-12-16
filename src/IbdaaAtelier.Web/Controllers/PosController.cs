@@ -361,6 +361,20 @@ public sealed class PosController(FreshProductService products):Controller
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
 
+    [HttpGet("/pos/cash-register-status")]
+    public async Task<IActionResult> PosRegisterStatus(CancellationToken ct)
+    {
+        var actor=ReadBookingActor();
+        if(actor is null||!FreshProductService.CanCollect(actor))return StatusCode(403);
+        if(!FreshProductService.CanViewRegister(actor))return Json(new{open=(bool?)null,canOpen=false});
+        try
+        {
+            var state=await products.RegisterAsync(actor,0,null,null,null,ct);
+            return Json(new{open=state is not null&&state.ClosedUtc is null,canOpen=FreshProductService.CanManageRegister(actor)});
+        }
+        catch(UnauthorizedAccessException){return StatusCode(403);}
+    }
+
     [HttpGet("/cash-register")]
     public async Task<IActionResult> Register(CancellationToken ct)
     {
@@ -371,12 +385,17 @@ public sealed class PosController(FreshProductService products):Controller
         catch(ArgumentException ex){return BadRequest(ex.Message);}
     }
     [HttpPost("/cash-register/change"),ValidateAntiForgeryToken]
-    public async Task<IActionResult> RegisterChange(byte operation,Guid requestKey,long? sessionId,decimal cash,CancellationToken ct)
+    public async Task<IActionResult> RegisterChange(byte operation,Guid requestKey,long? sessionId,decimal cash,CancellationToken ct,bool inline=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshProductService.CanManageRegister(actor))return StatusCode(403);
-        if(!ModelState.IsValid||operation is <1 or >2||!Request.Form.ContainsKey("cash"))return BadRequest("Invalid register request.");
-        try{await products.RegisterAsync(actor,operation,requestKey,sessionId,cash,ct);return RedirectToAction(nameof(Register));}
+        if(!ModelState.IsValid||operation is <1 or >2||(inline&&operation!=1)||!Request.Form.ContainsKey("cash"))return BadRequest("Invalid register request.");
+        try
+        {
+            await products.RegisterAsync(actor,operation,requestKey,sessionId,cash,ct);
+            if(inline)return Json(new{open=true});
+            return RedirectToAction(nameof(Register));
+        }
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshBookingConflictException){return Conflict("Register already open, closed or request conflict. Review current register.");}
         catch(ArgumentException ex){return BadRequest(ex.Message);}

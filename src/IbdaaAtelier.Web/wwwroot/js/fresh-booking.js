@@ -874,17 +874,62 @@
  for(const choice of checkoutMethod.options){
   if(!choice.value)continue;
   const button=document.createElement('button');button.type='button';button.className='btn btn-outline-primary';button.dataset.method=choice.value;button.textContent=choice.textContent;button.setAttribute('aria-pressed','false');
-  button.onclick=()=>{if(busy||completed||uncertain||checkoutMethod.value===choice.value)return;checkoutMethod.value=choice.value;checkoutMethod.onchange();if(choice.value!=='0'&&choice.value!=='1')checkoutReference.focus();};
+  button.onclick=()=>{if(busy||completed||uncertain)return;if(checkoutMethod.value===choice.value){if(choice.value==='1'&&registerState!=='open')checkRegister();return;}checkoutMethod.value=choice.value;checkoutMethod.onchange();if(choice.value!=='0'&&choice.value!=='1')checkoutReference.focus();};
   methodButtons.append(button);
  }
  checkoutMethod.closest('label').hidden=true;
  const split=el('checkout-split'),secondMethod=el('second-method'),secondAmount=el('second-amount'),secondTendered=el('second-tendered'),secondReference=el('second-reference');
  const splitActive=()=>!!split?.checked&&!!checkoutMethod.value&&checkoutMethod.value!=='0';
  const fils=value=>Math.round(Number(value)*1000),money=n=>(n/1000).toFixed(3)+' KWD';
+ const registerDialog=el('checkout-register-dialog'),registerForm=el('checkout-register-form'),registerRetry=el('checkout-register-retry');
+ const registerCash=el('checkout-opening-cash'),registerError=el('checkout-register-error'),registerOk=el('checkout-register-ok'),registerBack=el('checkout-register-back');
+ let registerState='unknown',registerChecking=false,registerSaving=false;
+ const usesCash=()=>checkoutMethod.value==='1'||(splitActive()&&secondMethod.value==='1');
+ const checkoutVisible=()=>el('delivery-quote-dialog').open;
+ async function readRegister(){
+  const response=await fetch(registerForm.dataset.statusUrl,{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  if(!response.ok||response.redirected)throw Error('Register status unavailable');
+  return response.json();
+ }
+ async function checkRegister(){
+  if(registerChecking||registerSaving||!usesCash()||!checkoutVisible()||busy||completed||uncertain)return;
+  registerChecking=true;registerState='checking';checkoutSync();
+  try{
+   const status=await readRegister();
+   registerState=status.open===true?'open':status.open===null?'unavailable':status.canOpen?'closed':'denied';
+   if(registerState==='closed'&&usesCash()&&checkoutVisible()&&!registerDialog.open){
+    registerForm.reset();registerForm.elements.requestKey.value=crypto.randomUUID();registerError.textContent='';
+    registerDialog.showModal();registerCash.focus();
+   }
+  }catch{registerState='error';}
+  finally{registerChecking=false;checkoutSync();}
+ }
+ registerRetry.onclick=checkRegister;
+ registerBack.onclick=()=>registerDialog.close();
+ registerDialog.oncancel=e=>{if(registerSaving)e.preventDefault();};
+ registerForm.onsubmit=async e=>{
+  e.preventDefault();
+  if(registerSaving||!registerForm.reportValidity())return;
+  const form=new FormData(registerForm);
+  registerSaving=registerOk.disabled=registerBack.disabled=registerCash.disabled=true;registerError.textContent='';
+  try{
+   const response=await fetch(registerForm.action,{method:'POST',body:form,credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+   if((response.ok&&!response.redirected&&(await response.json()).open===true)||(response.status===409&&(await readRegister()).open===true)){
+    registerState='open';registerDialog.close();
+   }else registerError.textContent=t('Could not open the register. Check the amount or your permission and try again.','تعذر فتح الصندوق. تحقق من المبلغ أو الصلاحية وأعد المحاولة.');
+  }catch{registerError.textContent=t('Register opening not confirmed. Retry with the same amount.','لم يتأكد فتح الصندوق. أعد المحاولة بالمبلغ نفسه.');}
+  finally{registerSaving=registerOk.disabled=registerBack.disabled=registerCash.disabled=false;checkoutSync();}
+ };
  function checkoutIssue(){
   if(!quoteData||!checkoutMethod.value)return t('Select a payment method.','اختر طريقة الدفع.');
   const fullGuest=t('Walk-in requires full payment.','يجب دفع كامل المبلغ للعميل العابر.');
   if(checkoutMethod.value==='0')return isWalkIn()?fullGuest:'';
+  if(usesCash()&&registerState!=='open'&&registerState!=='unavailable'){
+   if(registerState==='checking')return t('Checking cash register…','جار التحقق من الصندوق النقدي…');
+   if(registerState==='error')return t('Could not check the cash register. Try again.','تعذر التحقق من الصندوق النقدي. أعد المحاولة.');
+   if(registerState==='denied')return t('Your register is closed. Ask a supervisor about register permissions.','صندوقك النقدي مغلق. راجع المشرف بشأن صلاحية الفتح.');
+   return t('Open your cash register to take cash.','افتح صندوقك النقدي لاستلام النقد.');
+  }
   const amount=fils(checkoutAmount.value),total=fils(quoteData.grandTotal);
   if(!checkoutAmount.checkValidity()||!Number.isFinite(amount)||amount<=0||amount>total)return t('Enter a valid payment amount, not more than the total.','أدخل مبلغ دفعة صحيحاً لا يتجاوز الإجمالي.');
   if(checkoutMethod.value==='1'){
@@ -905,6 +950,7 @@
   el('checkout-paid-fields').hidden=!method||method==='0';el('checkout-cash-fields').hidden=method!=='1';el('checkout-reference-fields').hidden=method==='1';
   const locked=busy||completed||uncertain;
   for(const button of methodButtons.querySelectorAll('button')){const selected=button.dataset.method===method;button.setAttribute('aria-pressed',String(selected));button.classList.toggle('active',selected);button.disabled=locked;}
+  registerRetry.hidden=locked||!usesCash()||!['closed','error'].includes(registerState);
   checkoutAmount.disabled=locked||!method||method==='0';
   checkoutTendered.disabled=locked||method!=='1';
   checkoutReference.disabled=locked||!method||method==='0'||method==='1';
@@ -926,11 +972,11 @@
  }
  function fillSecond(){if(splitActive()){secondAmount.value=(Math.max(0,fils(quoteData.grandTotal)-fils(checkoutAmount.value))/1000).toFixed(3);secondTendered.value=secondAmount.value;}}
  function presetCheckout(n){checkoutAmount.value=(n/1000).toFixed(3);checkoutTendered.value=checkoutAmount.value;fillSecond();checkoutSync();}
- checkoutMethod.onchange=()=>{checkoutReference.value='';if(split)split.checked=false;if(quoteData&&checkoutMethod.value)presetCheckout(checkoutMethod.value==='0'?0:fils(quoteData.grandTotal));else checkoutSync();};
+ checkoutMethod.onchange=()=>{checkoutReference.value='';if(split)split.checked=false;if(quoteData&&checkoutMethod.value)presetCheckout(checkoutMethod.value==='0'?0:fils(quoteData.grandTotal));else checkoutSync();if(usesCash())checkRegister();};
  checkoutAmount.oninput=()=>{checkoutTendered.value=checkoutAmount.value;fillSecond();checkoutSync();};checkoutTendered.oninput=checkoutReference.oninput=checkoutSync;
  if(split){
   split.onchange=()=>{if(split.checked){secondMethod.value='';secondReference.value='';if(fils(checkoutAmount.value)>=fils(quoteData.grandTotal))presetCheckout(Math.round(fils(quoteData.grandTotal)/2));else fillSecond();}checkoutSync();};
-  secondMethod.onchange=()=>{secondReference.value='';checkoutSync();};
+  secondMethod.onchange=()=>{secondReference.value='';checkoutSync();if(usesCash())checkRegister();};
   secondAmount.oninput=()=>{secondTendered.value=secondAmount.value;checkoutSync();};
   secondTendered.oninput=secondReference.oninput=checkoutSync;
  }
@@ -1054,6 +1100,7 @@
      for(const control of e.target.querySelectorAll('select,input:not([type=hidden]),textarea,#checkout-half,#checkout-full'))control.disabled=false;
      busy=false;deliveryFields();checkoutSync();
      if(response.status===412){el('delivery-quote-dialog').close();invalidateQuote();}
+     else if(usesCash())checkRegister();
     }
     if(uncertain){window.atelierRecovery?.unknown(1,key);message(t('Order result not confirmed. Retry the same order or sign in and check the saved result.','نتيجة الطلب غير مؤكدة. أعد محاولة الطلب نفسه أو سجل الدخول وتحقق من الحفظ.'));}else message(detail);return;
    }

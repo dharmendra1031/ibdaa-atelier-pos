@@ -1006,6 +1006,40 @@ with sync_playwright() as pw:
     cashier_tab.locator("#preview-delivery").click()
     expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
     expect(guided).to_have_attribute("data-next-step","payment")
+    # The real status endpoint is permission-scoped; simulate a closed drawer
+    # without changing the register used by subsequent persisted payment fixtures.
+    register_status = cashier_ctx.request.get(BASE+"/pos/cash-register-status")
+    assert register_status.ok and set(register_status.json()) == {"open","canOpen"}
+    test_register = {"open": False}
+    def checkout_register_status(route):
+        route.fulfill(json={"open":test_register["open"],"canOpen":True})
+    def checkout_register_open(route):
+        fields = route.request.post_data or ""
+        assert 'name="cash"' in fields and "12.345" in fields
+        assert 'name="operation"' in fields and 'name="requestKey"' in fields
+        test_register["open"] = True
+        route.fulfill(json={"open":True})
+    cashier_tab.route("**/pos/cash-register-status",checkout_register_status)
+    cashier_tab.route("**/cash-register/change",checkout_register_open)
+    cashier_tab.locator('#checkout-method-buttons button[data-method="1"]').click()
+    expect(cashier_tab.locator("#checkout-register-dialog")).to_be_visible()
+    expect(cashier_tab.locator("#book-submit")).to_be_disabled()
+    cashier_tab.locator("#checkout-register-back").click()
+    expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
+    expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
+    expect(cashier_tab.locator("#book-submit")).to_be_disabled()
+    cashier_tab.locator("#checkout-register-retry").click()
+    expect(cashier_tab.locator("#checkout-register-dialog")).to_be_visible()
+    cashier_tab.locator("#checkout-opening-cash").fill("12.345")
+    cashier_tab.locator("#checkout-register-ok").click()
+    expect(cashier_tab.locator("#checkout-register-dialog")).not_to_be_visible()
+    expect(cashier_tab.locator("#delivery-quote-dialog")).to_be_visible()
+    expect(cashier_tab.locator("#cart-lines tr")).to_have_count(1)
+    expect(cashier_tab.locator("#book-submit")).to_be_enabled()
+    assert test_register["open"]
+    cashier_tab.unroute("**/pos/cash-register-status",checkout_register_status)
+    cashier_tab.unroute("**/cash-register/change",checkout_register_open)
+    print("PASS: closed cash register popup, back/reopen, opening amount and retained cart")
     cashier_tab.locator('#checkout-method-buttons button[data-method="4"]').click()
     expect(cashier_tab.locator('#checkout-method-buttons button[data-method="4"]')).to_have_attribute("aria-pressed","true")
     expected_total = cashier_tab.locator("#cart-total").inner_text()
