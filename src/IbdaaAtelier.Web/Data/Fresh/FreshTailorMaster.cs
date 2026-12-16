@@ -58,7 +58,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshTailorMaster",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@tailor",tailor);Id(cmd,"@category",category);
+            FreshAuthorization.BindProcedureActor(cmd,actor);Id(cmd,"@tailor",tailor);Id(cmd,"@category",category);
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@expected",SqlDbType.VarBinary,8).Value=operation==0?DBNull.Value:(object)Convert.FromHexString(expected!);
             cmd.Parameters.Add("@daily",SqlDbType.SmallInt).Value=(object?)daily??DBNull.Value;
@@ -103,7 +103,7 @@ public sealed partial class FreshProductService
             {
                 // Reuse the existing skill procedure in the same transaction as the calendar and category skills.
                 await using var alteration=new SqlCommand("dbo.AlterationCapacitySave",conn,tx){CommandType=CommandType.StoredProcedure};
-                Id(alteration,"@actor",actor.UserId);Id(alteration,"@version",actor.AuthVersion);Id(alteration,"@tailor",tailor);
+                FreshAuthorization.BindProcedureActor(alteration,actor);Id(alteration,"@tailor",tailor);
                 alteration.Parameters.Add("@expected",SqlDbType.Binary,8).Value=string.IsNullOrEmpty(alterationExpected)?DBNull.Value:(object)Convert.FromHexString(alterationExpected);
                 alteration.Parameters.Add("@skills",SqlDbType.NVarChar,-1).Value=JsonSerializer.Serialize(alterationSkills);
                 await alteration.ExecuteNonQueryAsync(ct);

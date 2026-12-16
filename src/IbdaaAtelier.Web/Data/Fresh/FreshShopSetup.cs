@@ -37,7 +37,7 @@ public sealed partial class FreshProductService
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var cmd=new SqlCommand("dbo.FreshShopSetup",conn,tx){CommandType=CommandType.StoredProcedure};
-        Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+        FreshAuthorization.BindProcedureActor(cmd,actor);
         cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=7;
         try
         {
@@ -54,7 +54,7 @@ public sealed partial class FreshProductService
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var cmd=new SqlCommand("dbo.FreshShopSetup",conn,tx){CommandType=CommandType.StoredProcedure};
-        Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+        FreshAuthorization.BindProcedureActor(cmd,actor);
         cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=9;
         try
         {
@@ -81,7 +81,7 @@ public sealed partial class FreshProductService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try{
             await using var cmd=new SqlCommand("dbo.FreshShopSetup",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@expected",SqlDbType.VarBinary,8).Value=operation==0?DBNull.Value:(object)Convert.FromHexString(expected!);
             cmd.Parameters.Add("@store",SqlDbType.VarChar,20).Value=(object?)store??DBNull.Value;

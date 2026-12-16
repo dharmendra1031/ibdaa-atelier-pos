@@ -44,7 +44,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshPosDraft",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@action",SqlDbType.TinyInt).Value=action;
             cmd.Parameters.Add("@revision",SqlDbType.UniqueIdentifier).Value=(object?)revision??DBNull.Value;
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=(object?)input?.RequestKey??DBNull.Value;

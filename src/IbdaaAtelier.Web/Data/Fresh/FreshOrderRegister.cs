@@ -35,7 +35,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCancelUnpaidOrder",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
             cmd.Parameters.Add("@expected",SqlDbType.Binary,8).Value=version;
             cmd.Parameters.Add("@reason",SqlDbType.NVarChar,300).Value=reason;
@@ -57,7 +57,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshOrderRegister",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@search",SqlDbType.NVarChar,100).Value=search;
             cmd.Parameters.Add("@from",SqlDbType.Date).Value=(object?)from?.Date??DBNull.Value;
             cmd.Parameters.Add("@to",SqlDbType.Date).Value=(object?)to?.Date??DBNull.Value;

@@ -73,6 +73,14 @@ public static class FreshAuthorization
         => actor.Role == FreshRole.Tailor && assignedTailorId == actor.UserId &&
             Can(actor, update ? FreshPermission.UpdateAssignedProduction : FreshPermission.ViewAssignedItems);
 
+    // Stored procedures own their live account, permission and resource checks.
+    // Bind only the server-authenticated identity, never values from HTTP input.
+    internal static void BindProcedureActor(SqlCommand command,FreshAuthIdentity actor)
+    {
+        command.Parameters.Add("@actor",SqlDbType.Int).Value=actor.UserId;
+        command.Parameters.Add("@version",SqlDbType.Int).Value=actor.AuthVersion;
+    }
+
     // Revalidate the live account inside the caller's transaction. HOLDLOCK
     // preserves the permission snapshot until that transaction completes.
     // Callers must first apply their own operation/resource permission policy.

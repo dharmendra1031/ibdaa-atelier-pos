@@ -74,7 +74,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshShipmentPage",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
+            FreshAuthorization.BindProcedureActor(cmd,actor);cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
             FreshShipmentPage? page=null;
             await using(var r=await cmd.ExecuteReaderAsync(ct))
             {
@@ -119,7 +119,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand(proc,conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;fill(cmd);
+            FreshAuthorization.BindProcedureActor(cmd,actor);cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;fill(cmd);
             await cmd.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
         }
         catch(SqlException ex) when(ex.Number==53601){throw new UnauthorizedAccessException();}
@@ -135,7 +135,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCustomerReceipt",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
+            FreshAuthorization.BindProcedureActor(cmd,actor);cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
             FreshReceipt? receipt=null;
             var lines=new List<FreshReceiptLine>();var payments=new List<FreshReceiptPayment>();
             await using(var r=await cmd.ExecuteReaderAsync(ct))

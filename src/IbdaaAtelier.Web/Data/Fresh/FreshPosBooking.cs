@@ -81,7 +81,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshBookWalkIn",conn,tx){CommandType=CommandType.StoredProcedure,CommandTimeout=45};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@customer",SqlDbType.BigInt).Value=customer;
             cmd.Parameters.Add("@payload",SqlDbType.NVarChar,-1).Value=canonical;

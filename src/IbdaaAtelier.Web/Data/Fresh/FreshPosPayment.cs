@@ -31,7 +31,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshTransactionRecovery",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@kind",SqlDbType.TinyInt).Value=kind;
             FreshRecoveredTransaction? result=null;
@@ -58,7 +58,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshSealPosRequest",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             Id(cmd,"@approver",approver.UserId);Id(cmd,"@approverVersion",approver.AuthVersion);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@kind",SqlDbType.TinyInt).Value=kind;
@@ -78,7 +78,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshShopHandover",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
             var invoice=(string?)await cmd.ExecuteScalarAsync(ct)??throw new InvalidOperationException("Missing handover result.");
             await tx.CommitAsync(ct);return invoice;
@@ -94,7 +94,7 @@ public sealed partial class FreshProductService
         await using var conn=new SqlConnection(cs);await conn.OpenAsync(ct);
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         await using var cmd=new SqlCommand("dbo.FreshPaymentOrder",conn,tx){CommandType=CommandType.StoredProcedure};
-        Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+        FreshAuthorization.BindProcedureActor(cmd,actor);
         cmd.Parameters.Add("@invoice",SqlDbType.VarChar,30).Value=invoice.Trim().ToUpperInvariant();
         FreshPaymentOrder? row=null;
         await using(var rd=await cmd.ExecuteReaderAsync(ct))
@@ -125,7 +125,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshRefundPayment",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;cmd.Parameters.Add("@original",SqlDbType.BigInt).Value=original;
             cmd.Parameters.Add("@reverse",SqlDbType.Bit).Value=reverse;
@@ -170,7 +170,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshCollectPayment",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@key",SqlDbType.UniqueIdentifier).Value=key;
             cmd.Parameters.Add("@order",SqlDbType.BigInt).Value=order;
             cmd.Parameters.Add("@method",SqlDbType.TinyInt).Value=method;

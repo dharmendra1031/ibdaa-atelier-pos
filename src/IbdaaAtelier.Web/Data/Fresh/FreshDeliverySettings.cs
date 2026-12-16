@@ -32,7 +32,7 @@ public sealed partial class FreshProductService
         await using var tx=(SqlTransaction)await conn.BeginTransactionAsync(IsolationLevel.Serializable,ct);
         try{
             await using var cmd=new SqlCommand("dbo.FreshDeliverySettings",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             cmd.Parameters.Add("@operation",SqlDbType.TinyInt).Value=operation;
             cmd.Parameters.Add("@country",SqlDbType.TinyInt).Value=(object?)country??DBNull.Value;
             cmd.Parameters.Add("@expected",SqlDbType.VarChar,64).Value=operation==1?(object?)expected??DBNull.Value:DBNull.Value;

@@ -17,7 +17,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshDashboard",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);
+            FreshAuthorization.BindProcedureActor(cmd,actor);
             var rows=new List<FreshDashboardOrder>();var alerts=new List<FreshDashboardOrder>();
             FreshDashboard result;
             await using(var reader=await cmd.ExecuteReaderAsync(ct))

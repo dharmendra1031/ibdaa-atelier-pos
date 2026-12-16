@@ -36,7 +36,7 @@ public sealed partial class FreshProductService
         try
         {
             await using var cmd=new SqlCommand("dbo.FreshJobProfitabilityReport",conn,tx){CommandType=CommandType.StoredProcedure};
-            Id(cmd,"@actor",actor.UserId);Id(cmd,"@version",actor.AuthVersion);Id(cmd,"@tailor",tailor);
+            FreshAuthorization.BindProcedureActor(cmd,actor);Id(cmd,"@tailor",tailor);
             cmd.Parameters.Add("@from",SqlDbType.Date).Value=start;cmd.Parameters.Add("@to",SqlDbType.Date).Value=end;
             cmd.Parameters.Add("@kind",SqlDbType.TinyInt).Value=(object?)kind??DBNull.Value;
             cmd.Parameters.Add("@search",SqlDbType.NVarChar,120).Value=(object?)search??DBNull.Value;
