@@ -7,11 +7,14 @@ namespace IbdaaAtelier.Web.Controllers;
 [ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)]
 public sealed class PosController(FreshProductService products):Controller
 {
+    private FreshAuthIdentity? ReadCatalogueActor()=>FreshHttpSession.Read(User) is {} actor&&FreshProductService.CanBook(actor)?actor:null;
+    private FreshAuthIdentity? ReadBookingActor()=>ReadCatalogueActor() is {} actor&&FreshCustomerService.CanRead(actor)?actor:null;
+
     [HttpGet("/sales-catalogue")]
     public async Task<IActionResult> Index(string? search,int? before,CancellationToken ct,int? categoryId=null)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        var actor=ReadCatalogueActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
         try{ViewData["Search"]=search;ViewData["CategoryId"]=categoryId;ViewData["Categories"]=await products.PosCategoriesAsync(actor,ct);return View(await products.PosSearchAsync(actor,search,before,ct,categoryId));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -20,8 +23,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/item")]
     public async Task<IActionResult> Item(int id,int? sizeId,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        var actor=ReadCatalogueActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
         try{var item=await products.PosItemAsync(actor,id,sizeId,ct);return item is null?NotFound():View(item);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -31,8 +34,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos")]
     public async Task<IActionResult> Booking(CancellationToken ct,int? productId=null)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||productId is <=0)return BadRequest();
         ViewData["ProductId"]=productId;
         try{var settings=await products.PosSettingsAsync(actor,ct);ViewData["AutomaticTailorAssignment"]=settings.Automatic;ViewData["AllowWalkInCustomer"]=settings.AllowWalkIn;ViewData["PaymentMethods"]=FreshProductService.CanCollect(actor)?await products.EnabledPaymentMethodsAsync(actor,ct):Array.Empty<int>();return View(Guid.NewGuid());}
@@ -43,8 +46,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/draft")]
     public async Task<IActionResult> ReadDraft([FromServices] FreshCustomerService customers,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         try
         {
             var draft=await products.ReadPosDraftAsync(actor,ct);
@@ -60,8 +63,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpPost("/pos/draft"),ValidateAntiForgeryToken,RequestSizeLimit(1048576)]
     public async Task<IActionResult> SaveDraft(Guid? revision,string? draft,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||string.IsNullOrWhiteSpace(draft)||draft.Length>131072)return BadRequest();
         try
         {
@@ -78,8 +81,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpPost("/pos/draft/discard"),ValidateAntiForgeryToken]
     public async Task<IActionResult> DiscardDraft(Guid revision,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||revision==Guid.Empty)return BadRequest();
         try{await products.DeletePosDraftAsync(actor,revision,ct);return NoContent();}
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -89,8 +92,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/booking-customers")]
     public async Task<IActionResult> BookingCustomers(string? search,[FromServices] FreshCustomerService customers,CancellationToken ct,byte channel=1)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||string.IsNullOrWhiteSpace(search)||search.Length>100||channel is <1 or >3)return BadRequest();
         try{return Json((await customers.SearchAsync(actor,search,null,ct,channel==3?null:"KW",includeKuwaitAddress:true)).Rows);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -99,8 +102,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/booking-products")]
     public async Task<IActionResult> BookingProducts(string? search,CancellationToken ct,int? before=null,int? categoryId=null,string? mode=null)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        var actor=ReadCatalogueActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest();
         try{return Json(await products.PosSearchAsync(actor,search,before,ct,categoryId,mode));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -110,8 +113,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/booking-alterations")]
     public async Task<IActionResult> BookingAlterations([FromServices] IbdaaAtelier.Web.Data.Alteration.AlterationBookingService alterations,CancellationToken ct,bool includePolicy=false)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor)||!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null||!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))return StatusCode(403);
         try
         {
             var catalogue=await alterations.PosCatalogueAsync(actor,ct);
@@ -122,8 +125,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/alteration-photo")]
     public async Task<IActionResult> AlterationPhoto(int id,[FromServices] IbdaaAtelier.Web.Data.Alteration.AlterationBookingService alterations,[FromServices] IConfiguration configuration,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor)||!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null||!IbdaaAtelier.Web.Data.Alteration.AlterationBookingService.CanBook(actor))return StatusCode(403);
         if(!ModelState.IsValid||id<=0)return BadRequest();
         try
         {
@@ -137,16 +140,16 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/booking-categories")]
     public async Task<IActionResult> BookingCategories(CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        var actor=ReadCatalogueActor();
+        if(actor is null)return StatusCode(403);
         try{return Json(await products.PosCategoriesAsync(actor,ct));}
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
     [HttpGet("/pos/product-photo")]
     public async Task<IActionResult> ProductPhoto(int id,int imageId,[FromServices] IConfiguration configuration,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        var actor=ReadCatalogueActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||id<=0||imageId<=0)return BadRequest();
         try
         {
@@ -193,8 +196,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpGet("/pos/booking-item")]
     public async Task<IActionResult> BookingItem(int id,int? sizeId,CancellationToken ct,bool autoSize=false)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor))return StatusCode(403);
+        var actor=ReadCatalogueActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid||id<=0||sizeId is <=0)return BadRequest();
         try{var item=await products.PosItemAsync(actor,id,sizeId,ct,autoSize);return item is null?NotFound():Json(item);}
         catch(UnauthorizedAccessException){return StatusCode(403);}
@@ -203,8 +206,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpPost("/pos/import-website-pdf"),ValidateAntiForgeryToken,RequestSizeLimit(15000000),RequestFormLimits(MultipartBodyLengthLimit=14000000)]
     public async Task<IActionResult> ImportWebsitePdf(IFormFile? pdf,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         if(pdf is null||pdf.Length is <=0 or >12000000||!string.Equals(System.IO.Path.GetExtension(pdf.FileName),".pdf",StringComparison.OrdinalIgnoreCase))
             return BadRequest(new{error="file"});
         try
@@ -221,8 +224,8 @@ public sealed class PosController(FreshProductService products):Controller
     [HttpPost("/pos/book"),ValidateAntiForgeryToken,RequestSizeLimit(200000),RequestFormLimits(ValueLengthLimit=65536)]
     public async Task<IActionResult> Book([Bind(Prefix="")] BookingRequest request,CancellationToken ct)
     {
-        var actor=FreshHttpSession.Read(User);
-        if(actor is null||!FreshProductService.CanBook(actor)||!FreshCustomerService.CanRead(actor))return StatusCode(403);
+        var actor=ReadBookingActor();
+        if(actor is null)return StatusCode(403);
         if(!ModelState.IsValid)return BadRequest("Invalid booking.");
         if(request.PaymentMethod==0&&(request.PaymentKey.HasValue||request.PaymentAmount.HasValue||request.PaymentTendered.HasValue||!string.IsNullOrWhiteSpace(request.PaymentReference))||
            request.PaymentMethod!=0&&(request.PaymentKey is null||request.PaymentAmount is null))return BadRequest("Invalid checkout payment.");

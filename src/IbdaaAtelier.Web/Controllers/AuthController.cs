@@ -86,17 +86,25 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
         catch(UnauthorizedAccessException){return StatusCode(403);}
     }
 
+    private static bool TryPermissionMask(long[]? values,out FreshPermission mask)
+    {
+        mask=FreshPermission.None;
+        if(values is null||values.Length>29||values.Distinct().Count()!=values.Length||
+            !values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0))return false;
+        mask=(FreshPermission)values.Aggregate(0L,(x,y)=>x|y);
+        return true;
+    }
+
     [HttpPost("/users/save"),ValidateAntiForgeryToken]
     public async Task<IActionResult> SaveStaff(int? id,int? expectedVersion,string? code,string? userName,string? name,string? nameAr,string? mobile,string? password,FreshRole role,bool active,long[] permissions,long[] grantable,[FromServices] FreshUserService users,CancellationToken ct,bool fromTailor=false)
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanManageStaff(actor)||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
-        static bool Bits(long[]? values)=>values is not null&&values.Length<=29&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
-        if(!ModelState.IsValid||!Bits(permissions)||!Bits(grantable)||id is <=0)return BadRequest("Invalid employee form.");
+        if(!ModelState.IsValid||!TryPermissionMask(permissions,out var mask)||!TryPermissionMask(grantable,out var grant)||id is <=0)return BadRequest("Invalid employee form.");
         try
         {
             var savedId=await users.SaveUserAsync(actor,id,expectedVersion,code,userName,name,nameAr,mobile,password,role,active,
-                (FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y),(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y),ct);
+                mask,grant,ct);
             if(fromTailor&&id is null&&role==FreshRole.Tailor&&active&&FreshProductService.CanManageTailors(actor))return RedirectToAction("Index","Tailors",new{id=savedId});
             return RedirectToAction(nameof(Staff));
         }
@@ -123,10 +131,7 @@ public sealed class AuthController(FreshAuthenticationService auth,FreshAccountL
     {
         var actor=FreshHttpSession.Read(User);
         if(actor is null||!FreshUserService.CanDelegateStaff(actor))return StatusCode(403);
-        static bool Bits(long[]? values)=>values is not null&&values.Length<=29&&values.Distinct().Count()==values.Length&&values.All(x=>x>0&&(x&(x-1))==0&&(x&~(long)FreshPermission.All)==0);
-        if(!ModelState.IsValid||id<=0||expectedVersion<=0||!Bits(permissions)||!Bits(grantable))return BadRequest("Invalid permission selection.");
-        var mask=(FreshPermission)permissions.Aggregate(0L,(x,y)=>x|y);
-        var grant=(FreshPermission)grantable.Aggregate(0L,(x,y)=>x|y);
+        if(!ModelState.IsValid||id<=0||expectedVersion<=0||!TryPermissionMask(permissions,out var mask)||!TryPermissionMask(grantable,out var grant))return BadRequest("Invalid permission selection.");
         try{await users.ChangePermissionsAsync(actor,id,mask,grant,ct,expectedVersion);return RedirectToAction(nameof(Staff),new{id});}
         catch(UnauthorizedAccessException){return StatusCode(403);}
         catch(FreshStaffConflictException ex){return Conflict(ex.Message);}

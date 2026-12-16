@@ -2,6 +2,7 @@
 import base64
 import os
 import re
+from urllib.parse import parse_qsl, urlencode
 from playwright.sync_api import sync_playwright, expect
 
 BASE = "https://127.0.0.1:5443"
@@ -154,6 +155,12 @@ with sync_playwright() as pw:
     editor=page.locator('[data-user-editor="true"]')
     expect(editor.locator('input[name="name"]')).to_have_value("Browser Tailor")
     expect(editor.locator("[data-permission-count]")).to_have_text("2 of 2 selected")
+    staff_fields = parse_qsl(editor.evaluate("(form) => new URLSearchParams(new FormData(form)).toString()"), keep_blank_values=True)
+    for endpoint, error in (("/users/save","Invalid employee form."),("/users/permissions","Invalid permission selection.")):
+        for field, invalid_bits in (("permissions",[3]),("permissions",[8192,8192]),("permissions",[1<<29]),("grantable",[0])):
+            invalid_form = [(key,value) for key,value in staff_fields if key != field] + [(field,str(bit)) for bit in invalid_bits]
+            rejected = ctx.request.post(BASE+endpoint,data=urlencode(invalid_form),headers={"Content-Type":"application/x-www-form-urlencoded"},max_redirects=0)
+            assert rejected.status == 400 and error in rejected.text(), (endpoint,field,invalid_bits,rejected.status)
     editor.locator('input[name="name"]').fill("Browser Tailor Edited")
     editor.get_by_role("button",name="Save employee",exact=True).click()
     expect(page).to_have_url(BASE+"/users")
